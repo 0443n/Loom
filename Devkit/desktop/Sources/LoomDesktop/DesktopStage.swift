@@ -62,7 +62,15 @@ extension Screen: LoomViewSurface {
         loom_host_redraw()
     }
 
+    var hostingView: LoomView? { host as? LoomView }
+
+    func scroll(_ event: LoomInputEvent, at point: CGPoint) -> Bool {
+        scroll(point, dx: Double(event.scrollingDeltaX), dy: Double(event.scrollingDeltaY), precise: event.hasPreciseScrollingDeltas)
+    }
+
     func report(to view: LoomRuntimeDelegate) {
+        host = view
+        images.host = { [weak self] name, size in self?.hostingView.flatMap { Desktop.stage?.picture(name, size, of: $0) } }
         emitted = { [weak self, weak view] name, arguments in
             guard let self, let view else { return false }
             view.loomRuntime(self.runtime, emitted: name, args: arguments)
@@ -137,6 +145,25 @@ final class DesktopStage {
         deinit { loom_image_close(id) }
     }
 
+    private struct Asked: Hashable {
+        let source: ObjectIdentifier
+        let name: String
+        let width: Int
+        let height: Int
+        let scale: Int
+    }
+
+    private final class Loaded {
+        let source: LoomImageSource
+        var picture: Picture?
+        var request: LoomImageRequest?
+        var turn = 0
+
+        init(_ source: LoomImageSource) { self.source = source }
+
+        deinit { request?.cancel() }
+    }
+
     private struct Placed {
         let id: String
         let fill: LoomColor
@@ -153,6 +180,8 @@ final class DesktopStage {
     let screen: Screen
     private var hosted: [String: Screen] = [:]
     private var pictures: [String: Picture] = [:]
+    private var loaded: [Asked: Loaded] = [:]
+    private var turn = 0
     private var order: [LoomView] = []
     private var shown: Value?
     private var scrolling = false
@@ -220,6 +249,8 @@ final class DesktopStage {
                 if view.paintsDocument, let surface = view.surface as? Screen {
                     surface.passesThroughNonInteractive = view.passesThroughUnpainted || view.passesThroughNonInteractive
                     surface.routesKeys = view.routesKeys
+                    surface.routesShortcutKeys = view.routesShortcutKeys
+                    surface.isAccessibilityHidden = view.isAccessibilityHidden
                     hosted[id] = surface
                     order.append(view)
                     hosts = true
@@ -236,6 +267,8 @@ final class DesktopStage {
             ])
         }
         pictures = drawn
+        turn += 1
+        loaded = loaded.filter { turn - $0.value.turn < Self.keptTurns }
         screen.nested = screen.nested.filter { entry in hosted[entry.key] === entry.value }
         let next = Value.list(views)
         if shown != next {
@@ -266,6 +299,34 @@ final class DesktopStage {
         guard !inner.isNull else { return }
         if let view = view as? LoomLayerView { collect(view.layer, at: frame.origin, clip: inner, radius: 0, opacity: opacity, into: &placed) }
         for child in view.subviews { collect(child, at: frame.origin, clip: inner, radius: inner.size == child.frame.size ? radius : 0, opacity: opacity, into: &placed) }
+    }
+
+    private static let keptTurns = 120
+
+    func picture(_ name: String, _ size: CGSize, of view: LoomView) -> HostPicture? {
+        guard let source = view.images, source.handles(name) else { return nil }
+        let scale = window.backingScaleFactor
+        let asked = Asked(source: ObjectIdentifier(source), name: source.contentIdentity(name), width: Int(size.width.rounded()), height: Int(size.height.rounded()), scale: Int((scale * 100).rounded()))
+        if let known = loaded[asked] {
+            known.turn = turn
+            return known.picture.map { HostPicture(id: $0.id) }
+        }
+        let entry = Loaded(source)
+        entry.turn = turn
+        loaded[asked] = entry
+        entry.request = source.loadImage(name, size: size, scale: scale) { [weak entry] image, _ in
+            let show = {
+                guard let entry else { return }
+                entry.picture = image.map { image in
+                    let picture = entry.picture ?? Picture()
+                    picture.show(image)
+                    return picture
+                }
+                loom_host_redraw()
+            }
+            if Thread.isMainThread { show() } else { DispatchQueue.main.async(execute: show) }
+        }
+        return entry.picture.map { HostPicture(id: $0.id) }
     }
 
     private static func id(_ object: AnyObject) -> String { "view\(UInt(bitPattern: ObjectIdentifier(object)))" }

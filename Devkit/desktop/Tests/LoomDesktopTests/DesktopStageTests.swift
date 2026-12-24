@@ -229,6 +229,60 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertTrue(shown("picture").isEmpty)
     }
 
+    private final class Pictures: LoomImageSource {
+        var asked: [String] = []
+        var deliver: ((LoomPixelImage?, Bool) -> Void)?
+        func handles(_ name: String) -> Bool { name.hasPrefix("peer:") }
+        func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (LoomPixelImage?, Bool) -> Void) -> LoomImageRequest? {
+            asked.append("\(name) \(Int(size.width))")
+            deliver = update
+            return LoomImageRequest {}
+        }
+    }
+
+    func testAHostedDocumentGetsPicturesFromItsHostOnce() throws {
+        let pictures = Pictures()
+        let view = LoomView(document: try LoomCompiler.compile("Rect().frame(width: 40, height: 40)"), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 40, height: 40), images: pictures, trust: .app)
+        try show(view)
+        let surface = try XCTUnwrap(view.surface as? Screen), size = CGSize(width: 20, height: 20)
+        XCTAssertNil(surface.images.host?("other", size))
+        XCTAssertNil(surface.images.host?("peer:1", size))
+        XCTAssertNil(surface.images.host?("peer:1", size))
+        XCTAssertEqual(pictures.asked, ["peer:1 20"])
+        pictures.deliver?(LoomPixelImage(width: 1, height: 1, bytesPerRow: 4, pixels: [1, 2, 3, 255]), false)
+        XCTAssertNotNil(surface.images.host?("peer:1", size))
+        for _ in 0..<121 { stage.arrange(in: self.size, scale: 1, time: 0) }
+        XCTAssertNil(surface.images.host?("peer:1", size))
+        XCTAssertEqual(pictures.asked.count, 2)
+    }
+
+    func testAHostedDocumentKeepsTheLimitsOfItsHost() throws {
+        let view = LoomView(document: try LoomCompiler.compile("Rect().frame(width: 40, height: 40)"), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        XCTAssertNil((view.surface as? Screen)?.effectBudget)
+        view.effectBudget = .plugin
+        XCTAssertEqual((view.surface as? Screen)?.effectBudget, .plugin)
+    }
+
+    func testAHostedDocumentLeavesThePointerToItsHost() throws {
+        let view = LoomView(document: try LoomCompiler.compile("Rect().frame(width: 40, height: 40)"), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 100, y: 100, width: 40, height: 40), trust: .app)
+        var points: [CGPoint] = [], wheels = 0
+        view.onHostPrimaryPointer = { event, point in
+            points.append(point)
+            return event.eventKind == .primaryDown
+        }
+        view.onHostScrollWheel = { _ in
+            wheels += 1
+            return true
+        }
+        try show(view)
+        XCTAssertTrue(stage.takesMouse(1, CGPoint(x: 110, y: 120), button: 0))
+        XCTAssertFalse(stage.takesMouse(2, CGPoint(x: 110, y: 120), button: 0))
+        XCTAssertFalse(stage.takesMouse(1, CGPoint(x: 10, y: 10), button: 0))
+        XCTAssertEqual(points, [CGPoint(x: 10, y: 20), CGPoint(x: 10, y: 20)])
+        XCTAssertTrue(stage.takesScroll(CGPoint(x: 110, y: 120), dx: 0, dy: 5))
+        XCTAssertEqual(wheels, 1)
+    }
+
     func testAHostDecidesWhetherItsDocumentTakesKeys() throws {
         let source = "state keys = 0\non key(name) { keys = keys + 1 }\nRect().frame(width: 40, height: 40)"
         let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 40, height: 40), trust: .app)
