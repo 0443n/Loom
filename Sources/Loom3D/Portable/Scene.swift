@@ -79,17 +79,30 @@ public enum MeshLibrary {
     static var custom: [Value: MeshEntry] = [:]
     static var customOrder: [Value] = []
 
+    static var recentCustom: [(Value, MeshEntry)] = []
+
     public static func custom(_ v: Value) -> MeshEntry? {
-        if let m = custom[v] { return m }
-        guard let data = CustomMesh3D.data(v) else { return nil }
-        let m = MeshEntry(data)
+        if let hit = recentCustom.first(where: { $0.0 == v }) { return hit.1 }
+        let m: MeshEntry
+        if let cached = custom[v] {
+            m = cached
+        } else {
+            guard let data = CustomMesh3D.data(v) else { return nil }
+            m = MeshEntry(data)
+            remember(v, m)
+        }
+        recentCustom.insert((v, m), at: 0)
+        if recentCustom.count > 4 { recentCustom.removeLast() }
+        return m
+    }
+
+    private static func remember(_ v: Value, _ m: MeshEntry) {
         if custom.count >= maxCachedModels, let old = customOrder.first {
             custom[old] = nil
             customOrder.removeFirst()
         }
         custom[v] = m
         customOrder.append(v)
-        return m
     }
 
     public static func voxelSource(_ v: Value) -> Value3DSource? {

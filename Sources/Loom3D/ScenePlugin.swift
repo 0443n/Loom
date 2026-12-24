@@ -391,8 +391,15 @@ public final class LoomScenePlugin: LoomViewPlugin {
         for (extra, c) in zip(next, found) { extra.bind(c, view) }
     }
 
+    private var materialSource: Value?
+
     func bind(_ c: Element, _ view: LoomView) {
         scene.trust = view.trust
+        let shaders = view.trust == .app ? nil : view.runtime.document.meta["shaders"]
+        if shaders != materialSource {
+            materialSource = shaders
+            scene.portableMaterials = shaders == nil ? [:] : SceneDriver3D.materials(in: view.runtime.document)
+        }
         scene.limits = SceneLimits.forTrust(view.trust)
         if container !== c {
             container = c
