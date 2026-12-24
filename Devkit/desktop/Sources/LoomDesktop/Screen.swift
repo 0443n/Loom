@@ -1566,6 +1566,9 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #endif
         cancelLongPress()
         cancelGlass()
+        #if os(Linux) || os(Windows)
+        cancelExternalGlassPresses()
+        #endif
         cancelBody()
         painter.pressed = nil
         endPress()

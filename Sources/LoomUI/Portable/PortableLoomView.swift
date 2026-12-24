@@ -528,6 +528,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         retired.stopSources()
         retired.cancelPendingAwaits()
         retired.delegate = nil
+        #if os(Linux) || os(Windows)
+        (surface as? LoomDesktopGlassPressSurface)?.cancelExternalGlassPresses()
+        #endif
         surface = Self.surface(for: next, context: context, state: state, trust: trust)
         surface.report(to: self)
         retired.replacement = runtime
@@ -719,6 +722,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     public override func viewWillMove(toWindow window: LoomViewWindow?) {
         super.viewWillMove(toWindow: window)
+        #if os(Linux) || os(Windows)
+        if self.window != nil, self.window !== window { (surface as? LoomDesktopGlassPressSurface)?.cancelExternalGlassPresses() }
+        #endif
         onWindowWillChange?(window)
     }
 
