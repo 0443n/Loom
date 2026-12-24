@@ -259,6 +259,7 @@ final class Painter {
             particleOverlays = particleOverlays.filter { $0.value.turn >= oldest }
         }
         if !wallpapers.isEmpty { wallpapers = wallpapers.filter { $0.value.turn >= oldest } }
+        if !restless.isEmpty { restless = restless.filter { $0.value >= oldest } }
         portableFills.finish(turn: oldest)
         if let ring = focusRing?() {
             canvas.fill(ring.frame, Radii(ring.radius).clamped(ring.frame.size), nil, border: 2, borderInk: palette.ink(.token("accent"), "accent").faded(0.6))
@@ -511,6 +512,7 @@ final class Painter {
 
     private var bendCapture = BendCapture.idle
     private var blurDepth = 0
+    private var restless: [ObjectIdentifier: Int] = [:]
     private var maskOwner: Element?
     private var isCopying = false
 
@@ -634,6 +636,16 @@ final class Painter {
         func softened(_ body: () -> Void) {
             guard blurs else { return body() }
             blurDepth += 1
+            if look.blend == nil, animations.moves(e) {
+                let (id, seen, scrolled) = (ObjectIdentifier(e), showsGuarded, strips.count)
+                let isDrawn = restless[id] == nil ? c.softened(blur, bounds, visible) { compose(e, look, shown, $0, bounds, radii, resting: resting, $1) } : false
+                if isDrawn == true {
+                    blurDepth -= 1
+                    return
+                }
+                if isDrawn == false { restless[id] = turn }
+                rewind(seen, scrolled)
+            }
             loom_blur_begin()
             body()
             _ = loom_blur_end(Float(blur * c.t.magnitude))
