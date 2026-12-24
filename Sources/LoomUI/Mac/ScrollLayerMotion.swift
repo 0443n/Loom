@@ -43,18 +43,31 @@ struct LoomRowPinMotion {
         LoomLayerTransaction.still { update(scale, glide) }
     }
 
-    func apply(to element: Element, shift: CGFloat, hop: CGFloat?, key: @autoclosure () -> String, glide: LoomGlidePath?,
+    func apply(to element: Element, in view: LoomView, shift: CGFloat, hop: CGFloat?, key: @autoclosure () -> String, glide: LoomGlidePath?,
                frames: (LoomGlidePath) -> (times: [TimeInterval], values: [CGFloat])) {
-        guard let layer = element.renderObject as? LoomPluginLayer else { return }
-        if let hop {
-            let animation = LoomRowMotion.slide(from: CGPoint(x: 0, y: hop), duration: 0.35, timing: LoomCurve.timingFunction(LoomView.scrollTiming))
-            layer.add(animation, forKey: key())
+        guard let own = element.renderObject as? LoomPluginLayer else { return }
+        let track = glide.map(frames)
+        for layer in [own] + view.hostedLayers(in: element) {
+            if let hop {
+                let animation = LoomRowMotion.slide(from: CGPoint(x: 0, y: hop), duration: 0.35, timing: LoomCurve.timingFunction(LoomView.scrollTiming))
+                layer.add(animation, forKey: key())
+            }
+            if let glide, let track {
+                follower.follow(layer, times: track.times, values: track.values, base: shift, content: glide.content)
+            } else {
+                follower.stop(layer)
+            }
         }
-        if let glide {
-            let track = frames(glide)
-            follower.follow(layer, times: track.times, values: track.values, base: shift, content: glide.content)
-        } else {
-            follower.stop(layer)
+    }
+}
+
+extension LoomView {
+    func hostedLayers(in element: Element) -> [CALayer] {
+        guard !natives.isEmpty else { return [] }
+        return natives.compactMap { id, control in
+            var owner = renderer.controls[id]
+            while let next = owner, next !== element { owner = next.parent }
+            return owner == nil ? nil : control.view.layer
         }
     }
 }

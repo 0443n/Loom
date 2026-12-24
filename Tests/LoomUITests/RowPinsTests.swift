@@ -6,6 +6,12 @@ import LoomCoreAnimation
 import LoomCoreAnimationCA
 @testable import LoomUI
 
+private final class HostedPicture: LoomNativeControl {
+    let view = NSView()
+    init() { view.wantsLayer = true }
+    func update(_: Element, theme _: LoomTheme, animated _: Bool) {}
+}
+
 final class RowPinsTests: XCTestCase {
     private var windows: [NSWindow] = []
 
@@ -15,7 +21,7 @@ final class RowPinsTests: XCTestCase {
         super.tearDown()
     }
 
-    private func pair(_ pins: String, rows: Int = 40) throws -> (list: LoomView, pins: LoomView, scroll: Element) {
+    private func pair(_ pins: String, rows: Int = 40, media: LoomNativeControlFactory? = nil) throws -> (list: LoomView, pins: LoomView, scroll: Element) {
         let frame = NSRect(x: 0, y: 0, width: 200, height: 300)
         let list = LoomView(document: try LoomCompiler.compile("""
         state rows = range(\(rows))
@@ -26,6 +32,7 @@ final class RowPinsTests: XCTestCase {
         }.fillWidth().fillHeight()
         """), frame: frame, trust: .app)
         let overlay = LoomView(document: try LoomCompiler.compile(pins), frame: frame, trust: .app)
+        if let media { overlay.media = media }
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let host = NSView(frame: frame)
@@ -276,6 +283,50 @@ final class RowPinsTests: XCTestCase {
         XCTAssertEqual(moved.indices[.int(0)], 1)
         XCTAssertTrue(runtime.moveRow(try rows(0), from: 0, to: 3))
         XCTAssertEqual(runtime.rowKeyIndices(try rows(0), reusing: moved).indices[.int(5)], 3)
+    }
+
+    func testAHostedViewInAPinMovesWithItWhileTheListScrollsAndLoadsRows() throws {
+        let (list, pins, scroll) = try pair("""
+        ZStack(alignment: .topLeading) {
+            for photo in range(2) key photo {
+                ZStack(alignment: .topLeading) { Media("live:\\(photo)").frame(width: 36, height: 36).id("m\\(photo)") }
+                    .frame(width: 200, height: 36).rowPin(from: photo * 3 + 5, to: photo * 3 + 7, line: 10, edge: .bottom).id("p\\(photo)")
+            }
+        }.fillWidth().fillHeight()
+        """, media: { _, _ in HostedPicture() })
+        list.coalescesListScrollUpdates = true
+        func check(_ note: String) throws {
+            for photo in 0 ..< 2 {
+                let view = try XCTUnwrap(pins.nativeView(for: try XCTUnwrap(pins.element(withId: "m\(photo)"))))
+                XCTAssertEqual(view.frame.minY, try y("p\(photo)", in: pins), accuracy: 0.51, "\(note), photo \(photo)")
+            }
+        }
+        for offset in stride(from: CGFloat(0), through: 420, by: 35) {
+            self.scroll(list, scroll, to: offset)
+            try check("scrolled to \(offset)")
+        }
+        list.publish("rows", .list((-20 ..< 40).map { .int($0) }))
+        list.updateNow()
+        try check("older rows loaded")
+        self.scroll(list, scroll, to: scroll.scrollOffset.y - 60)
+        try check("scrolled after loading")
+        let ignored = LoomView.framesIgnoreOcclusion
+        LoomView.framesIgnoreOcclusion = true
+        defer { LoomView.framesIgnoreOcclusion = ignored }
+        try fling(list, step: -24)
+        XCTAssertNotNil(list.glidePath(of: scroll))
+        try check("in a fling")
+        pins.window?.displayIfNeeded()
+        CATransaction.flush()
+        for photo in 0 ..< 2 {
+            let pin = try XCTUnwrap(pins.element(withId: "p\(photo)")?.renderObject as? CALayer)
+            let hosted = try XCTUnwrap(pins.nativeView(for: try XCTUnwrap(pins.element(withId: "m\(photo)"))).flatMap { $0.layer })
+            let track = try XCTUnwrap(pin.animation(forKey: "loom.rowPin.glide") as? CAKeyframeAnimation)
+            let copy = try XCTUnwrap(hosted.animation(forKey: "loom.rowPin.glide") as? CAKeyframeAnimation)
+            XCTAssertEqual(track.values as? [NSValue], copy.values as? [NSValue])
+            let down = try XCTUnwrap(hosted.superlayer).convert(CGPoint(x: 0, y: 1), from: pin.superlayer).y - (try XCTUnwrap(hosted.superlayer)).convert(CGPoint.zero, from: pin.superlayer).y
+            XCTAssertEqual(down, 1, accuracy: 0.001)
+        }
     }
 
     func testPinsKeepTheListOnItsFastScrollPath() throws {
