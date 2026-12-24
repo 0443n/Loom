@@ -415,7 +415,7 @@ final class Painter {
     }
 
     private func stablePanelPose(_ e: Element, in rect: CGRect, anchor: CGPoint) -> Affine? {
-        #if os(Linux) || os(Windows)
+        #if !os(Android)
         guard let panels = bodies as? ScenePanels, e.style.panel3d != .null else { return nil }
         let point = CGPoint(x: anchor.x + swipes.offset(e), y: anchor.y)
         if let placed = panels.placement(of: e, stableAnchor: point) { return placed.pose(Turn(e), rect) }
