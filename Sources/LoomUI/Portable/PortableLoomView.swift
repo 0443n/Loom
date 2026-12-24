@@ -18,6 +18,7 @@ public protocol LoomViewSurface: AnyObject {
     func dragFiles(_ paths: [String]) -> Bool
     var measuresMedia: LoomNativeControlMeasure? { get set }
     func scroll(_ event: LoomInputEvent, at point: CGPoint) -> Bool
+    func magnify(_ event: LoomInputEvent, at point: CGPoint) -> Bool
     func shownShaderFrames(of element: Element) -> Int
     func snapshot(scale: CGFloat) -> LoomPixelImage?
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage?
@@ -93,6 +94,7 @@ public extension LoomViewSurface {
         set {}
     }
     func scroll(_ event: LoomInputEvent, at point: CGPoint) -> Bool { false }
+    func magnify(_ event: LoomInputEvent, at point: CGPoint) -> Bool { false }
     func shownShaderFrames(of element: Element) -> Int { 0 }
     func snapshot(scale: CGFloat) -> LoomPixelImage? { nil }
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { nil }
@@ -279,6 +281,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onHostPrimaryPointer: ((LoomInputEvent, CGPoint) -> Bool)?
     public var onHostSecondaryPointer: ((LoomInputEvent, CGPoint) -> Bool)?
     public var onHostScrollWheel: ((LoomInputEvent) -> Bool)?
+    public var onHostMagnify: ((LoomInputEvent) -> Bool)?
     var interactionViews: [String: LoomHostView] = [:]
     var concealed: Set<String> = []
     var backingHides = LoomBackingHides()
@@ -410,6 +413,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     public override func scrollWheel(with event: LoomInputEvent) {
         if !surface.scroll(event, at: convert(event.locationInWindow, from: nil)) { super.scrollWheel(with: event) }
+    }
+
+    public override func magnify(with event: LoomInputEvent) {
+        if !surface.magnify(event, at: convert(event.locationInWindow, from: nil)), onHostMagnify?(event) != true { super.magnify(with: event) }
     }
 
     public func performPresentationUpdate(_ changes: () -> Void) {

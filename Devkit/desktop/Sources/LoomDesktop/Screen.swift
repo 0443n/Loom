@@ -82,6 +82,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private weak var pinched: Element?
     private var pinchedChild: Screen?
     private var pinchPoint = CGPoint.zero
+    private var hostIsPinched = false
+    var hostPinch: ((CGPoint, Double, Pinch) -> Void)?
     private(set) var pressedAt = CGPoint.zero
     private(set) var menuPoint = CGPoint.zero
     private(set) var menuButton: CGRect?
@@ -143,6 +145,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #if os(Linux) || os(Windows)
     var selectionRules = LoomSurfaceTextRules()
     var hostMeasure: LoomNativeControlMeasure?
+    var pinchPath: [PinchedView] = []
     #endif
     private var publishedSize: CGSize?
     var cancelScrollEnd: () -> Void = {}
@@ -2681,36 +2684,46 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if painter.bar.isPressed { painter.bar.release() }
     }
 
-    enum Pinch: UInt32 { case began, changed, ended, cancelled }
+    enum Pinch: UInt32 {
+        case began, changed, ended, cancelled
+        var isLast: Bool { self == .ended || self == .cancelled }
+    }
 
     func cancelPinch() {
         if let child = pinchedChild {
             pinchedChild = nil
             child.cancelPinch()
-        } else if pinched != nil {
+        } else if pinched != nil || hostIsPinched {
             pinch(pinchPoint, by: 0, .cancelled)
         }
     }
 
     func pinch(_ p: CGPoint, by magnification: Double, _ phase: Pinch) {
         if phase == .began {
-            if let target = pointerMagnifier {
-                pinchedChild = pressedChild
-                pinched = pinchedChild == nil ? target : nil
-            } else {
-                pinchedChild = child(p)
-                pinched = pinchedChild == nil && runtime.pinchHandlers ? magnified(at: p) : nil
-            }
+            pinchedChild = pointerMagnifier == nil ? child(p) : pressedChild
+            hostIsPinched = pinchedChild == nil && hostPinch != nil
         }
-        let over = phase == .ended || phase == .cancelled
-        let target = pinched, child = pinchedChild
-        if over { (pinched, pinchedChild) = (nil, nil) }
+        let child = pinchedChild, reachesHost = hostIsPinched
+        if phase.isLast { (pinchedChild, hostIsPinched) = (nil, false) }
         if let child { return child.pinch(child.local(p), by: magnification, phase) }
-        guard let e = target, let action = e.style.onMagnify, let local = window(e).inverse?.apply(p) else { return }
         pinchPoint = p
+        if let hostPinch {
+            if reachesHost { hostPinch(p, magnification, phase) }
+        } else {
+            magnify(p, by: magnification, phase)
+        }
+    }
+
+    @discardableResult
+    func magnify(_ p: CGPoint, by magnification: Double, _ phase: Pinch) -> Bool {
+        if phase == .began { pinched = (pressedChild == nil ? pointerMagnifier : nil) ?? (runtime.pinchHandlers ? magnified(at: p) : nil) }
+        let target = pinched
+        if phase.isLast { pinched = nil }
+        guard let e = target, let action = e.style.onMagnify, let local = window(e).inverse?.apply(p) else { return false }
         painter.followsPointer = true
-        runtime.perform(action: action, on: e, arguments: [.double(magnification), .bool(over), .double(logicalX(local.x, in: e)), .double(Double(local.y)), .bool(phase == .cancelled)])
+        runtime.perform(action: action, on: e, arguments: [.double(magnification), .bool(phase.isLast), .double(logicalX(local.x, in: e)), .double(Double(local.y)), .bool(phase == .cancelled)])
         loom_host_redraw()
+        return true
     }
 
     private var pointerMagnifier: Element? {
