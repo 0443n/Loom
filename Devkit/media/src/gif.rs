@@ -1,10 +1,10 @@
-use super::{MAX_DURATION, MAX_PIXELS, Media, Size, Source, frames::Frames};
+use super::{MAX_DURATION, MAX_PIXELS, Media, Size, Source, frames::Frames, shown_for};
 use std::{array, ops::Range, sync::Mutex};
 
 type Word = [u8; 4];
 
 const MAX_CANVAS_AND_FRAME: usize = 2 * MAX_PIXELS;
-const MAX_FILM_FRAMES: usize = 18_000;
+const MAX_FILM_FRAMES: usize = 15_000;
 const MAX_FILM_PIXELS: usize = 1 << 30;
 
 const EXTENSION: u8 = 0x21;
@@ -104,7 +104,7 @@ impl Scan<'_> {
                 height,
                 interlaced: flags & 0x40 != 0,
                 dispose: rules >> 2 & 7,
-                delay: (u64::from(u16::from_le_bytes([low, high])) * 10_000).max(10_000),
+                delay: shown_for(u64::from(u16::from_le_bytes([low, high])) * 10_000),
                 transparent: (rules & 1 != 0).then_some(index),
                 palette,
                 code_bits: code_bits.into(),
@@ -583,7 +583,7 @@ mod tests {
                     DisposalMethod::Previous => canvas = below,
                     _ => {}
                 }
-                ((u64::from(frame.delay) * 10_000).max(10_000), shown)
+                (shown_for(u64::from(frame.delay) * 10_000), shown)
             };
             self.frames.iter().map(compose).collect()
         }
@@ -690,7 +690,7 @@ mod tests {
         };
         let mut duration = 0;
         let frames = decoder.into_frames().map_while(Result::ok).map(|frame| {
-            duration += u64::from(frame.delay().numer_denom_ms().0 * 1000).max(10_000);
+            duration += shown_for(u64::from(frame.delay().numer_denom_ms().0 * 1000));
             frame.into_buffer().into_raw()
         });
         let frames = frames.collect();
@@ -741,7 +741,7 @@ mod tests {
         let frame = |at: usize| Frame {
             width: side as u16,
             height: side as u16,
-            delay: 1,
+            delay: 2,
             buffer: vec![(at % 3) as u8; side * side].into(),
             ..Frame::default()
         };
@@ -769,7 +769,7 @@ mod tests {
             (1, (3, true)),
             (4, (5, false)),
         ] {
-            let (_, _, taken) = media.take(index as f64 / 100., u32::MAX).unwrap();
+            let (_, _, taken) = media.take(index as f64 / 50., u32::MAX).unwrap();
             assert!(taken == expected[index].1);
             assert_eq!(read(&media), seen);
         }
@@ -784,7 +784,7 @@ mod tests {
             assert!(player(&media, |player| player.kept.is_none()));
             let mut buffer = vec![9; side * side * 4];
             for index in [0, 1, count - 1, count - 1, 3, 2, 4] {
-                media.render(index as f64 / 100., &mut buffer).unwrap();
+                media.render(index as f64 / 50., &mut buffer).unwrap();
                 let color = &sample.shared[index % 3 * 3..][..3];
                 assert!(
                     buffer
@@ -846,7 +846,7 @@ mod tests {
         let packed = frames[1] + 12;
         data[packed] = 0xff;
         let media = decode(&data).unwrap();
-        let pixels: Vec<_> = [0., 0.01, 0.02]
+        let pixels: Vec<_> = [0., 0.02, 0.04]
             .map(|at| media.take(at, u32::MAX).unwrap().2)
             .into();
         let composed = sample.composed();
