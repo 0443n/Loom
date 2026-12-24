@@ -59,6 +59,7 @@ extension Screen: LoomViewSurface {
     }
 
     var measuresText: Bool { Desktop.drawsFrames }
+    var secretTexts: [String: String] { type.secrets }
 
     func focusInput(_ element: Element) -> Bool { !element.style.disabled && focus(element, selectAll: false) }
 

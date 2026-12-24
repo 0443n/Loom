@@ -26,6 +26,8 @@ public protocol LoomViewSurface: AnyObject {
     func wantShake(_ id: String, silent: Bool)
     func pointerMoved(_ event: LoomInputEvent?)
     func secretField(_ name: String) -> LoomSecretField
+    var secretTexts: [String: String] { get }
+    func setSecretText(_ text: String?, for name: String)
     var holdsSwipedRow: Bool { get }
     var isReordering: Bool { get }
     var allowsSwipe: ((CGFloat) -> Bool)? { get set }
@@ -102,6 +104,8 @@ public extension LoomViewSurface {
     func wantShake(_ id: String, silent: Bool) {}
     func pointerMoved(_ event: LoomInputEvent?) {}
     func secretField(_ name: String) -> LoomSecretField { LoomSecretField() }
+    var secretTexts: [String: String] { [:] }
+    func setSecretText(_ text: String?, for name: String) {}
     func report(to view: LoomRuntimeDelegate) { session.runtime.delegate = view }
     var holdsSwipedRow: Bool { false }
     var isReordering: Bool { false }
@@ -532,7 +536,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         let retired = runtime, secrets = retired.secretSlotNames
         var state: [String: Value] = [:]
         for slot in retired.document.state where !secrets.contains(slot.name) { state[slot.name] = retired.value(of: slot.name) }
-        let swipe = surface.allowsSwipe
+        let swipe = surface.allowsSwipe, secretTexts = surface.secretTexts
         retired.stopSources()
         retired.cancelPendingAwaits()
         retired.delegate = nil
@@ -541,6 +545,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         #endif
         surface = Self.surface(for: next, context: context, state: state, trust: trust)
         surface.report(to: self)
+        for (name, text) in secretTexts { surface.setSecretText(text, for: name) }
         retired.replacement = runtime
         dropScrolling()
         adoptHostSettings()
@@ -606,6 +611,13 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var pressTapEvent: LoomInputEvent? { nil }
 
     public func secretField(_ name: String) -> LoomSecretField { surface.secretField(name) }
+
+    public func setSecretText(_ text: String?, for name: String) {
+        guard !name.isEmpty, surface.secretTexts[name] != text else { return }
+        surface.setSecretText(text, for: name)
+        needsLayout = true
+        enqueue()
+    }
 
     public func element(withId id: String) -> Element? { element(id: id) }
 
