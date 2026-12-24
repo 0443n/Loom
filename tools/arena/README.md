@@ -1,7 +1,5 @@
 # Perf arena
 
-**The arena is closed for now (24 December 2026).** No new rounds are run or paid; the points it paid stay. The current tasks are in [telegram-macos#1244](https://github.com/TelegramMessenger/telegram-macos/issues/1244).
-
 Make a bench faster, get it merged, win the round. Then the round pays more and the next person has to beat you.
 
 The current records are in [`records.json`](records.json) (`tools/arena/arena table` prints them). Each open bench has an issue with the label [`arena`](https://github.com/TelegramMessenger/Loom/labels/arena).
