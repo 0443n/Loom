@@ -89,15 +89,21 @@ extension Screen: LoomViewSurface {
         loom_host_redraw()
     }
 
-    func snapshot(scale: CGFloat) -> LoomPixelImage? { picture(of: runtime.root, in: CGRect(origin: .zero, size: hostingView?.frame.size ?? size), scale: scale) }
+    func snapshot(scale: CGFloat) -> LoomPixelImage? {
+        guard measuresText, let root = runtime.root else { return nil }
+        return picture(of: root, in: CGRect(origin: .zero, size: hostingView?.frame.size ?? size), scale: scale)
+    }
+
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { picture(of: element, in: element.frame, scale: scale) }
 
     private func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? {
+        guard canCapture(element) else { return nil }
         let area = Area(CGRect(origin: .zero, size: frame.size)), painter = painter
+        let look = painter.look(element)
         guard case let .drawn(width, height, texels) = PictureSheet().draw(frame.size, scale: Double(scale), with: painter, { canvas in
             var canvas = canvas
             canvas.t = canvas.t.moved(-Double(frame.minX), -Double(frame.minY))
-            painter.draw(element, painter.look(element), canvas, area)
+            if !look.hidden { betweenFrames { painter.draw(element, look, canvas, area) } }
         }) else { return nil }
         return LoomBitmap.image(texels.flatMap { [$0.z, $0.y, $0.x, $0.w] }, width: width, height: height, bytesPerRow: width * 4, space: LoomRasterSpace.sRGB)
     }
