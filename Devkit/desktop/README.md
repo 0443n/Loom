@@ -323,6 +323,12 @@ LoomDesktop installs the system media transport controls as `Platform.current.me
 
 `cargo test --manifest-path ../gpui/Cargo.toml --features capture --locked transport -- --ignored` reads the panel back from Windows and presses its buttons. `LOOM_MEDIA_SMOKE=1` lets `MediaControlsTests` press real media keys, so stop other players first.
 
+## Windows global shortcuts
+
+`Platform.current.input.monitorGlobalShortcuts` hears the keys and the middle and side mouse buttons while another app has focus. The first listener starts a thread with a message-only window that registers the keyboard and the mouse for Raw Input, and the last one ends it. Every event still reaches the program it was meant for, and nothing is kept or logged. Windows allows one such registration per process, so only one monitor listens at a time and nothing else in LoomDesktop may register these devices. While a program that runs as administrator is in front, Windows doesn't tell whether a key is down, so a held key ends with `interrupted`, even if it is still down. No screen uses it yet.
+
+`LOOM_KEYBOARD_SMOKE=1` lets `ShortcutTests` press F18, the up arrow, both Shift keys, Num Lock, 7 on the number pad and the middle and side mouse buttons.
+
 ## Windows keyboard languages
 
 `Platform.current.input.keyboardLanguages` lists the languages of the installed keyboard layouts, and `keyboardLanguage` is the one of the active layout. They are read at startup and when the layout of the window changes, and `keyboardSelectionDidChange` is posted on the main thread. A layout added in the settings appears with the next change. `--verbose` prints the languages at startup and after each change.
