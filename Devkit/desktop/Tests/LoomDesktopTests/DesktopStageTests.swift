@@ -256,6 +256,39 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(pictures.asked.count, 2)
     }
 
+    func testAHostedTextKeepsTheLayoutOfItsHost() throws {
+        let registry = LoomHostText(limit: 1, keepsTextForRegistration: true), font = LoomFont.systemFont(ofSize: 10)
+        let shaper = LoomTextShapers.current
+        LoomTextShapers.current = LoomEstimatedTextShaper()
+        defer { LoomTextShapers.current = shaper }
+        var revealed = 0
+        let label = LoomCoreTextBackend.Label("open the secret", font: font, color: .black), line = try XCTUnwrap(label.layout(width: 1000))
+        let layout = try XCTUnwrap(label.hostLayout(lines: line.lines, origins: line.origins, size: CGSize(width: 90, height: 33), lineHeight: line.lineHeight, paletteIdentity: 0,
+                                                    fills: [(CGRect(x: 0, y: 0, width: 5, height: 5), .black)], spoilers: [(NSRange(location: 9, length: 6), CGRect(x: 50, y: 0, width: 40, height: 33))],
+                                                    onSpoilerReveal: { revealed += 1 }))
+            .withLinks([(NSRange(location: 0, length: 4), "loom:open")], paletteIdentity: 0).withFixedColors()
+        func spans() -> Value { LoomHostText.spans(id: "label", generation: registry.register("label", layout), text: "open the secret") }
+        let source = "state text = nil\nVStack { Text(spans: text).id(\"label\") }"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), initialState: ["text": spans()],
+                            frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app, hostTextRegistry: registry)
+        try show(view)
+        let element = try XCTUnwrap(view.element(id: "label")), screen = try XCTUnwrap(view.surface as? Screen)
+        XCTAssertEqual(element.frame.size, CGSize(width: 90, height: 33))
+        let text = try XCTUnwrap(screen.type.hosted(element))
+        XCTAssertEqual(text.pieces.map(\.span.text), ["open the "])
+        XCTAssertEqual(text.fills.count, 1)
+        XCTAssertEqual(screen.type.links(element).map(\.target), ["loom:open"])
+        XCTAssertEqual(screen.type.marks(element, at: CGPoint(x: 3, y: 6), slop: 2).compactMap(\.link), ["loom:open"])
+        XCTAssertEqual(screen.type.marks(element, at: CGPoint(x: 60, y: 6)).map(\.spoiler), [true])
+        text.reveal?()
+        XCTAssertEqual(revealed, 1)
+        registry.removeAll()
+        XCTAssertNil(screen.type.hosted(element))
+        let stranger = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), initialState: ["text": spans()],
+                                frame: CGRect(x: 0, y: 0, width: 200, height: 100), hostTextRegistry: registry)
+        XCTAssertNil(stranger.hostText(spans()))
+    }
+
     func testAHostedDocumentKeepsTheLimitsOfItsHost() throws {
         let view = LoomView(document: try LoomCompiler.compile("Rect().frame(width: 40, height: 40)"), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 40, height: 40))
         XCTAssertNil((view.surface as? Screen)?.effectBudget)

@@ -121,6 +121,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var inputCaptureHint: String?
     var captureHintStart: Double?
     weak var host: AnyObject?
+    var hostedTexts: [String: HostedText] = [:]
+    static let hostedTextLimit = 512
     private var publishedSize: CGSize?
     var cancelScrollEnd: () -> Void = {}
     var windowScroll: (() -> Void)?
@@ -939,6 +941,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func uncover(_ e: Element) {
         type.spoilers.reveal(e)
+        if let hosted = type.hosted(e) { return hosted.reveal?() ?? () }
         var p: Element? = e
         while let x = p {
             if let action = x.style.onTextAction {

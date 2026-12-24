@@ -110,6 +110,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var routesShortcutKeys = true
     public var isAccessibilityHidden = false
     public let models: LoomModelAssetSource?
+    let hostTextRegistry: LoomHostText?
     public var sounds: LoomAudioAssetSource?
     public var effectBudget: LoomEffectBudget?
     public var onHostPrimaryPointer: ((LoomInputEvent, CGPoint) -> Bool)?
@@ -127,11 +128,12 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     public init(document: Document, context: LoomUIContext, initialState: [String: Value] = [:], frame: CGRect = .zero, images: LoomImageSource? = nil,
                 models: LoomModelAssetSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .untrusted,
-                startsSources: Bool = true, rendersInitially: Bool = true) {
+                startsSources: Bool = true, rendersInitially: Bool = true, hostTextRegistry: LoomHostText? = nil) {
         self.context = context
         self.trust = trust
         self.images = images
         self.models = models
+        self.hostTextRegistry = hostTextRegistry
         self.media = media
         hostedLayers = layers
         surface = Self.surface(for: document, context: context, state: initialState, trust: trust)
@@ -145,9 +147,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     public convenience init(document: Document, theme: LoomTheme = .light, initialState: [String: Value] = [:], frame: CGRect = .zero, images: LoomImageSource? = nil,
                             models: LoomModelAssetSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .untrusted,
-                            startsSources: Bool = true, rendersInitially: Bool = true) {
+                            startsSources: Bool = true, rendersInitially: Bool = true, hostTextRegistry: LoomHostText? = nil) {
         self.init(document: document, context: LoomUIContext(theme: theme, localize: { $0 }), initialState: initialState, frame: frame, images: images, models: models,
-                  media: media, layers: layers, trust: trust, startsSources: startsSources, rendersInitially: rendersInitially)
+                  media: media, layers: layers, trust: trust, startsSources: startsSources, rendersInitially: rendersInitially, hostTextRegistry: hostTextRegistry)
     }
 
     required public convenience init(frame: CGRect) {

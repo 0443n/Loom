@@ -64,12 +64,22 @@ extension Screen: LoomViewSurface {
 
     var hostingView: LoomView? { host as? LoomView }
 
+    private func hostedText(_ spans: Value) -> HostedText? {
+        guard let found = hostingView?.hostText(spans) else { return nil }
+        if let known = hostedTexts[found.id], known.generation == found.generation { return known }
+        if hostedTexts.count >= Self.hostedTextLimit { hostedTexts = [:] }
+        let made = HostedText(found.layout, generation: found.generation, palette: painter.palette)
+        hostedTexts[found.id] = made
+        return made
+    }
+
     func scroll(_ event: LoomInputEvent, at point: CGPoint) -> Bool {
         scroll(point, dx: Double(event.scrollingDeltaX), dy: Double(event.scrollingDeltaY), precise: event.hasPreciseScrollingDeltas)
     }
 
     func report(to view: LoomRuntimeDelegate) {
         host = view
+        type.hostedText = { [weak self] in self?.hostedText($0) }
         images.host = { [weak self] name, size in self?.hostingView.flatMap { Desktop.stage?.picture(name, size, of: $0) } }
         emitted = { [weak self, weak view] name, arguments in
             guard let self, let view else { return false }
@@ -208,6 +218,7 @@ final class DesktopStage {
             }
         }
         if LoomPictureBackends.current == nil { LoomPictureBackends.current = PicturePixels() }
+        if let palette = try? Palette(file: nil, name: "Day") { LoomTextShapers.current = LabelShaper(palette) }
         LoomHostMotion.now = { LoomHostClock.now + Desktop.ahead }
         LoomHostMotion.onNeedsFrame = { loom_host_redraw() }
     }

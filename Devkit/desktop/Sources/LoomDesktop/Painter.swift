@@ -1329,6 +1329,7 @@ final class Painter {
     }
 
     private func text(_ e: Element, _ look: Look, _ c: Canvas, _ inner: CGRect, _ visible: Area) {
+        if let hosted = type.hosted(e) { return draw(hosted, e, c, inner) }
         let s = e.style, text = look.text(e, type, width: inner.width, ink: s.counter.isEmpty ? state(of: e)?.tint : nil, isGone: drawsGone), content = text.content, block = text.block
         let dy = max(0, Double((inner.height - block.size.height) / 2).rounded())
         let y = Double(inner.minY) + dy, x = Double(inner.minX)
@@ -1451,6 +1452,13 @@ final class Painter {
         let rects = hidden.flatMap { placed.rects($0.start..<$0.end, for: .spoiler) }
         Dust(rects, on: c, in: window).paint(c, palette.ink(foreground(e), "text").faded(1 - shown), time: dustTime)
         if shown > 0 { again(1.0 / 60) } else if active { again(Dust.frame) }
+    }
+
+    func cover(_ rects: [CGRect], _ c: Canvas, _ ink: Ink) {
+        guard !rects.isEmpty else { return }
+        spoil()
+        Dust(rects, on: c, in: window).paint(c, ink, time: dustTime)
+        if active { again(Dust.frame) }
     }
 
     private func blursItself(_ e: Element) -> Bool {

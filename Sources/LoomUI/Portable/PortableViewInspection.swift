@@ -58,6 +58,12 @@ public extension LoomView {
         return hit !== self
     }
 
+    func hostText(_ spans: Value) -> (id: String, generation: UInt64, layout: LoomHostTextLayout)? {
+        guard trust >= .app, let id = LoomHostText.id(spans), let entry = (hostTextRegistry ?? .shared).entry(id), entry.layout.supported,
+              entry.layout.matchesPalette(theme.identity) else { return nil }
+        return (id, entry.generation, entry.layout)
+    }
+
     func hideFromAccessibility() { isAccessibilityHidden = true }
 
     func scrollWheel(with event: LoomInputEvent) { _ = surface.scroll(event, at: convert(event.locationInWindow, from: nil)) }
