@@ -839,7 +839,9 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #endif
     }
 
-    var showsGuarded: Bool { painter.showsGuarded || nested.values.contains(where: \.showsGuarded) || painter.departures.contains(where: \.window.showsGuarded) }
+    var isShielded = false
+    var isHeldFromCapture: () -> Bool = { false }
+    var showsGuarded: Bool { isShielded || painter.showsGuarded || nested.values.contains(where: \.showsGuarded) || painter.departures.contains(where: \.window.showsGuarded) }
 
     private func takeUpdates() {
         for (name, value) in updates { runtime.set(name, value) }
