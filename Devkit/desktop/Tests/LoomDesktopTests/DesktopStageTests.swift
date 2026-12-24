@@ -456,6 +456,47 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertTrue(shown("picture").isEmpty)
     }
 
+    func testAPictureMaskIsDrawnInTheFillOfItsLayer() throws {
+        let layer = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 40, height: 40)), mask = SimpleLayer(frame: CGRect(x: 10, y: 10, width: 20, height: 20))
+        layer.backgroundColor = LoomColor(red: 1, green: 0, blue: 0, alpha: 1)
+        layer.mask = mask
+        mask.contents = LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 255, count: 16))
+        try show(LoomLayerView(layer))
+        let drawn = try XCTUnwrap(shown("picture").first)
+        XCTAssertEqual(drawn["fill"], .string(""))
+        XCTAssertNotEqual(drawn["tint"], .null)
+        XCTAssertEqual(drawn["pictureX"], .double(10))
+        XCTAssertEqual(drawn["pictureWidth"], .double(20))
+    }
+
+    func testADocumentWithARaisedContentLayerIsDrawnOverItsSubviews() throws {
+        let view = LoomView(document: try LoomCompiler.compile("Rect()"), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app), layer = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        layer.contents = LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 128, count: 16))
+        view.addSubview(LoomLayerView(layer))
+        try show(view)
+        func order() -> [Bool] { shown("id").filter { $0["hosts"] == .bool(true) || $0["picture"] != .string("") }.map { $0["hosts"] == .bool(true) } }
+        XCTAssertEqual(order(), [true, false])
+        view.contentLayer.zPosition = 1
+        draw()
+        XCTAssertEqual(order(), [false, true])
+    }
+
+    func testAHostGivesItsViewTooltipsWhileItKeepsThem() throws {
+        let view = LoomView(document: try LoomCompiler.compile("Rect()"), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app)
+        try show(view)
+        let surface = try XCTUnwrap(view.surface as? Screen)
+        var tooltip: AnyObject? = view.hostTooltips([CGRect(x: 10, y: 10, width: 20, height: 20)]) { "Yesterday" }
+        XCTAssertTrue(surface.hostTooltip(CGPoint(x: 15, y: 15)) === tooltip)
+        XCTAssertNil(surface.hostTooltip(CGPoint(x: 45, y: 15)))
+        surface.tooltips.aim(at: tooltip, CGPoint(x: 15, y: 15))
+        XCTAssertNil(surface.tooltip)
+        surface.clock.advance(to: surface.clock.now + Tooltips.delay + 0.1)
+        XCTAssertEqual(surface.tooltip?.text, "Yesterday")
+        tooltip = nil
+        XCTAssertNil(surface.tooltip)
+        XCTAssertNil(surface.hostTooltip(CGPoint(x: 15, y: 15)))
+    }
+
     private final class Pictures: LoomImageSource {
         var asked: [String] = []
         var deliver: ((LoomPixelImage?, Bool) -> Void)?

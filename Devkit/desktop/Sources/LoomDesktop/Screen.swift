@@ -108,6 +108,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var traced = ""
     private var longPress: (() -> Void)?
     let tooltips: Tooltips
+    var hostTooltip: (CGPoint) -> AnyObject? = { _ in nil }
     private static var sessions: UInt32 = 0
     var scrollRouter = ScrollRouter()
     var glideOwner: GlideOwner?
@@ -1064,7 +1065,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let top = topHit.flatMap { !isBusy($0.element) ? $0 : nil }
         if hoverSegments(p, top: top?.element) { acted = true }
         if hoverScrub(p) { acted = true }
-        tooltips.aim(at: tooltipHit.flatMap { !isBusy($0.element) ? $0.element : nil }, p)
+        tooltips.aim(at: tooltipHit.flatMap { !isBusy($0.element) ? $0.element : nil } ?? (showsTooltip ? p.flatMap(hostTooltip) : nil), p)
         painter.hovered = top?.element
         #if os(Linux) || os(Windows)
         if scenes?.hover(p) == true { acted = true }
