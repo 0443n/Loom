@@ -1,4 +1,4 @@
-use super::{access, drops, field, group, media, pinch, pointer, shader, stage, surface, window};
+use super::{access, drops, field, group, media, pinch, place, pointer, shader, stage, surface, window};
 use gpui::{AnyWindowHandle, App, Window};
 use safer_ffi::prelude::*;
 use std::{
@@ -14,6 +14,7 @@ struct Kept {
     field: field::Kept,
     group: group::Kept,
     pinch: pinch::Kept,
+    place: place::Kept,
     pixels: media::PixelCache,
     pointer: pointer::Pointer,
     shader: shader::Store,
@@ -29,6 +30,7 @@ impl Kept {
         field::swap(&mut self.field);
         group::swap(&mut self.group);
         pinch::swap(&mut self.pinch);
+        place::swap(&mut self.place);
         media::swap(&mut self.pixels);
         pointer::swap(&mut self.pointer);
         shader::swap(&mut self.shader);
