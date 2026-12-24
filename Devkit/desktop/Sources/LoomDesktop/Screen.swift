@@ -2769,13 +2769,26 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func layer(_ e: Element) -> Affine { place(painter.layer(e), of: e) }
 
+    func stableWindow(_ e: Element) -> Affine {
+        let center = CGPoint(x: e.frame.width / 2, y: e.frame.height / 2)
+        return place(painter.pose(e, stableAnchor: center), of: e, stableAnchor: center)
+    }
+
+    func stableLayer(_ e: Element) -> Affine {
+        let center = CGPoint(x: e.layerFrame.width / 2, y: e.layerFrame.height / 2)
+        return place(painter.layer(e, stableAnchor: center), of: e, stableAnchor: center)
+    }
+
     func surroundings(of e: Element) -> Affine { place(Affine(), of: e) }
 
-    private func place(_ own: Affine, of e: Element) -> Affine {
+    private func place(_ own: Affine, of e: Element, stableAnchor: CGPoint? = nil) -> Affine {
         var pose = own, child = e
         while let x = child.parent {
             pose = pose.pinned(child, in: x).inside(x, painter.bodies)
-            if !x.kind.isTransparent { pose = pose.then(painter.pose(x)) }
+            if !x.kind.isTransparent {
+                let anchor = stableAnchor.map { pose.apply($0) }
+                pose = pose.then(painter.pose(x, stableAnchor: anchor))
+            }
             child = x
         }
         return pose
@@ -3908,7 +3921,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func accessNodes(readsSensitive: Bool = loom_access_screen_reader(), in area: CGRect? = nil) -> [Access.Node] {
         if let screen = menuScreen, let nodes = screen.painter.hostMenu?.accessNodes(for: screen) ?? screen.painter.menu?.accessNodes(for: screen) { return nodes }
         let current = focused ?? painter.field?.element ?? painter.timeEntry?.element, shown = placement.bounds(CGRect(origin: .zero, size: size))
-        var nodes = Access(screen: self, type: type, field: painter.field, timeEntry: painter.timeEntry, focus: current, texts: painter.texts, strings: environment.strings, readsSensitive: readsSensitive, place: { self.layer($0).then(self.placement) },
+        var nodes = Access(screen: self, type: type, field: painter.field, timeEntry: painter.timeEntry, focus: current, texts: painter.texts, strings: environment.strings, readsSensitive: readsSensitive, place: { self.stableLayer($0).then(self.placement) },
                            embedded: { $0.kind == .media ? self.nested[Painter.source($0)].flatMap { $0.isAccessibilityHidden ? nil : $0 } : nil }).nodes(runtime.root, in: area?.intersection(shown) ?? shown)
         if !nodes.contains(where: \.focused), let current {
             for e in sequence(first: current, next: \.parent) {

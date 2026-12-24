@@ -398,9 +398,32 @@ final class Painter {
         Affine().inside(e, bodies).then(window(e, bodies))
     }
 
-    func pose(_ e: Element) -> Affine { shifted(e, Self.pose(e, bodies)) }
+    func pose(_ e: Element, stableAnchor: CGPoint? = nil) -> Affine {
+        if let stableAnchor {
+            let turned = e.clickTurnFrame
+            let shift = Affine.translation(Double(e.frame.minX - turned.minX), Double(e.frame.minY - turned.minY))
+            if let own = stablePanelPose(e, in: turned, anchor: shift.apply(stableAnchor)) {
+                return shifted(e, turned.origin == e.frame.origin ? own : shift.then(own))
+            }
+        }
+        return shifted(e, Self.pose(e, bodies))
+    }
 
-    func layer(_ e: Element) -> Affine { shifted(e, Self.pose(e, in: e.layerFrame, bodies)) }
+    func layer(_ e: Element, stableAnchor: CGPoint? = nil) -> Affine {
+        if let stableAnchor, let own = stablePanelPose(e, in: e.layerFrame, anchor: stableAnchor) { return shifted(e, own) }
+        return shifted(e, Self.pose(e, in: e.layerFrame, bodies))
+    }
+
+    private func stablePanelPose(_ e: Element, in rect: CGRect, anchor: CGPoint) -> Affine? {
+        #if os(Linux) || os(Windows)
+        guard let panels = bodies as? ScenePanels, e.style.panel3d != .null else { return nil }
+        let point = CGPoint(x: anchor.x + swipes.offset(e), y: anchor.y)
+        if let placed = panels.placement(of: e, stableAnchor: point) { return placed.pose(Turn(e), rect) }
+        return Cubes.Face(e)?.pose(rect) ?? Turn(e).pose(rect)
+        #else
+        return nil
+        #endif
+    }
 
     private func shifted(_ e: Element, _ pose: Affine) -> Affine {
         let offset = swipes.offset(e), own = offset == 0 ? pose : Affine.translation(Double(offset), 0).then(pose)
