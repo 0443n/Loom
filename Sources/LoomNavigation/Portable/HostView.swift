@@ -257,6 +257,7 @@ open class LoomViewWindow: NSObject, LoomHostWindow {
     public var origin = CGPoint.zero
     public var backingScaleFactor: CGFloat = 1
     public var isVisible = true
+    public var inLiveResize = false
     public private(set) var focusTarget: LoomFocusTarget?
     public var onFocusChange: ((LoomFocusTarget?) -> Void)?
     public var isKeyWindow = true {

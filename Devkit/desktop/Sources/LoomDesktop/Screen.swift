@@ -123,6 +123,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     weak var host: AnyObject?
     var hostedTexts: [String: HostedText] = [:]
     static let hostedTextLimit = 512
+    var hostFocus: ((Element?) -> Void)?
+    #if os(Linux) || os(Windows)
+    var hostMeasure: LoomNativeControlMeasure?
+    #endif
     private var publishedSize: CGSize?
     var cancelScrollEnd: () -> Void = {}
     var windowScroll: (() -> Void)?
@@ -2683,6 +2687,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func nameFocusedField(_ e: Element?) {
+        hostFocus?(e)
         guard let slot = focusedFieldSlot else { return }
         runtime.set(slot: slot, .string(e.flatMap(LoomFocusTraversal.fieldId) ?? ""))
     }

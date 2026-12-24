@@ -12,6 +12,8 @@ public protocol LoomViewSurface: AnyObject {
     func focusInput(_ element: Element) -> Bool
     func showInputCaptureHint()
     func releasePointerLock()
+    func conceal(_ element: Element, _ hidden: Bool)
+    var measuresMedia: LoomNativeControlMeasure? { get set }
     func scroll(_ event: LoomInputEvent, at point: CGPoint) -> Bool
     func snapshot(scale: CGFloat) -> LoomPixelImage?
 }
@@ -21,6 +23,11 @@ public extension LoomViewSurface {
     func focusInput(_ element: Element) -> Bool { false }
     func showInputCaptureHint() {}
     func releasePointerLock() {}
+    func conceal(_ element: Element, _ hidden: Bool) {}
+    var measuresMedia: LoomNativeControlMeasure? {
+        get { nil }
+        set {}
+    }
     func scroll(_ event: LoomInputEvent, at point: CGPoint) -> Bool { false }
     func snapshot(scale: CGFloat) -> LoomPixelImage? { nil }
     func report(to view: LoomRuntimeDelegate) { session.runtime.delegate = view }
@@ -44,6 +51,11 @@ final class LoomPlainSurface: LoomViewSurface {
     var inputCaptureHint: String?
     #if !canImport(CoreText)
     private let measurer = LoomLabelMeasurer()
+
+    var measuresMedia: LoomNativeControlMeasure? {
+        get { measurer.measuresMedia }
+        set { measurer.measuresMedia = newValue }
+    }
     #else
     private let measurer = LoomEmptyMeasurer()
     #endif
@@ -117,6 +129,20 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onHostSecondaryPointer: ((LoomInputEvent, CGPoint) -> Bool)?
     public var onHostScrollWheel: ((LoomInputEvent) -> Bool)?
     var interactionViews: [String: LoomHostView] = [:]
+    var concealed: Set<String> = []
+    let scrolling = LoomViewScrolling()
+    public var onWindowWillChange: ((LoomViewWindow?) -> Void)?
+    public var horizontalScrollClaim: ((CGPoint) -> Bool)?
+    public var pointerTrackingRects: [CGRect]?
+    public var tracksPointerInActiveApp = false
+    public var nativesFollowPaintOrder = false
+    public var structuralAnimation = 0.0 { didSet { adoptHostSettings() } }
+    public var mediaMeasure: LoomNativeControlMeasure? {
+        didSet {
+            adoptHostSettings()
+            invalidateMedia { _ in true }
+        }
+    }
     public var inputCaptureHint: String? { didSet { surface.inputCaptureHint = inputCaptureHint } }
     public private(set) var playbackActive = true
     var eventPassed = false
@@ -212,6 +238,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         committed = true
         mountSlots()
         mountHostedLayers()
+        for id in concealed { element(id: id).map { surface.conceal($0, true) } }
         updating = false
         LoomHostMotion.requestFrame()
         onHostLayout?()
@@ -272,6 +299,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         retired.delegate = nil
         surface = Self.surface(for: next, context: context, state: state, trust: trust)
         retired.replacement = runtime
+        dropScrolling()
+        adoptHostSettings()
         surface.report(to: self)
         surface.inputCaptureHint = inputCaptureHint
         rebuildSlots()
@@ -305,6 +334,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     public func consumesHorizontalScroll(atWindowPoint point: CGPoint) -> Bool {
+        if horizontalScrollClaim?(point) == true { return true }
         let local = convert(point, from: nil)
         return hosted.hit(local) { $0.kind == .hscroll && $0.contentSize.width > $0.frame.width } != nil
     }
@@ -345,6 +375,32 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         super.frameSizeDidChange(from: previous)
         if committed { updateNow() }
         onFrameSizeChange?(previous, frame.size)
+    }
+
+    private func adoptHostSettings() {
+        if structuralAnimation > 0 { surface.session.structuralAnimation = structuralAnimation }
+        surface.measuresMedia = mediaMeasure
+    }
+
+    public func setInteractionHidden(_ hidden: Bool, id: String) {
+        if hidden { concealed.insert(id) } else { concealed.remove(id) }
+        element(id: id).map { surface.conceal($0, hidden) }
+        LoomHostMotion.requestFrame()
+    }
+
+    public func invalidateMedia(_ matching: (String) -> Bool) {
+        var found = false
+        runtime.root.forEachDescendant { element in
+            guard element.kind == .media, matching(element.style.image) else { return }
+            element.invalidateLayout()
+            found = true
+        }
+        if found, committed { updateNow() }
+    }
+
+    public override func viewWillMove(toWindow window: LoomViewWindow?) {
+        super.viewWillMove(toWindow: window)
+        onWindowWillChange?(window)
     }
 
     public override func viewDidMoveToWindow() {

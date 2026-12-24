@@ -64,6 +64,17 @@ extension Screen: LoomViewSurface {
 
     var hostingView: LoomView? { host as? LoomView }
 
+    var measuresMedia: LoomNativeControlMeasure? {
+        get { hostMeasure }
+        set {
+            hostMeasure = newValue
+            let measure = newValue
+            type.measureChild = measure.map { measure in { measure($0, $1.width) } }
+        }
+    }
+
+    func conceal(_ element: Element, _ hidden: Bool) { painter.conceal(element, hidden) }
+
     private func hostedText(_ spans: Value) -> HostedText? {
         guard let found = hostingView?.hostText(spans) else { return nil }
         if let known = hostedTexts[found.id], known.generation == found.generation { return known }
@@ -79,6 +90,7 @@ extension Screen: LoomViewSurface {
 
     func report(to view: LoomRuntimeDelegate) {
         host = view
+        hostFocus = { [weak self] in self?.hostingView?.fieldFocused($0) }
         type.hostedText = { [weak self] in self?.hostedText($0) }
         images.host = { [weak self] name, size in self?.hostingView.flatMap { Desktop.stage?.picture(name, size, of: $0) } }
         emitted = { [weak self, weak view] name, arguments in
@@ -239,6 +251,7 @@ final class DesktopStage {
         SimpleLayer.screenScale = CGFloat(scale)
         if window.root.frame.size != size { window.root.frame.size = size }
         LoomHostMotion.advance(to: LoomHostMotion.now())
+        for view in order { view.advanceScrolling() }
         LoomView.updateWaiting()
         var placed: [Placed] = []
         collect(window.root, at: .zero, clip: CGRect(origin: .zero, size: size), radius: 0, opacity: 1, into: &placed)

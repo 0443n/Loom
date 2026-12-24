@@ -56,6 +56,14 @@ final class Painter {
     var isActive: () -> Bool = { loom_host_active() }
     private var active = false
     private var dustTime = 0.0
+    private var concealed: [Concealed] = []
+
+    private struct Concealed { weak var element: Element? }
+
+    func conceal(_ e: Element, _ hidden: Bool) {
+        concealed.removeAll { $0.element == nil || $0.element === e }
+        if hidden { concealed.append(Concealed(element: e)) }
+    }
     var dustLimit: Int?
     private(set) var particleOverlays: [ObjectIdentifier: ParticleOverlay] = [:]
     var effectClocks: [ObjectIdentifier: EffectClock] = [:]
@@ -517,6 +525,7 @@ final class Painter {
     private func drawAfresh(_ e: Element, _ look: Look, _ canvas: Canvas, _ visible: Area, raised: Bool = false) {
         if look.holdsBody, isUnseen(e) { return }
         if let flights, flights.holdsBack(e) { return }
+        if !concealed.isEmpty, concealed.contains(where: { $0.element === e }) { return }
         let canvas = shaken(e, canvas)
         var c = canvas
         if isCalm, look.isPlain, look.children == nil, !isGuarded, swells.isEmpty, !e.rightToLeft, canvas.t.isStraight, animations.leaves(e) {

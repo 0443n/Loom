@@ -289,6 +289,69 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertNil(stranger.hostText(spans()))
     }
 
+    func testAHostScrollsItsDocumentAndHearsAboutIt() throws {
+        let source = "VStack(spacing: 0) { Scroll { Rect().frame(width: 40, height: 400) }.frame(width: 40, height: 40).id(\"list\") }"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 40, height: 40), trust: .app)
+        try show(view)
+        var offsets: [CGFloat] = [], ended: [Bool] = []
+        let id = view.addScrollObserver { offsets.append($0.scrollOffset.y) }, scroll = try XCTUnwrap(view.firstScroll())
+        func arrange() { stage.arrange(in: size, scale: 1, time: 0) }
+        arrange()
+        XCTAssertTrue(view.scroll(id: "list", toOffset: 50, animated: false) { ended.append($0) })
+        arrange()
+        XCTAssertEqual(offsets, [50])
+        let now = LoomHostMotion.now
+        var time = now()
+        LoomHostMotion.now = { time }
+        defer { LoomHostMotion.now = now }
+        view.scroll(scroll, toOffset: 1000, animated: true, duration: 1, timing: .named("linear")) { ended.append($0) }
+        time += 0.5
+        arrange()
+        XCTAssertEqual(scroll.scrollOffset.y, 205, accuracy: 0.01)
+        scroll.scrollOffset.y = 100
+        arrange()
+        XCTAssertEqual(ended, [true, false])
+        view.scroll(scroll, toOffset: 1000, animated: true, duration: 1) { ended.append($0) }
+        time += 2
+        arrange()
+        XCTAssertEqual(scroll.scrollOffset.y, 360)
+        XCTAssertEqual(ended, [true, false, true])
+        view.removeScrollObserver(id)
+        let heard = offsets.count
+        view.scroll(scroll, by: -10)
+        arrange()
+        XCTAssertEqual(offsets.count, heard)
+    }
+
+    func testAHostHidesAnElementAndSizesItsMedia() throws {
+        let source = "VStack(spacing: 0) { Media(\"card\").id(\"card\") }"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app)
+        view.mediaMeasure = { _, width in CGSize(width: width / 2, height: 30) }
+        try show(view)
+        XCTAssertEqual(view.element(id: "card")?.frame.size, CGSize(width: 100, height: 30))
+        XCTAssertEqual(view.visibleRect, CGRect(x: 0, y: 0, width: 200, height: 100))
+        view.setInteractionHidden(true, id: "card")
+        stage.arrange(in: size, scale: 1, time: 0)
+        view.setInteractionHidden(false, id: "card")
+        stage.arrange(in: size, scale: 1, time: 0)
+    }
+
+    func testAFocusedFieldIsKnownToTheWindow() throws {
+        let source = "state name = \"\"\nVStack { TextField(text: $name).frame(width: 40, height: 20).id(\"name\") }"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 40, height: 20), trust: .app)
+        try show(view)
+        XCTAssertTrue(view.hasTextInput)
+        XCTAssertFalse(view.hasEnteredText)
+        XCTAssertNil(view.focusedFieldId)
+        let field = try XCTUnwrap(view.element(id: "name")), screen = try XCTUnwrap(view.surface as? Screen)
+        XCTAssertTrue(screen.focus(field, selectAll: false))
+        XCTAssertEqual(view.focusedFieldId, "name")
+        XCTAssertTrue(view.window?.makeFirstResponder(nil) == true)
+        XCTAssertNil(view.focusedFieldId)
+        XCTAssertTrue(view.focusField(id: "name"))
+        XCTAssertEqual(view.focusedFieldId, "name")
+    }
+
     func testAHostedDocumentKeepsTheLimitsOfItsHost() throws {
         let view = LoomView(document: try LoomCompiler.compile("Rect().frame(width: 40, height: 40)"), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 40, height: 40))
         XCTAssertNil((view.surface as? Screen)?.effectBudget)
