@@ -83,6 +83,33 @@ final class RowPinsTests: XCTestCase {
         }
     }
 
+    func testTheScrollThumbFliesOnTheSameTrackAsTheRows() throws {
+        let (list, _, scroll) = try pair(headers, rows: 200)
+        let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
+        self.scroll(list, scroll, to: 5000)
+        try fling(list, step: 24)
+        let rows = try XCTUnwrap(layer.content.animation(forKey: LoomLayerScrolling.glideKey) as? CAKeyframeAnimation)
+        let key = ScrollLayer.indicatorGlidePrefix + "position.y"
+        let thumb = try XCTUnwrap(layer.indicator.animation(forKey: key) as? CAKeyframeAnimation)
+        XCTAssertEqual(rows.keyTimes, thumb.keyTimes)
+        XCTAssertEqual(rows.duration, thumb.duration)
+        XCTAssertEqual(rows.beginTime, thumb.beginTime)
+        let track = try XCTUnwrap(layer.glideTrack)
+        let values = try XCTUnwrap(thumb.values as? [CGFloat])
+        XCTAssertEqual(values.count, track.offsets.count)
+        XCTAssertGreaterThan(Set(values).count, 10)
+        for (offset, y) in zip(track.offsets, values) {
+            XCTAssertEqual(y, layer.knobRect(offset: offset + track.translation, contentSize: scroll.contentSize).midY, accuracy: 0.6)
+        }
+        list.publish("rows", .list((-100 ..< 200).map { .int($0) }))
+        list.updateNow()
+        list.layerScrollMotion.tick(1.0 / 120)
+        let moved = try XCTUnwrap(layer.indicator.animation(forKey: key) as? CAKeyframeAnimation)
+        XCTAssertNotEqual(moved.values as? [CGFloat], values)
+        list.layerScrollMotion.stopGlide(touching: true)
+        XCTAssertNil(layer.indicator.animation(forKey: key))
+    }
+
     private let headers = """
     state held = []
     on rowPinHeld(id, value) { held = value ? held + [id] : filter(held, other => other != id) }

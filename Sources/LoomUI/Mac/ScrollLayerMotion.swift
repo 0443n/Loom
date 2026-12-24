@@ -212,16 +212,55 @@ extension ScrollLayer {
         content.add(a, forKey: key)
         mirror?.add(a, forKey: key)
         for sub in content.sublayers ?? [] where sub.zPosition == 1 { ScrollLayer.counter(a, key: key, on: sub) }
+        if !horizontal, showsIndicator, indicator.opacity > 0, appliedContentSize.height > bounds.height + 1, let thumb = a.copy() as? CABasicAnimation {
+            let end = appliedContentSize.height - bounds.height
+            let travel = knobRect(offset: end, contentSize: appliedContentSize, rounded: false).minY - knobRect(offset: 0, contentSize: appliedContentSize, rounded: false).minY
+            thumb.fromValue = NSValue(point: CGPoint(x: 0, y: -from * travel / end))
+            indicator.add(thumb, forKey: key)
+        }
         LoomGlideTrace.log("blend moved=\(LoomGlideTrace.f(moved)) from=\(LoomGlideTrace.f(from)) begin=\(String(format: "%.4f", start - LoomTraceClock.origin)) duration=\(String(format: "%.4f", duration)) now=\(String(format: "%.4f", LoomHostClock.now - LoomTraceClock.origin))")
         trackingBlend = LoomTrackingBlend(from: from, begin: start, duration: duration)
         glideChanged?()
     }
+
+    func syncIndicatorGlide() {
+        guard let track = glideTrack, let first = track.times.first, let keyframes = LoomScrollFlightTiming.glideKeyframes(track),
+              !horizontal, showsIndicator, indicator.opacity > 0, appliedContentSize.height > bounds.height + 1 else {
+            dropIndicatorGlide()
+            return
+        }
+        let insets = trackInsets
+        let key = [first, keyframes.span, track.offsets.last ?? 0, track.translation, appliedContentSize.height, bounds.height, insets.top, insets.bottom].map { CGFloat($0) }
+        guard indicatorGlide != key else { return }
+        indicatorGlide = key
+        let knobs = track.offsets.map { knobRect(offset: $0 + track.translation, contentSize: appliedContentSize, rounded: false) }
+        for (path, values) in [("position.y", knobs.map(\.midY)), ("bounds.size.height", knobs.map(\.height))] {
+            let a = CAKeyframeAnimation(keyPath: path)
+            a.values = values
+            a.keyTimes = keyframes.keyTimes.map { NSNumber(value: $0) }
+            a.calculationMode = .discrete
+            a.beginTime = first
+            a.duration = keyframes.span
+            a.fillMode = .both
+            a.isRemovedOnCompletion = false
+            indicator.add(a, forKey: ScrollLayer.indicatorGlidePrefix + path)
+        }
+    }
+
+    func dropIndicatorGlide() {
+        guard indicatorGlide != nil else { return }
+        indicatorGlide = nil
+        for path in ["position.y", "bounds.size.height"] { indicator.removeAnimation(forKey: ScrollLayer.indicatorGlidePrefix + path) }
+    }
+
+    static let indicatorGlidePrefix = "loom.indicator.glide."
 
     func dropTrackingBlend() {
         guard trackingBlend != nil else { return }
         trackingBlend = nil
         let key = LoomLayerScrolling.trackingBlendKey
         content.removeAnimation(forKey: key)
+        indicator.removeAnimation(forKey: key)
         mirror?.removeAnimation(forKey: key)
         for sub in content.sublayers ?? [] where sub.zPosition == 1 { sub.removeAnimation(forKey: ScrollLayer.pinPrefix + key) }
     }
@@ -241,6 +280,7 @@ extension ScrollLayer {
             sub.removeAnimation(forKey: LoomLayerScrolling.glidePinKey)
         }
         clearGlideLead()
+        dropIndicatorGlide()
         glideChanged?()
     }
 }
