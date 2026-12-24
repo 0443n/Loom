@@ -641,7 +641,7 @@ private final class DesktopKeyframes {
             }
             #endif
             look.gradientColors = gradientColors?.sample(u, count: max(2, count)) { a, b, t in
-                palette.ink(a, "clear").mixedPremultiplied(palette.ink(b, "clear"), t)
+                palette.ink(a, "clear").mixed(palette.ink(b, "clear"), t)
             }
             look.gradientStops = gradientStops?.sample(u, count: max(2, count)) { a, b, t in a + (b - a) * t }
         }
