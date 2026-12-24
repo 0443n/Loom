@@ -161,6 +161,23 @@ python3 sync-fixtures.py <telegram checkout>
 
 This fills `assets`. With Telegram's `TelegramLibraries.json` beside the prelude, a `TextField` without a background has no plate, like in Telegram (`nativeControls`). To see the Telegram screens in a downloaded package, copy `assets` next to the program.
 
+## App screens
+
+A Swift package that opens its screens with `LoomView`, `LoomScreenHost` and `LoomNavigationHost` runs on Linux and Windows with the same code as on macOS. `LoomNavigationHost` lives in a `LoomViewWindow`, and `DesktopStage` shows that window here:
+
+```swift
+DesktopStage.install()
+let window = LoomViewWindow(size: CGSize(width: 420, height: 720))
+let navigation = LoomNavigationHost(root, window)
+navigation._frameRect = window.root.bounds
+navigation.view.autoresizingMask = [.width, .height]
+window.root.addSubview(navigation.view)
+navigation.viewDidAppear(false)
+try DesktopStage(window, title: "App").show()
+```
+
+Every `LoomView` is a LoomDesktop screen, so it draws and takes input like a document opened on its own. Escape and a horizontal trackpad swipe go back. `theme.images`, `LoomView.images` and native controls that are not Loom views are not drawn yet.
+
 ## Backdrops
 
 `.backdrop(blur:, saturation:, brightness:)`, the materials and `variableBlur` blur what is drawn below the view. `window`, `hudWindow`, `titlebar`, `popover` and `light` use the values in the `effect-metrics` topic. The tones of `dark`, `ultraDark`, `menu` and `selection` come from the system on macOS, so here they are approximate. `variableBlur` fades between the blurred and the sharp picture. `behindWindow` blurs within the window, and `followsWindow` has no inactive look. A turned view, and any view on a renderer without effects, gets a panel instead, or nothing with `variableBlur`.

@@ -10,21 +10,33 @@ public enum LoomHostMotion {
     public static var onNeedsFrame: (() -> Void)?
     public static var isRunning: Bool { timeline.hasAnimations }
 
+    package private(set) static var latest = 0.0
+
     public static func advance(to time: TimeInterval) {
+        latest = max(latest, time)
         timeline.advance(to: time)
     }
 
-    static func requestFrame() { onNeedsFrame?() }
+    public static func requestFrame() { onNeedsFrame?() }
 }
 
-open class LoomHostView: LoomFocusHost {
+open class LoomHostView: NSObject, LoomFocusHost {
     public enum Order { case above, below }
+
+    public struct AutoresizingMask: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let width = AutoresizingMask(rawValue: 1)
+        public static let height = AutoresizingMask(rawValue: 2)
+    }
 
     public private(set) weak var superview: LoomHostView?
     public private(set) var subviews: [LoomHostView] = []
     public private(set) weak var window: LoomViewWindow?
-    public var onFrameChange: ((CGSize) -> Void)?
+    public static let frameDidChangeNotification = Notification.Name("LoomHostViewFrameDidChange")
     public var isEventLess = false
+    public var autoresizesSubviews = false
+    public var autoresizingMask: AutoresizingMask = []
     public var userInteractionEnabled = true
     public var masksToBounds = true { didSet { LoomHostMotion.requestFrame() } }
     public var cornerRadius: CGFloat = 0 { didSet { LoomHostMotion.requestFrame() } }
@@ -35,9 +47,12 @@ open class LoomHostView: LoomFocusHost {
     public private(set) var isSliding = false
     public private(set) var isFading = false
 
-    public init(frame: CGRect = .zero) {
+    required public init(frame: CGRect) {
         self.frame = Self.sanitized(frame)
+        super.init()
     }
+
+    public override convenience init() { self.init(frame: .zero) }
 
     deinit {
         LoomHostMotion.timeline.remove(motion)
@@ -67,6 +82,7 @@ open class LoomHostView: LoomFocusHost {
         }
     }
 
+    open var shownColor: LoomColor { backgroundColor }
     public var childHosts: [LoomHost] { subviews }
     package var frameWindow: LoomHostWindow? { window }
 
@@ -86,7 +102,20 @@ open class LoomHostView: LoomFocusHost {
 
     public var shownOpacity: Double { isFading ? motion.presentation.opacity : Double(alphaValue) }
 
-    open func frameSizeDidChange(from previous: CGSize) { onFrameChange?(frame.size) }
+    open func frameSizeDidChange(from previous: CGSize) {
+        if autoresizesSubviews {
+            for view in subviews { view.resize(by: CGSize(width: frame.width - previous.width, height: frame.height - previous.height)) }
+        }
+        NotificationCenter.default.post(name: Self.frameDidChangeNotification, object: self)
+    }
+
+    private func resize(by change: CGSize) {
+        var next = frame
+        if autoresizingMask.contains(.width) { next.size.width += change.width }
+        if autoresizingMask.contains(.height) { next.size.height += change.height }
+        frame = next
+    }
+
     open func layout() {}
     open func viewWillMove(toWindow window: LoomViewWindow?) {}
     open func viewDidMoveToWindow() {}
@@ -213,34 +242,43 @@ open class LoomHostView: LoomFocusHost {
     }
 }
 
-open class LoomViewWindow: LoomHostWindow {
+open class LoomViewWindow: NSObject, LoomHostWindow {
     private static var numbers = 0
-    public let contentView: LoomHostView
+    public static let didBecomeKeyNotification = Notification.Name("LoomViewWindowDidBecomeKey")
+    public static let didResignKeyNotification = Notification.Name("LoomViewWindowDidResignKey")
+    public let root: LoomHostView
+    public var contentView: LoomHostView? { root }
+    public var firstResponder: LoomFocusTarget? { focusTarget }
+    public var mouseLocationOutsideOfEventStream = CGPoint(x: -1, y: -1)
     public let windowNumber: Int
     public var origin = CGPoint.zero
     public var backingScaleFactor: CGFloat = 1
     public var isVisible = true
     public private(set) var focusTarget: LoomFocusTarget?
     public var onFocusChange: ((LoomFocusTarget?) -> Void)?
-    public var onKeyChange: ((Bool) -> Void)?
     public var isKeyWindow = true {
-        didSet { if isKeyWindow != oldValue { onKeyChange?(isKeyWindow) } }
+        didSet {
+            guard isKeyWindow != oldValue else { return }
+            NotificationCenter.default.post(name: isKeyWindow ? Self.didBecomeKeyNotification : Self.didResignKeyNotification, object: self)
+         }
     }
 
     public init(size: CGSize) {
         Self.numbers += 1
         windowNumber = Self.numbers
-        contentView = LoomHostView(frame: CGRect(origin: .zero, size: size))
-        contentView.move(to: self)
+        root = LoomHostView(frame: CGRect(origin: .zero, size: size))
+        super.init()
+        root.autoresizesSubviews = true
+        root.move(to: self)
     }
 
-    deinit { contentView.move(to: nil) }
+    deinit { root.move(to: nil) }
 
     public var frame: CGRect {
-        get { CGRect(origin: origin, size: contentView.frame.size) }
+        get { CGRect(origin: origin, size: root.frame.size) }
         set {
             origin = newValue.origin
-            contentView.frame = CGRect(origin: .zero, size: newValue.size)
+            root.frame = CGRect(origin: .zero, size: newValue.size)
         }
     }
 

@@ -15,6 +15,7 @@ final class HostWindow {
     var layers: [Desktop.Layer] = []
     var popoverPointer: Card.Pointer?
     var back: (() -> Bool)?
+    var stage: DesktopStage?
     var size = CGSize.zero
 
     init(id: UInt32) { self.id = id }
@@ -45,7 +46,7 @@ final class HostWindow {
             layer.document.unfocus()
             layer.document.reportSteps()
         }
-        (screen, layers, back) = (nil, [], nil)
+        (screen, layers, back, stage) = (nil, [], nil, nil)
     }
 }
 
@@ -66,6 +67,10 @@ extension Desktop {
     static var back: (() -> Bool)? {
         get { window.back }
         set { window.back = newValue }
+    }
+    static var stage: DesktopStage? {
+        get { window.stage }
+        set { window.stage = newValue }
     }
     static var size: CGSize {
         get { window.size }

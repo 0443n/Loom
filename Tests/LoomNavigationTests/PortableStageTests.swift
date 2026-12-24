@@ -16,7 +16,7 @@ final class PortableStageTests: XCTestCase {
         }
     }
 
-    private static var clock = LoomHostClock.now
+    private static var clock = max(LoomHostClock.now, LoomHostMotion.latest)
     private var time: Double {
         get { Self.clock }
         set { Self.clock = newValue }
@@ -29,6 +29,7 @@ final class PortableStageTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        Self.clock = max(Self.clock, LoomHostMotion.latest)
         LoomHostMotion.now = { Self.clock }
         navigation.stage.frame = CGRect(origin: .zero, size: size)
         navigation.stage.attach(root.page.view)
@@ -140,16 +141,16 @@ final class PortableStageTests: XCTestCase {
         let back = LoomHostView(frame: CGRect(x: 10, y: 10, width: 200, height: 200)), front = LoomHostView(frame: CGRect(x: 50, y: 50, width: 100, height: 100))
         let inner = LoomHostView(frame: CGRect(x: 80, y: 0, width: 100, height: 20))
         front.addSubview(inner)
-        window.contentView.addSubview(front)
-        window.contentView.addSubview(back, positioned: .below, relativeTo: front)
-        XCTAssertTrue(window.contentView.hitTest(CGPoint(x: 60, y: 100)) === front)
-        XCTAssertTrue(window.contentView.hitTest(CGPoint(x: 135, y: 55)) === inner)
-        XCTAssertTrue(window.contentView.hitTest(CGPoint(x: 155, y: 55)) === back)
+        window.root.addSubview(front)
+        window.root.addSubview(back, positioned: .below, relativeTo: front)
+        XCTAssertTrue(window.root.hitTest(CGPoint(x: 60, y: 100)) === front)
+        XCTAssertTrue(window.root.hitTest(CGPoint(x: 135, y: 55)) === inner)
+        XCTAssertTrue(window.root.hitTest(CGPoint(x: 155, y: 55)) === back)
         XCTAssertTrue(inner.window === window)
         XCTAssertEqual(inner.convert(CGPoint.zero, to: nil), CGPoint(x: 130, y: 50))
         window.makeFirstResponder(inner)
         front.isHidden = true
-        XCTAssertTrue(window.contentView.hitTest(CGPoint(x: 60, y: 100)) === back)
+        XCTAssertTrue(window.root.hitTest(CGPoint(x: 60, y: 100)) === back)
         front.removeFromSuperview()
         XCTAssertNil(inner.window)
         XCTAssertNil(window.focusTarget)

@@ -9,6 +9,7 @@ enum Desktop {
     static var tree: URL?
     static var ahead = 0.0
     static var draw: ((Double) -> Void)?
+    static var drawsFrames = false
     static var tick: (() -> Double)?
     static var pause: ((Double) -> Void)?
     static var problem: Error?
@@ -58,7 +59,9 @@ func frame(_ width: Float, _ height: Float, _ scale: Float, _ time: Double) {
     Desktop.size = size
     if let draw = Desktop.draw { return draw(Double(scale)) }
     let now = time + Desktop.ahead
+    Desktop.drawsFrames = true
     PointerLock.frame(scale: Double(scale))
+    Desktop.stage?.arrange(in: size, scale: Double(scale), time: now)
     Desktop.arrange(in: size, scale: Double(scale), time: now)
     guard let screen = Desktop.screen else { return }
     screen.frame(size, scale: Double(scale), time: now)
@@ -74,6 +77,7 @@ func mouse(_ kind: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
     }
     Desktop.trackPopovers(at: kind < 3 ? p : nil, held: kind == 0 && button == 1)
     if kind == 1 { Desktop.leavePopovers(at: p) }
+    if Desktop.stage?.takesMouse(kind, p, button: button) == true { return }
     guard let screen = Desktop.screen else { return }
     switch kind {
     case 0: screen.move(p, held: button == 1, modifiers: modifiers)
@@ -89,6 +93,7 @@ func scroll(_ x: Float, _ y: Float, _ dx: Float, _ dy: Float, _ precise: Bool) {
     if let look = PointerLock.active { return look.scroll(dx: Double(dx), dy: Double(dy), precise: precise) }
     let p = CGPoint(x: Double(x), y: Double(y))
     Desktop.leavePopovers(at: p)
+    if precise, Desktop.stage?.takesScroll(p, dx: Double(dx), dy: Double(dy)) == true { return }
     Desktop.screen?.scroll(p, dx: Double(dx), dy: Double(dy), precise: precise, modifiers: loom_host_scroll_modifiers())
 }
 
@@ -105,6 +110,7 @@ func key(_ kind: UInt32, _ code: UInt32, _ modifiers: UInt32) {
         if Desktop.screen?.editing != true {
             if Desktop.screen?.takes(name, modifiers: modifiers) == true { return }
             if name == "escape", Desktop.back?() == true { return }
+            if Desktop.stage?.takesKey(name, modifiers: modifiers) == true { return }
             if name == "enter", Desktop.takesReturn() { return }
         }
         Desktop.screen?.key(name, modifiers: modifiers)
@@ -135,8 +141,8 @@ func listen() {
         Desktop.screen?.perform(id, part: part, action: action, value: value, text: String(cString: text))
     }
     loom_host_on_glide { Desktop.screen?.glide(CGPoint(x: Double($0), y: Double($1)), dx: Double($2), dy: Double($3)) ?? false }
-    loom_host_on_lift { Desktop.screen?.lift() ?? false }
-    loom_host_on_scroll_cancel { Desktop.screen?.cancelScroll() }
+    loom_host_on_lift { Desktop.stage?.endScroll(.ended) == true || Desktop.screen?.lift() ?? false }
+    loom_host_on_scroll_cancel { if Desktop.stage?.endScroll(.cancelled) != true { Desktop.screen?.cancelScroll() } }
     loom_host_on_pinch { kind, x, y, magnification in
         guard let phase = Screen.Pinch(rawValue: kind) else { return }
         if let look = PointerLock.active { return look.pinch(by: Double(magnification), phase) }

@@ -4,7 +4,7 @@ import LoomCore
 import LoomCoreAnimation
 import LoomGeometry
 
-extension LoomHost {
+package extension LoomHost {
     var stageOpacity: Float {
         get { hostView.map { Float($0.alphaValue) } ?? 1 }
         set { hostView?.alphaValue = CGFloat(newValue) }

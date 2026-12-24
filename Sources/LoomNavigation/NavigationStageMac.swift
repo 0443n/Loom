@@ -7,7 +7,7 @@ public typealias LoomStageCurve = CAMediaTimingFunctionName
 public typealias LoomStageTiming = CAMediaTimingFunction
 typealias LoomStageTransaction = LoomLayerTransactions<CATransaction>
 
-extension LoomHost {
+package extension LoomHost {
     var stageOpacity: Float {
         get { hostLayer?.opacity ?? 1 }
         set { hostLayer?.opacity = newValue }
