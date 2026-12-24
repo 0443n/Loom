@@ -19,7 +19,12 @@ final class LoomMetalLens {
     let raised = LoomMetalGlassLayer()
     var sources: [LoomLensSource] = []
     var ink: LoomTabInk?
-    var restShown = true
+    var restShown = true {
+        didSet {
+            guard restShown != oldValue else { return }
+            DispatchQueue.main.async { [weak self] in self?.draw() }
+        }
+    }
     var redraws: () -> Void = {}
     private weak var items: CALayer?
     private var picked = false
