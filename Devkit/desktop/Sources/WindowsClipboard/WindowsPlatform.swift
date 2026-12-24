@@ -38,7 +38,7 @@ public final class WindowsPlatform: PlatformServicing {
     public var mapSnapshots: PlatformMapSnapshots { base.mapSnapshots }
     public let capturePermissions: PlatformCapturePermissions
     #if os(Windows)
-    private let devices = WindowsCaptureDevices()
+    private let devices: WindowsCaptureDevices
     public var captureDevices: PlatformCaptureDevices { devices }
 
     public func makeCameraSession(uniqueID: String) -> PlatformCameraSession? {
@@ -62,7 +62,8 @@ public final class WindowsPlatform: PlatformServicing {
     public var passkeys: PlatformPasskeys { base.passkeys }
 
     init(_ owner: ClipboardOwner, notifications: PlatformNotifications? = nil, idle: (() -> TimeInterval)? = nil, tray: TrayOwner? = nil, appearance: WindowsAppearanceCenter? = nil, taskbar: Taskbar? = nil,
-         secrets: PlatformSecrets? = nil, webViews: PlatformWebViews? = nil, keyboard: WindowsKeyboardLanguages? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: WindowsAssistiveSource? = nil) {
+         secrets: PlatformSecrets? = nil, webViews: PlatformWebViews? = nil, keyboard: WindowsKeyboardLanguages? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: WindowsAssistiveSource? = nil,
+         links: WindowsLinkHandler? = nil, microphone: WindowsMicrophoneHost? = nil, address: @escaping () -> Data? = { nil }) {
         base = Platform.current
         self.secrets = secrets ?? base.secrets
         self.webViews = webViews ?? base.webViews
@@ -86,15 +87,18 @@ public final class WindowsPlatform: PlatformServicing {
         } ?? base.accessibility
         pasteboard = WindowsPasteboard(Clipboard(owner))
         #if os(Windows)
-        workspace = WindowsWorkspace(shell: HostShell(), events: WindowsSessionEvents(bus: HostSessionEvents(), deliver: Self.onMain),
+        devices = WindowsCaptureDevices(microphone: microphone)
+        let shell = WindowsWorkspace(shell: HostShell(), events: WindowsSessionEvents(bus: HostSessionEvents(), deliver: Self.onMain),
                                      base: base.workspace, fileIcons: HostFileIcons(), processShell: HostProcessShell(),
                                      thumbnails: WindowsFileThumbnails(shell: HostFileThumbnails()), deliver: Self.onMain)
+        shell.linkHandler = links
+        workspace = shell
         screens = WindowsScreens()
         captureProtection = WindowsCaptureProtection(build: ProcessInfo.processInfo.operatingSystemVersion.patchVersion) { loom_shield_window(UInt64($0), $1) }
         filePanels = WindowsFilePanels(driver: HostFileDialogs(), deliver: Self.onMain)
         sharing = WindowsSharing(transport: HostShare())
         mediaControls = WindowsMediaControls(host: HostMediaControls())
-        network = WindowsNetwork(source: HostNetwork())
+        network = WindowsNetwork(source: HostNetwork(), address: address)
         power = WindowsPower(source: HostPower())
         memoryPressure = WindowsMemoryPressure(source: HostMemory(), schedule: HostMemory.repeating)
         capturePermissions = WindowsCapturePermissions(host: HostCapture(), deliver: Self.onMain)
@@ -176,7 +180,10 @@ public final class WindowsPlatform: PlatformServicing {
 
     public static var describeUnread: (Int32) -> String = { "\($0) unread" }
 
-    public static func install(app: String = "org.telegram.loom.desktop", name: String = "LoomDesktop") {
+    public static func inputReceived() { idle?.inputReceived() }
+
+    public static func install(app: String = "org.telegram.loom.desktop", name: String = "LoomDesktop", program: String? = nil,
+                               microphone: WindowsMicrophoneHost? = nil, address: @escaping () -> Data? = { nil }) {
         ProcessIsolatedBackend.install()
         let idle = systemIdleTime()
         WindowsPlatform.idle = idle
@@ -185,7 +192,8 @@ public final class WindowsPlatform: PlatformServicing {
         let platform = WindowsPlatform(NativeOwner(), notifications: notifications, idle: { idle.current }, tray: NativeTray.shared,
                                        appearance: WindowsAppearanceCenter(source: HostAppearance(), deliver: onMain),
                                        taskbar: .host(describeUnread: { describeUnread($0) }), secrets: secrets(app: app), webViews: webViews(app: app),
-                                       keyboard: HostKeyboard.connect(), shortcuts: WindowsGlobalShortcuts(host: HostShortcuts(), onMain: onMain))
+                                       keyboard: HostKeyboard.connect(), shortcuts: WindowsGlobalShortcuts(host: HostShortcuts(), onMain: onMain),
+                                       links: program.map { WindowsLinkHandler(executable: $0, registry: HostRegistry()) }, microphone: microphone, address: address)
         Platform.install(platform)
         (platform.screens as? WindowsScreens)?.follow()
     }
