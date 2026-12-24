@@ -313,7 +313,7 @@ final class LoomMetalLens {
         var keep: [Float]?
         let content: (MTLCommandBuffer, MTLTexture) -> Bool
         if raises, let items, let tabs {
-            guard let made = sheets(items, lens: frame, size: size, progress: CGFloat(progress), lift: CGFloat(lift), shown: CGFloat(tabs.iconOpacity)) else { return }
+            guard let made = sheets(items, lens: frame, size: size, progress: CGFloat(progress), lift: CGFloat(lift), shown: LoomTabIconInk.drawsAtRest && glass != nil && ink != nil ? 1 : CGFloat(tabs.iconOpacity)) else { return }
             let grown = items.convert(items.bounds, to: root), origin = items.convert(plan.canvas.origin, from: root)
             let stretch = CGSize(width: grown.width / max(1, items.bounds.width), height: grown.height / max(1, items.bounds.height))
             func picture(_ layer: CALayer, owner: CALayer) -> MTLTexture? {

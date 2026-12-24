@@ -2280,20 +2280,36 @@ extension LoomMetalGlassPipelines {
                 return self.over(cb, [(bar.texture, place)], onto: target)
             }
             guard put(sheets.bare, onto: out) else { return false }
-            if let step = tabs.backdrop(canvas: canvas, scale: scale) {
-                guard let snap = self.snapshot(cb, out, role: "control.snap"),
-                      self.bend(snap, step, cb, onto: out, inside: snap, plan: plan, canvas: canvas, scale: scale) else { return false }
+            let step = tabs.backdrop(canvas: canvas, scale: scale)
+            func bent(_ target: MTLTexture) -> Bool {
+                guard let step else { return true }
+                guard let snap = self.snapshot(cb, target, role: "control.snap") else { return false }
+                return self.bend(snap, step, cb, onto: target, inside: snap, plan: plan, canvas: canvas, scale: scale)
             }
+            let pill = MetalGlassVibrant(matrix: GlassTabInk.highlight(dark: dark), clamp: 0, opacity: 1 - tabs.optics, shape: (rect, Double(min(rect.width, rect.height)) / 2))
+            var early: (picture: MTLTexture, clean: MTLTexture)?
             if tabs.optics < 1 {
-                guard let base = self.snapshot(cb, out, role: "control.bar"), put(sheets.clean, onto: base) else { return false }
-                let pill = MetalGlassVibrant(matrix: GlassTabInk.highlight(dark: dark), clamp: 0, opacity: 1 - tabs.optics, shape: (rect, Double(min(rect.width, rect.height)) / 2))
+                guard let base = self.snapshot(cb, out, role: "control.bar"), put(sheets.clean, onto: base), bent(base), bent(out) else { return false }
+                if tabs.optics > 0, tabs.iconOpacity < 1, sheets.selected != nil {
+                    guard let picture = self.snapshot(cb, out, role: "control.early") else { return false }
+                    early = (picture, base)
+                }
                 guard self.highlight(cb, out, pill, over: base, canvas: size, scale: scale, gamma: gamma) else { return false }
+            } else {
+                guard bent(out) else { return false }
             }
             guard flat(sheets.below, onto: out) else { return false }
             var lifted = sheets.inside
             if let ink = sheets.selected {
-                guard let bar = self.snapshot(cb, out, role: "control.bar"),
-                      let made = layer(MetalGlassVibrant(matrix: ink.matrix, clamp: 0, mask: area, glow: true), over: bar, mask: ink.mask, into: "control.ink"), flat(lifted, onto: made) else { return false }
+                guard let bar = self.snapshot(cb, out, role: "control.under") else { return false }
+                let color = MetalGlassVibrant(matrix: ink.matrix, clamp: 0, mask: area, glow: true)
+                if let early {
+                    guard let first = layer(color, over: bar, mask: ink.mask, into: "control.ink"), flat(first, onto: early.picture),
+                          self.highlight(cb, early.picture, pill, over: early.clean, canvas: size, scale: scale, gamma: gamma),
+                          self.controlPass(cb, early.picture, "gc_mix_frag", canvas: size, params: [Float(tabs.iconOpacity)], texture: bar),
+                          self.copy(cb, from: early.picture, to: bar) else { return false }
+                }
+                guard let made = layer(color, over: bar, mask: ink.mask, into: "control.ink"), flat(lifted, onto: made) else { return false }
                 lifted = made
             }
             func around() -> Bool {
