@@ -183,6 +183,7 @@ final class DesktopStage {
             ZStack(alignment: .topLeading) {
                 if view.fill != "" { Rect().fill(view.fill).frame(width: view.width, height: view.height).margin(leading: view.left, top: view.top).accessibility(role: "none") }
                 if view.picture != "" { Image(view.picture).tint(view.tint).frame(width: view.pictureWidth, height: view.pictureHeight).margin(leading: view.left + view.pictureX, top: view.top + view.pictureY).accessibility(role: "none") }
+                if view.text != "" { Text(view.text).fontSize(view.fontSize).underline().color(view.ink).lineLimit(1).frame(height: view.textHeight).background(view.paper).margin(leading: view.textX, top: view.textY) }
                 if view.hosts { Media(view.id).frame(width: view.width, height: view.height).margin(leading: view.left, top: view.top) }
             }.frame(width: view.clipWidth, height: view.clipHeight).cornerRadius(view.radius).clip().opacity(view.opacity).margin(leading: view.x, top: view.y)
         }
@@ -258,6 +259,8 @@ final class DesktopStage {
     private var isActive = false
     private var cancelRest: () -> Void = {}
     private var panes: [ObjectIdentifier: PlacedPane] = [:]
+    private weak var typedPane: PaintedPane?
+    private var session: UInt32 = 0
 
     init(_ window: LoomViewWindow, title: String) throws {
         self.window = window
@@ -362,13 +365,14 @@ final class DesktopStage {
             }
             let ink = Ink(item.fill) ?? .clear
             func number(_ value: CGFloat) -> Value { .double(Double(value)) }
-            return .record([
+            let fields: [String: Value] = [
                 "id": .string(id), "hosts": .bool(hosts), "fill": .string(ink.a > 0 ? ink.text : ""), "opacity": .double(item.opacity), "radius": number(item.radius),
                 "x": number(item.clip.minX), "y": number(item.clip.minY), "clipWidth": number(item.clip.width), "clipHeight": number(item.clip.height),
                 "picture": .string(drawn[id] == nil && painted[id] == nil ? "" : id), "tint": item.picture?.tint.flatMap(Ink.init).map { .string($0.text) } ?? .null,
                 "pictureX": number(pictureFrame.minX), "pictureY": number(pictureFrame.minY), "pictureWidth": number(pictureFrame.width), "pictureHeight": number(pictureFrame.height),
                 "left": number(item.frame.minX - item.clip.minX), "top": number(item.frame.minY - item.clip.minY), "width": number(item.frame.width), "height": number(item.frame.height),
-            ])
+            ]
+            return .record(fields.merging(writing(over: item)) { field, _ in field })
         }
         pictures = drawn
         turn += 1
@@ -519,6 +523,53 @@ final class DesktopStage {
         return true
     }
 
+    private func writing(over item: Placed) -> [String: Value] {
+        let typed = (item.pane as? PaintedPane).flatMap { $0 === window.focusTarget && $0.text?.isSecret == false ? $0.text : nil }
+        let caret = (typed?.caret ?? .zero).offsetBy(dx: item.frame.minX - item.clip.minX, dy: item.frame.minY - item.clip.minY)
+        return [
+            "text": .string(typed?.composed ?? ""), "fontSize": .double(typed?.fontSize ?? 13), "ink": .string(typed?.ink.text ?? ""), "paper": .string(typed?.paper.text ?? ""),
+            "textX": .double(Double(caret.minX)), "textY": .double(Double(caret.minY)), "textHeight": .double(Double(caret.height)),
+        ]
+    }
+
+    private var typing: (pane: PaintedPane, text: PaneText)? {
+        guard screen.painter.menu == nil, screen.painter.hostMenu == nil, let pane = window.focusTarget as? PaintedPane, pane.window === window, let text = pane.text else { return nil }
+        return (pane, text)
+    }
+
+    func publishText(on screen: Screen) -> Bool {
+        guard screen === self.screen, let (pane, text) = typing else {
+            typedPane = nil
+            session = 0
+            return false
+        }
+        if typedPane !== pane || session == 0 {
+            typedPane = pane
+            session = Screen.nextSession()
+        }
+        let caret = pane.convert(text.caret, to: nil), length = UInt32(text.isSecret ? 0 : text.composed.utf16.count)
+        loom_host_field(session, text.isSecret ? "" : text.composed, text.isSecret, length, length, length == 0 ? .max : 0, length == 0 ? .max : length,
+                        Float(caret.minX), Float(caret.minY), Float(caret.width), Float(caret.height))
+        return true
+    }
+
+    func caret(_ asked: UInt32) -> CGRect? {
+        guard asked != 0, asked == session, let (pane, text) = typing else { return nil }
+        return pane.convert(text.caret, to: nil)
+    }
+
+    func takesText(_ kind: UInt32, session asked: UInt32, text: String) -> Bool {
+        guard asked != 0, asked == session, let (pane, shown) = typing else { return false }
+        switch kind {
+        case 1: pane.edit(.compose(text))
+        case 2: if !shown.composed.isEmpty { pane.edit(.insert(shown.composed)) }
+        case 4: pane.edit(.paste(text))
+        case 0, 9: pane.edit(text.isEmpty ? .compose("") : .insert(text))
+        default: break
+        }
+        return true
+    }
+
     func scrollsPane(at p: CGPoint, dx: Double, dy: Double, modifiers: UInt32) -> Bool {
         guard !scrolling, let pane = pane(at: p) else { return false }
         pane.scroll(at: pane.convert(p, from: nil), dx: dx, dy: dy, modifiers: modifiers)
@@ -562,6 +613,9 @@ final class DesktopStage {
     func arrange(in _: CGSize, scale _: Double, time _: Double) {}
     func takesKey(_: String, modifiers _: UInt32) -> Bool { false }
     func takesMouse(_: UInt32, _: CGPoint, button _: UInt32, clicks _: UInt32, modifiers _: UInt32) -> Bool { false }
+    func publishText(on _: Screen) -> Bool { false }
+    func caret(_: UInt32) -> CGRect? { nil }
+    func takesText(_: UInt32, session _: UInt32, text _: String) -> Bool { false }
     func scrollsPane(at _: CGPoint, dx _: Double, dy _: Double, modifiers _: UInt32) -> Bool { false }
     func takesScroll(_: CGPoint, dx _: Double, dy _: Double) -> Bool { false }
     func endScroll(_: LoomEventPhase) -> Bool { false }

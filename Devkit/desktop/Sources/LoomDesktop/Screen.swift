@@ -2730,7 +2730,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return path.last === runtime.root && !path.contains { $0.style.hidden } && !e.isInactiveAlternative
     }
 
-    private static func nextSession() -> UInt32 {
+    static func nextSession() -> UInt32 {
         sessions = sessions == .max ? 1 : sessions + 1
         return sessions
     }
@@ -3306,6 +3306,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func publish() {
+        if parent == nil, painter.field == nil, painter.timeEntry == nil, Desktop.stage?.publishText(on: self) == true { return }
         if let entry = painter.timeEntry { return loom_host_field(entry.session, "", true, 0, 0, .max, .max, 0, 0, 0, 0) }
         if painter.field == nil, parent != nil || nested.values.contains(where: \.editing) { return }
         let e = painter.field?.element, edit = painter.field?.edit, secure = painter.field?.ownsInput == false || (e.map { Field.secret($0) || Field.takesKeys($0) } ?? false)
