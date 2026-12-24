@@ -318,6 +318,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         }
     }
 
+    public override func scrollWheel(with event: LoomInputEvent) {
+        if !surface.scroll(event, at: convert(event.locationInWindow, from: nil)) { super.scrollWheel(with: event) }
+    }
+
     public func performPresentationUpdate(_ changes: () -> Void) {
         guard !changesPresentation else { return changes() }
         changesPresentation = true

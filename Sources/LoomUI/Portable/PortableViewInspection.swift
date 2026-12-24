@@ -147,7 +147,6 @@ public extension LoomView {
 
     func hideFromAccessibility() { isAccessibilityHidden = true }
 
-    func scrollWheel(with event: LoomInputEvent) { _ = surface.scroll(event, at: convert(event.locationInWindow, from: nil)) }
 
     func snapshotImage(scale: CGFloat) -> LoomPixelImage? {
         updateIfPending()
