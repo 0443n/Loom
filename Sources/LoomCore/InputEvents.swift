@@ -6,7 +6,7 @@ public enum LoomEventKind: Hashable, Sendable {
     case otherDown, otherDragged, otherUp
     case moved, entered, exited
     case scroll, magnify, smartMagnify, rotate, swipe
-    case keyDown, keyUp, modifiersChanged
+    case keyDown, keyUp, modifiersChanged, pressure
     case other
 }
 

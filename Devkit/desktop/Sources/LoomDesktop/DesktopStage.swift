@@ -387,7 +387,7 @@ final class DesktopStage {
         event.keyCode = code
         if name.count == 1 { event.characters = modifiers & 1 != 0 ? name.uppercased() : name }
         event.eventModifiers = Self.modifiers(modifiers)
-        return window.router.send(event)
+        return window.send(event)
     }
 
     private static func modifiers(_ flags: UInt32) -> LoomModifierFlags {
@@ -399,7 +399,7 @@ final class DesktopStage {
     func takesMouse(_ kind: UInt32, _ p: CGPoint, button: UInt32) -> Bool {
         guard kind < 3 else { return false }
         let kinds: [LoomEventKind] = button == 1 && kind > 0 ? [.moved, .secondaryDown, .secondaryUp] : [.moved, .primaryDown, .primaryUp]
-        return window.router.send(Input(kinds[Int(kind)], in: window, at: p))
+        return window.send(Input(kinds[Int(kind)], in: window, at: p))
     }
 
     func takesScroll(_ p: CGPoint, dx: Double, dy: Double) -> Bool {
@@ -423,7 +423,7 @@ final class DesktopStage {
         let event = Input(.scroll, in: window, at: p)
         event.eventPhase = phase
         (event.scrollingDeltaX, event.scrollingDeltaY) = (CGFloat(dx), CGFloat(dy))
-        return window.router.send(event)
+        return window.send(event)
     }
 }
 #else

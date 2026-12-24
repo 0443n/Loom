@@ -61,7 +61,7 @@ final class PortableMenuTests: XCTestCase {
         return menu
     }
 
-    private func key(_ code: UInt16) -> Bool { window.router.send(HostEvent(.keyDown, in: window, key: code)) }
+    private func key(_ code: UInt16) -> Bool { window.send(HostEvent(.keyDown, in: window, key: code)) }
     private func shown(_ menu: LoomMenuPresenter, _ level: Int = 0) -> CGRect { menu.levels[level].surface.panel.convert(menu.levels[level].surface.panel.bounds, to: nil) }
     private var three: [LoomMenuEntry] { ["Reply", "Copy", "Delete"].map { LoomMenuEntry(title: $0) } }
 
@@ -92,7 +92,7 @@ final class PortableMenuTests: XCTestCase {
         XCTAssertTrue(key(53))
         XCTAssertEqual(closed, 1)
         _ = try open(three)
-        for kind in [LoomEventKind.primaryDown, .primaryUp] { _ = window.router.send(HostEvent(kind, in: window, at: CGPoint(x: 500, y: 300))) }
+        for kind in [LoomEventKind.primaryDown, .primaryUp] { _ = window.send(HostEvent(kind, in: window, at: CGPoint(x: 500, y: 300))) }
         XCTAssertEqual(closed, 2)
         XCTAssertTrue(picked.isEmpty)
     }
@@ -100,9 +100,9 @@ final class PortableMenuTests: XCTestCase {
     func testThePointerHighlightsARowAndAClickPicksIt() throws {
         let menu = try open(three)
         let point = CGPoint(x: shown(menu).midX, y: shown(menu).minY + 70)
-        _ = window.router.send(HostEvent(.moved, in: window, at: point))
+        _ = window.send(HostEvent(.moved, in: window, at: point))
         XCTAssertEqual(menu.levels[0].hovered, 2)
-        XCTAssertFalse(window.router.send(HostEvent(.primaryDown, in: window, at: point)), "the row's document gets the press")
+        XCTAssertFalse(window.send(HostEvent(.primaryDown, in: window, at: point)), "the row's document gets the press")
         XCTAssertFalse(menu.isClosed)
         menu.levels[0].content.click(at: menu.levels[0].content.convert(point, from: nil))
         XCTAssertEqual(picked, [[2]])
@@ -239,7 +239,7 @@ final class PortableDocumentModalTests: XCTestCase {
         let first = content!
         content = Content(try LoomCompiler.compile(Self.chrome))
         let top = present(animated: false)
-        XCTAssertTrue(window.router.send(HostEvent(.keyDown, in: window, key: 53)))
+        XCTAssertTrue(window.send(HostEvent(.keyDown, in: window, key: 53)))
         XCTAssertTrue(top.isClosing)
         XCTAssertFalse(below.isClosing)
         wait(1)
