@@ -191,6 +191,7 @@ final class DesktopStage {
         let fill: LoomColor
         let document: LoomView?
         var picture: SimpleLayer?
+        var pictureFrame: CGRect?
         var pane: PlacedPane?
         let frame: CGRect
         let clip: CGRect
@@ -262,7 +263,7 @@ final class DesktopStage {
         let views = placed.map { item -> Value in
             let id = item.id
             var hosts = false, pictureFrame = CGRect.zero
-            if let layer = item.picture, let image = layer.picture, let frame = layer.pictureFrame {
+            if let layer = item.picture, let image = layer.picture, let frame = item.pictureFrame {
                 let picture = pictures[id] ?? Picture()
                 picture.show(image)
                 drawn[id] = picture
@@ -355,18 +356,20 @@ final class DesktopStage {
 
     private static func id(_ object: AnyObject) -> String { "view\(UInt(bitPattern: ObjectIdentifier(object)))" }
 
-    private func collect(_ layer: SimpleLayer, at origin: CGPoint, clip: CGRect, radius: CGFloat, opacity: Double, into placed: inout [Placed]) {
-        let frame = layer.shownFrame.offsetBy(dx: origin.x, dy: origin.y), opacity = opacity * layer.shownOpacity
+    private func collect(_ layer: SimpleLayer, at origin: CGPoint, scale outer: CGSize = CGSize(width: 1, height: 1), clip: CGRect, radius: CGFloat, opacity: Double, into placed: inout [Placed]) {
+        func scaled(_ rect: CGRect, _ scale: CGSize) -> CGRect { CGRect(x: rect.minX * scale.width, y: rect.minY * scale.height, width: rect.width * scale.width, height: rect.height * scale.height) }
+        let frame = scaled(layer.shownFrame, outer).offsetBy(dx: origin.x, dy: origin.y), opacity = opacity * layer.shownOpacity
+        let scale = CGSize(width: outer.width * layer.shownScale.width, height: outer.height * layer.shownScale.height), picture = layer.pictureFrame.map { scaled($0, scale) }
         guard !layer.isHidden, opacity > 0 else { return }
         let radius = layer.cornerRadius > 0 ? layer.cornerRadius : radius, own = frame.intersection(clip)
-        let shown = layer.masksToBounds || layer.pictureFrame.map { CGRect(origin: .zero, size: frame.size).contains($0) } != false ? own : clip
+        let shown = layer.masksToBounds || picture.map { CGRect(origin: .zero, size: frame.size).insetBy(dx: -0.01, dy: -0.01).contains($0) } != false ? own : clip
         if !shown.isNull, shown.width > 0, shown.height > 0, layer.picture != nil || (layer.backgroundColor?.alpha ?? 0) > 0 {
-            placed.append(Placed(id: Self.id(layer), fill: layer.backgroundColor ?? .clear, document: nil, picture: layer, frame: frame, clip: shown, radius: shown == frame ? radius : 0, opacity: opacity))
+            placed.append(Placed(id: Self.id(layer), fill: layer.backgroundColor ?? .clear, document: nil, picture: layer, pictureFrame: picture, frame: frame, clip: shown, radius: shown == frame ? radius : 0, opacity: opacity))
         }
         let inner = layer.masksToBounds ? own : clip
         guard !inner.isNull else { return }
         if let host = (layer as? LoomLayerHostRootLayer)?.host { collect(host.view, at: frame.origin, clip: inner, radius: 0, opacity: opacity, into: &placed) }
-        for child in layer.sublayers ?? [] { collect(child, at: frame.origin, clip: inner, radius: 0, opacity: opacity, into: &placed) }
+        for child in layer.sublayers ?? [] { collect(child, at: frame.origin, scale: scale, clip: inner, radius: 0, opacity: opacity, into: &placed) }
     }
 
     func takesKey(_ name: String, modifiers: UInt32) -> Bool {

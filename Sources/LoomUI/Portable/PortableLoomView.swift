@@ -131,6 +131,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     var interactionViews: [String: LoomHostView] = [:]
     var concealed: Set<String> = []
     let scrolling = LoomViewScrolling()
+    var keyframeMirrors: [LoomKeyframeMirror] = []
     public var onWindowWillChange: ((LoomViewWindow?) -> Void)?
     public var horizontalScrollClaim: ((CGPoint) -> Bool)?
     public var pointerTrackingRects: [CGRect]?
@@ -239,6 +240,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         mountSlots()
         mountHostedLayers()
         for id in concealed { element(id: id).map { surface.conceal($0, true) } }
+        syncKeyframeMirrors()
         updating = false
         LoomHostMotion.requestFrame()
         onHostLayout?()
