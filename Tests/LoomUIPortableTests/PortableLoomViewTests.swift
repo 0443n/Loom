@@ -138,6 +138,12 @@ final class PortableLoomViewTests: XCTestCase {
         view.layoutSubtreeIfNeeded()
         XCTAssertEqual(updates, 2)
         XCTAssertFalse(view.needsLayout)
+        let root = LoomHostView(frame: view.bounds), middle = LoomHostView(frame: view.bounds)
+        root.addSubview(middle)
+        middle.addSubview(view)
+        view.needsLayout = true
+        root.layoutSubtreeIfNeeded()
+        XCTAssertEqual(updates, 3)
     }
 
     func testTextInputResponderFollowsTheMountedControl() throws {
