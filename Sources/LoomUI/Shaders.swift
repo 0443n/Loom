@@ -612,6 +612,8 @@ final class LoomShaderState {
     }
     var fill = false
     var animated = false
+    private(set) var maxFps: Double = 0
+    var nextTick: Double = 0
     var software = false
     private let softwareWork = LoomSoftwarePassWork()
     var contents: Any?
@@ -764,7 +766,7 @@ final class LoomShaderState {
 
     private func startMotion() {
         guard stopMotionFrames == nil, let host else { return }
-        stopMotionFrames = host.loomFrames(maxFps: 0) { [weak self] dt in self?.stepMotion(dt) }
+        stopMotionFrames = host.loomFrames(maxFps: maxFps) { [weak self] dt in self?.stepMotion(dt) }
     }
 
     private func stepMotion(_ dt: Double) {
@@ -847,6 +849,7 @@ final class LoomShaderState {
         var still = false
         var tween = false
         var clockValue: Value = .null
+        var fps: Double = 0
         switch v {
         case let .string(s): name = s
         case let .record(r):
@@ -860,9 +863,11 @@ final class LoomShaderState {
             still = r["still"]?.isTruthy ?? false
             tween = r["animatesArgs"]?.isTruthy ?? false
             clockValue = r["clock"] ?? .null
+            fps = r["fps"]?.asDouble ?? 0
         default: break
         }
         setClock(LoomShaderClock(clockValue))
+        maxFps = fps.isFinite ? max(0, min(240, fps)) : 0
         let space = fill ? LoomRasterSpace.sRGB : displaySpace
         if let passValue, passValue != .null {
             guard var list = LoomShaderPass.list(passValue, trusted: !bounded, theme: theme, space: space) else { return false }
@@ -1688,9 +1693,9 @@ final class LoomShaderTicker: NSObject {
 
     func wake() {
         guard !isRunning, states.all.contains(where: eligible) else { return }
-        link = LoomPlatformScreens.main?.makeDisplayLink { [weak self] _ in self?.step() }
+        link = LoomPlatformScreens.main?.makeDisplayLink { [weak self] tick in self?.step(tick.timestamp) }
         if link == nil {
-            let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.step() }
+            let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.step(CACurrentMediaTime()) }
             RunLoop.main.add(t, forMode: .common)
             timer = t
         }
@@ -1703,23 +1708,29 @@ final class LoomShaderTicker: NSObject {
         link = nil
     }
 
-    private func step() {
+    func step(_ now: Double) {
         var any = false
+        var cap: Double? = 0
         autoreleasepool {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             for s in states.all {
                 if eligible(s) {
                     s.resume()
-                    s.tick()
                     any = true
+                    cap = s.maxFps > 0 ? cap.map { max($0, s.maxFps) } : nil
+                    if s.maxFps > 0 {
+                        guard now + 0.25 / s.maxFps >= s.nextTick else { continue }
+                        s.nextTick = now + 1 / s.maxFps
+                    }
+                    s.tick()
                 } else {
                     s.pause()
                 }
             }
             CATransaction.commit()
         }
-        if !any { stop() }
+        if !any { stop() } else { link?.setRate(cap.flatMap { $0 > 0 ? .steady(Float($0)) : nil }) }
     }
 
     private func observe() {

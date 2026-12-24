@@ -358,6 +358,8 @@ Image("avatar").layerEffect("mosaic", [6, 4], 0.08, [2, 4], [0.5, 0.5], textures
 
 `animatesArgs: true` lets arguments follow the view's `.animation`: a colour set cross-fades and a number eases instead of jumping. Nothing is computed for shaders without these fields.
 
+`fps: 60` caps how often an animated shader or its argument tween draws, so a decoration keeps 60 frames a second on a 120 Hz display. Without it the shader draws at the display rate.
+
 ## Call backdrop: mesh gradient and blob mask
 
 `meshGradient` is the four-colour wallpaper gradient of the call screen on the GPU. Its argument 4 is added to the phase (`u.time`), which cycles through 8 steps of the colour points. Argument 5 adjusts the result: brightness and saturation factors (0 means 1) and a white overlay amount.
