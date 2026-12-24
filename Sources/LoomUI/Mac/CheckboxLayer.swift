@@ -1,5 +1,5 @@
-import AppKit
 import LoomCore
+import LoomCoreAnimationCA
 import LoomGeometry
 
 enum LoomCheckboxMotion {
@@ -9,13 +9,7 @@ enum LoomCheckboxMotion {
     static let stiffness: CGFloat = LoomCheckboxMotionPlan.stiffness
     static let damping: CGFloat = LoomCheckboxMotionPlan.damping
     static let hiddenScale: CGFloat = LoomCheckboxMotionPlan.hiddenScale
-    static let settlingDuration: CFTimeInterval = {
-        let s = CASpringAnimation()
-        s.mass = mass
-        s.stiffness = stiffness
-        s.damping = damping
-        return s.settlingDuration
-    }()
+    static let settlingDuration = LoomBlobLayers.settlingDuration(mass: mass, stiffness: stiffness, damping: damping)
     static let easeOut = CAMediaTimingFunction(name: .easeOut)
     static let linear = CAMediaTimingFunction(name: .linear)
 
