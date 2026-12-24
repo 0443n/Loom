@@ -658,6 +658,8 @@ static inline bool loom_pasteboard_take(uint8_t *_Nonnull data, size_t length) {
     return loom_pasteboard_result((LoomPasteboardBuffer){data, length});
 }
 #endif
+bool loom_host_drag_file(const char *_Nonnull path);
+bool loom_host_drag_picture(uint32_t image, float x, float y, float w, float h);
 void loom_host_on_drop(void (*_Nonnull path)(const char *_Nonnull path), void (*_Nonnull change)(uint32_t kind, float x, float y));
 void loom_host_on_pinch(void (*_Nonnull change)(uint32_t kind, float x, float y, float magnification));
 void loom_host_on_glide(bool (*_Nonnull step)(float x, float y, float dx, float dy));

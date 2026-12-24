@@ -1,4 +1,4 @@
-use super::{access, drops, field, glass, glide::{Glide, Momentum}, media, panes, shield, stage, surface, text};
+use super::{access, drag_out, drops, field, glass, glide::{Glide, Momentum}, media, panes, shield, stage, surface, text};
 use gpui::{
     App, AppContext, Bounds, ClipboardItem, Context, FocusHandle, InteractiveElement, IntoElement,
     KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
@@ -288,6 +288,10 @@ fn input(f: impl FnOnce(Input)) {
     }
 }
 
+pub fn cancel_press() {
+    input(|h| (h.mouse)(4, 0., 0., 0, 0, 0));
+}
+
 fn secondary(m: Modifiers) -> bool {
     if cfg!(target_os = "macos") { m.platform } else { m.control }
 }
@@ -346,6 +350,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
         }
     }
     field::attend(window, cx);
+    drag_out::settle(window);
     let pending = PENDING.take();
     panes::settle_others(cx);
     if let Some(text) = pending.copy {
@@ -527,6 +532,7 @@ impl Render for Screen {
                         scene.paint(window, cx);
                         listen(window);
                         drops::listen(window);
+                        drag_out::listen(window, cx);
                         field::install(window, cx);
                         window.defer(cx, settle);
                     },
@@ -534,6 +540,7 @@ impl Render for Screen {
                 .size_full(),
                 )),
             )
+            .children(drag_out::layer())
     }
 }
 
@@ -584,7 +591,7 @@ fn listen(window: &mut Window) {
     super::pinch::listen(window);
     super::idle::listen(window);
     window.on_mouse_event(|e: &MouseMoveEvent, phase, window, cx| {
-        if phase.bubble() && !cx.has_active_drag() {
+        if phase.bubble() && !cx.has_active_drag() && !drag_out::replaying() {
             panes::enter(window);
             let held = e.pressed_button.map_or(0, |b| button(b) + 1);
             input(|h| (h.mouse)(0, e.position.x.into(), e.position.y.into(), held, 0, mask(e.modifiers)));
@@ -592,8 +599,11 @@ fn listen(window: &mut Window) {
         }
     });
     window.on_mouse_event(|e: &MouseDownEvent, phase, window, cx| {
-        if phase.bubble() {
+        if phase.bubble() && !drag_out::replaying() {
             panes::enter(window);
+            if e.button == MouseButton::Left {
+                drag_out::pressed(e.position);
+            }
             GLIDE.with_borrow_mut(Glide::stop);
             let clicks = e.click_count as u32;
             input(|h| (h.mouse)(1, e.position.x.into(), e.position.y.into(), button(e.button), clicks, mask(e.modifiers)));
@@ -602,6 +612,9 @@ fn listen(window: &mut Window) {
         }
     });
     window.on_mouse_event(|e: &MouseUpEvent, phase, window, cx| {
+        if phase.bubble() && e.button == MouseButton::Left {
+            drag_out::released();
+        }
         if phase.bubble() && !cx.has_active_drag() {
             panes::enter(window);
             let clicks = e.click_count as u32;

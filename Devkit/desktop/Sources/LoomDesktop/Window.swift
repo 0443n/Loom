@@ -70,6 +70,10 @@ func frame(_ width: Float, _ height: Float, _ scale: Float, _ time: Double) {
 }
 
 func mouse(_ kind: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: UInt32, _ modifiers: UInt32) {
+    if kind == 4 {
+        Desktop.screen?.settlePress()
+        return
+    }
     var p = CGPoint(x: Double(x), y: Double(y))
     if let look = PointerLock.active {
         guard let spot = look.route(kind, p, button: button) else { return }

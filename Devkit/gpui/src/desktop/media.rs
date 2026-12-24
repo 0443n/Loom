@@ -508,6 +508,10 @@ pub fn reset() {
     }
 }
 
+pub fn still(id: u32) -> Option<Arc<RenderImage>> {
+    STORE.with_borrow(|s| prepare(s.items.get(id.wrapping_sub(1) as usize)?.pixels.as_ref()?, 0))
+}
+
 pub fn retire(image: Arc<RenderImage>) {
     STORE.with_borrow_mut(|s| s.retired.push(image));
 }

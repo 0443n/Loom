@@ -19,6 +19,7 @@ mod dialogs;
 mod displays;
 mod backdrop;
 mod blend;
+mod drag_out;
 mod drops;
 #[cfg(any(target_os = "windows", test))]
 mod badge;

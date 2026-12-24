@@ -1413,6 +1413,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
     }
 
+    var heldElement: Element? { gesture?.element ?? painter.pressed }
+
     func settlePress() {
         #if os(Linux) || os(Windows)
         scenes?.cancelPress()
