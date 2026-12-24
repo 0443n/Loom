@@ -3072,7 +3072,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return focus(e, selectAll: selectAll)
     }
 
-    private func blurAll() {
+    func blurAll() {
         var top = self
         while let next = top.parent { top = next }
         top.blur()
