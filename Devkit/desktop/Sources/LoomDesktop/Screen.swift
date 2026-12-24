@@ -138,6 +138,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var cancelScrollEnd: () -> Void = {}
     var windowScroll: (() -> Void)?
     var liveScrollRests = false
+    var glideStarted: (Element) -> Void = { _ in }
     var pageSwipes: [ObjectIdentifier: PageSwipe] = [:]
     var slides: [ObjectIdentifier: Slide] = [:]
     var elasticEdge: ElasticEdge?
@@ -967,7 +968,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return type.marks(e, at: local, slop: 1).lazy.filter { $0.shown > 0 }.compactMap(\.link).first
     }
 
-    private func link(at p: CGPoint) -> (Element, String)? {
+    func link(at p: CGPoint) -> (Element, String)? {
         guard let (e, local) = hit(p, takesText), let target = link(e, at: local) else { return nil }
         return (e, target)
     }

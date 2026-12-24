@@ -498,6 +498,34 @@ final class DesktopStageTests: XCTestCase {
         settle()
     }
 
+    func testAHostedViewHearsWhenTheUserScrollsAndGlides() throws {
+        let document = try LoomCompiler.compile(#"Scroll { VStack { for i in range(40) key i { Rect().fillWidth().frame(height: 50) } } }.id("feed").fillWidth().fillHeight()"#)
+        let view = LoomView(document: document, context: context(.standard), frame: CGRect(origin: .zero, size: size), trust: .app)
+        try show(view)
+        let feed = try XCTUnwrap(view.scrollElement(id: "feed"))
+        var heard: [String] = []
+        view.addLiveScrollObserver { heard.append($1 ? "started" : "ended \($0 === feed)") }
+        view.onGlidePath = { _ in heard.append("glides") }
+        for _ in 0..<3 { scroll(200, 300, 0, -20, true); draw(after: 0.01) }
+        XCTAssertGreaterThan(feed.scrollOffset.y, 0)
+        XCTAssertEqual(heard, ["started"])
+        XCTAssertTrue(view.isScrollTouched(feed))
+        XCTAssertFalse(view.isGliding(feed))
+        _ = stage.endScroll(.ended)
+        _ = stage.screen.lift()
+        for _ in 0..<3 {
+            XCTAssertTrue(stage.screen.glide(CGPoint(x: 200, y: 300), dx: 0, dy: -20))
+            draw(after: 0.01)
+        }
+        XCTAssertTrue(view.isGliding(feed))
+        XCTAssertFalse(view.isScrollTouched(feed))
+        let offset = feed.scrollOffset.y
+        view.scrollByUser(feed, by: 30)
+        XCTAssertEqual(feed.scrollOffset.y, offset + 30, accuracy: 0.5)
+        XCTAssertFalse(view.isGliding(feed))
+        XCTAssertEqual(heard, ["started", "glides", "ended true"])
+    }
+
     func testALayerDrawsItsPictureInsideItsClip() throws {
         let parent = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 40, height: 40)), child = SimpleLayer(frame: CGRect(x: 30, y: 10, width: 20, height: 20))
         parent.masksToBounds = true
@@ -558,6 +586,46 @@ final class DesktopStageTests: XCTestCase {
         tooltip = nil
         XCTAssertNil(surface.tooltip)
         XCTAssertNil(surface.hostTooltip(CGPoint(x: 15, y: 15)))
+    }
+
+    func testATurnedLayerIsDrawnTurnedAroundItsCenter() throws {
+        let layer = SimpleLayer(frame: CGRect(x: 50, y: 60, width: 20, height: 10))
+        layer.backgroundColor = .white
+        layer.setAffineTransform(LoomTransform(rotationAngle: .pi / 2))
+        let parent = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        parent.addSublayer(layer)
+        try show(LoomLayerView(parent))
+        let piece = try XCTUnwrap(shown("fill").last)
+        XCTAssertEqual(piece["x"], .double(50))
+        XCTAssertEqual(piece["y"], .double(60))
+        XCTAssertEqual(piece["width"], .double(20))
+        XCTAssertEqual(try XCTUnwrap(piece["turn"]?.asDouble), 90, accuracy: 0.001)
+    }
+
+    func testAnOverlayCountsTheDrawnFramesOfItsShader() throws {
+        XCTAssertTrue(LoomShaders.isAvailable)
+        let document = try LoomCompiler.compile("""
+        state on = true
+        Rect().fill(.accent).frame(width: 40, height: 40).layerEffect(on ? "scatter" : null, [4], [0.5], [1, 0], [40], null, [0.2, 0.3], animated: true, clock: ["since": 1000000000000.0]).id("effect")
+        """)
+        let host = LoomLayerHost(document: document, size: CGSize(width: 40, height: 40), trust: .app), page = LoomHostView(frame: CGRect(x: 30, y: 20, width: 100, height: 100)), below = LoomHostView(frame: page.bounds)
+        below.backgroundColor = .white
+        page.addSubview(below)
+        try XCTUnwrap(page.layer).addSublayer(host.layer)
+        XCTAssertEqual(host.shownShaderFrames(id: "effect"), 0)
+        try show(page)
+        guard case let .list(views)? = stage.screen.runtime.value(of: "views"), let top = views.last?.fields else { return XCTFail() }
+        XCTAssertEqual(top["hosts"], .bool(true))
+        XCTAssertEqual(top["x"], .double(30))
+        XCTAssertEqual(top["y"], .double(20))
+        let before = host.shownShaderFrames(id: "effect")
+        XCTAssertGreaterThan(before, 0)
+        draw()
+        XCTAssertEqual(host.shownShaderFrames(id: "effect"), before + 1)
+        XCTAssertEqual(host.shownShaderFrames(id: "missing"), 0)
+        host.layer.removeFromSuperlayer()
+        draw()
+        XCTAssertFalse(stage.screen.nestedScreens.contains { $0 === host.view.surface })
     }
 
     private final class Pictures: LoomImageSource {

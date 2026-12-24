@@ -41,7 +41,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             renderer.pagers = runtime.hasPagers
             layoutEngine.holdsHiddenPages = runtime.hasPagers && !runtime.hasGeometryBindings
             firstScrollGeneration = -1
-            scrollsByIDGeneration = -1
+            scrollIndex.reset()
             heldScrolls.removeAll()
             loadMore = LoomLoadMoreTracker()
             accessibilityGroupContext = nil
@@ -249,12 +249,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var scrollObservers: [(id: Int, strips: Bool, observer: (Element) -> Void)] = []
     private weak var cachedFirstScroll: Element?
     private var firstScrollGeneration = -1
-    private struct CachedScroll {
-        weak var element: Element?
-    }
-    private var scrollsByID: [String: CachedScroll] = [:]
-    private var scrollsByIDGeneration = -1
-    private var missingScrolls: Set<String> = []
+    private var scrollIndex = LoomScrollIndex()
     private var rowMotion: Double?
 
     private func captureRowMotion(duration: Double) -> [LoomRowMotionSnapshot] {
@@ -1234,6 +1229,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         hitTestDepthContainerID = runtime.document.meta["hitTestDepthContainer"]?.asString
         hitDepthOrder = LoomHitDepthOrder()
         textInteractionOccluderID = runtime.document.meta["textInteractionOccluder"]?.asString
+        adoptHostOptions(runtime.document.meta)
         layoutEngine.fractionalFrames = runtime.document.meta["pixelSnap"] != nil
         renderer.fractionalFrames = layoutEngine.fractionalFrames
         retired.replacement = runtime
@@ -1370,6 +1366,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         pipeline.layoutEngine.holdsHiddenPages = initialRuntime.hasPagers && !initialRuntime.hasGeometryBindings
         super.init(frame: frame)
         LoomAccessibilityDisplay.adopt(initialRuntime)
+        adoptHostOptions(document.meta)
         registerLayoutDirection()
         refreshTooltipDocument()
         renderer.hostView = self
@@ -6003,34 +6000,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    public func scrollElement(id: String) -> Element? {
-        if scrollsByIDGeneration != runtime.scrollTargetGeneration {
-            scrollsByID.removeAll(keepingCapacity: true)
-            missingScrolls.removeAll(keepingCapacity: true)
-            scrollsByIDGeneration = runtime.scrollTargetGeneration
-        } else if let cached = scrollsByID[id] {
-            if let element = cached.element, element.style.id == id { return element }
-        } else if missingScrolls.contains(id) {
-            return nil
-        }
-        var followsLayout = false
-        func visit(_ element: Element) -> Element? {
-            if element.kind == .scroll, element.style.id == id { return element }
-            if element.kind == .fits { followsLayout = true }
-            for child in element.children where element.hostsChosenAlternative(child) {
-                if let scroll = visit(child) { return scroll }
-            }
-            return nil
-        }
-        let scroll = visit(runtime.root)
-        if followsLayout { return scroll }
-        if let scroll {
-            scrollsByID[id] = CachedScroll(element: scroll)
-        } else if committed {
-            missingScrolls.insert(id)
-        }
-        return scroll
-    }
+    public func scrollElement(id: String) -> Element? { scrollIndex.scroll(id: id, in: runtime, committed: committed) }
 
     @discardableResult
     public func scroll(id: String, toOffset y: CGFloat, animated: Bool, duration: Double = 0.35, timing: LoomTiming? = nil, completion: ((Bool) -> Void)? = nil) -> Bool {

@@ -77,6 +77,14 @@ extension CALayer {
 
 extension LoomView {
     var screenRate: Int? { window?.screen?.loomMaximumFramesPerSecond }
+    public var displayRate: Int? { screenRate }
+
+    public func isGliding(_ e: Element) -> Bool { (e.renderObject as? ScrollLayer)?.content.animation(forKey: Self.glideAnimationKey) != nil }
+
+    public func animatedScrollOffset(of e: Element) -> CGFloat? {
+        guard let content = (e.renderObject as? ScrollLayer)?.content, content.animationKeys()?.isEmpty == false, let shown = content.presentation() else { return nil }
+        return -shown.position.y
+    }
 
     public func scrollContentLayers(of e: Element) -> [CALayer] {
         guard let s = e.renderObject as? ScrollLayer else { return [] }

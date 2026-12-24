@@ -114,6 +114,20 @@ extension Screen: LoomViewSurface {
         loom_host_redraw()
     }
 
+    var observesLiveScroll: Bool { hostingView?.observesLiveScroll == true }
+    func liveScrolled(_ e: Element, started: Bool) { hostingView?.liveScrolled(e, started: started) }
+    func isGliding(_ element: Element) -> Bool { glideOwner.map { $0.element === element && $0.time != nil } ?? false }
+    func skipNextAppearances() { painter.transitions.quiet = true }
+    func textLink(at point: CGPoint) -> (element: Element, target: String)? { link(at: point).map { ($0.0, $0.1) } }
+
+    func stopGlide(of element: Element) {
+        guard glideOwner?.element === element else { return }
+        endGlide()
+        endLiveScroll()
+    }
+
+    func shownShaderFrames(of element: Element) -> Int { painter.shownEffectFrames(element) }
+
     private func hostedText(_ spans: Value) -> HostedText? {
         guard let found = hostingView?.hostText(spans) else { return nil }
         if let known = hostedTexts[found.id], known.generation == found.generation { return known }
@@ -137,6 +151,7 @@ extension Screen: LoomViewSurface {
         host = view
         hostFocus = { [weak self] in self?.hostingView?.fieldFocused($0) }
         type.hostedText = { [weak self] in self?.hostedText($0) }
+        glideStarted = { [weak self] in self?.hostingView?.onGlidePath?($0) }
         images.host = { [weak self] name, size in self?.hostingView.flatMap { DesktopStage.holding($0)?.picture(name, size, of: $0) } }
         emitted = { [weak self, weak view] name, arguments in
             guard let self, let view else { return false }
@@ -185,7 +200,7 @@ final class DesktopStage {
                 if view.picture != "" { Image(view.picture).tint(view.tint).frame(width: view.pictureWidth, height: view.pictureHeight).margin(leading: view.left + view.pictureX, top: view.top + view.pictureY).accessibility(role: "none") }
                 if view.text != "" { Text(view.text).fontSize(view.fontSize).underline().color(view.ink).lineLimit(1).frame(height: view.textHeight).background(view.paper).margin(leading: view.textX, top: view.textY) }
                 if view.hosts { Media(view.id).frame(width: view.width, height: view.height).margin(leading: view.left, top: view.top) }
-            }.frame(width: view.clipWidth, height: view.clipHeight).cornerRadius(view.radius).clip().opacity(view.opacity).margin(leading: view.x, top: view.y)
+            }.frame(width: view.clipWidth, height: view.clipHeight).cornerRadius(view.radius).clip().rotation(view.turn).opacity(view.opacity).margin(leading: view.x, top: view.y)
         }
     }.fillWidth().fillHeight()
     """
@@ -242,6 +257,7 @@ final class DesktopStage {
         let clip: CGRect
         let radius: CGFloat
         let opacity: Double
+        var turn = 0.0
     }
 
     let window: LoomViewWindow
@@ -366,7 +382,7 @@ final class DesktopStage {
             let ink = Ink(item.fill) ?? .clear
             func number(_ value: CGFloat) -> Value { .double(Double(value)) }
             let fields: [String: Value] = [
-                "id": .string(id), "hosts": .bool(hosts), "fill": .string(ink.a > 0 ? ink.text : ""), "opacity": .double(item.opacity), "radius": number(item.radius),
+                "id": .string(id), "hosts": .bool(hosts), "fill": .string(ink.a > 0 ? ink.text : ""), "opacity": .double(item.opacity), "turn": .double(item.turn), "radius": number(item.radius),
                 "x": number(item.clip.minX), "y": number(item.clip.minY), "clipWidth": number(item.clip.width), "clipHeight": number(item.clip.height),
                 "picture": .string(drawn[id] == nil && painted[id] == nil ? "" : id), "tint": item.picture?.tint.flatMap(Ink.init).map { .string($0.text) } ?? .null,
                 "pictureX": number(pictureFrame.minX), "pictureY": number(pictureFrame.minY), "pictureWidth": number(pictureFrame.width), "pictureHeight": number(pictureFrame.height),
@@ -428,6 +444,7 @@ final class DesktopStage {
         guard !inner.isNull else { return }
         if let view = view as? LoomLayerView { collect(view.hosted, at: frame.origin, clip: inner, radius: 0, opacity: opacity, into: &placed) }
         for child in view.paintedSubviews { collect(child, at: frame.origin, clip: inner, radius: inner.size == child.frame.size ? radius : 0, opacity: opacity, into: &placed) }
+        for layer in view.paintedOverlays { collect(layer, at: frame.origin, clip: inner, radius: 0, opacity: opacity, into: &placed) }
     }
 
     private static let keptTurns = 120
@@ -471,7 +488,8 @@ final class DesktopStage {
         let radius = layer.cornerRadius > 0 ? layer.cornerRadius : radius, own = frame.intersection(clip)
         let shown = layer.masksToBounds || picture.map { CGRect(origin: .zero, size: frame.size).insetBy(dx: -0.01, dy: -0.01).contains($0.frame) } != false ? own : clip
         if !shown.isNull, shown.width > 0, shown.height > 0, picture != nil || (layer.paintedFill?.alpha ?? 0) > 0 {
-            placed.append(Placed(id: Self.id(layer), fill: layer.paintedFill ?? .clear, document: nil, picture: picture, frame: frame, clip: shown, radius: shown == frame ? radius : 0, opacity: opacity))
+            placed.append(Placed(id: Self.id(layer), fill: layer.paintedFill ?? .clear, document: nil, picture: picture, frame: frame, clip: shown, radius: shown == frame ? radius : 0, opacity: opacity,
+                                 turn: atan2(Double(layer.affineTransform.b), Double(layer.affineTransform.a)) * 180 / .pi))
         }
         let inner = layer.masksToBounds ? own : clip
         guard !inner.isNull else { return }
