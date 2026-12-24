@@ -785,10 +785,11 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private func hostedRadius(of element: Element) -> CGFloat {
         let frame = rect(of: element)
         return sequence(first: element, next: \.parent).reduce(0) { radius, clip in
-            guard clip.style.cornerRadius > 0, clip === element || HostedClipPlan.clip(of: clip, viewports: false) != nil else { return radius }
+            let corners = LoomCornerGeometry(clip.style.corners, fallback: clip.style.cornerRadius), own = corners?.topLeading ?? clip.style.cornerRadius
+            guard own > 0, clip === element || HostedClipPlan.clip(of: clip, viewports: false) != nil, corners.map({ $0 == .init(topLeading: own, topTrailing: own, bottomLeading: own, bottomTrailing: own) }) != false else { return radius }
             var plan = HostedClipPlan(frame: frame, flipsY: false, overflows: false)
             let bounds = rect(of: clip)
-            _ = plan.addBounds(bounds, radius: HostedClipPlan.radius(clip.style.cornerRadius, in: bounds.size, unlimited: false), uniform: true, continuous: false)
+            _ = plan.addBounds(bounds, radius: HostedClipPlan.radius(own, in: bounds.size, unlimited: false), uniform: true, continuous: false)
             return max(radius, plan.frameRadius ?? 0)
         }
     }

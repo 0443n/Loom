@@ -794,7 +794,7 @@ final class DesktopStageTests: XCTestCase {
                 if title { ZStack(alignment: .topLeading) { Rect().fill("#ff0000").frame(width: 80, height: 20).aboveNatives().zIndex(1) }.id("title") }
                 Media("slot").id("slot").frame(width: 80, height: 80)
                 Rect().fill("#00ff00").frame(width: 80, height: 10).margin(top: 70)
-            }.frame(width: 80, height: 80).cornerRadius(corner).clip()
+            }.frame(width: 80, height: 80).cornerRadius(corner, curve: "continuous").clip()
         }.fillWidth().fillHeight()
         """
         let content = LoomView(document: try LoomCompiler.compile("Rect().fill(\"#0000ff\").fillWidth().fillHeight()"), context: context(.standard), trust: .app)
