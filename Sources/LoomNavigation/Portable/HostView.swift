@@ -201,7 +201,7 @@ open class LoomHostView: NSObject, LoomFocusHost {
         for view in subviews { view.move(to: next) }
     }
 
-    func slide(from offset: CGPoint, _ timing: LoomAnimationTiming, completion: ((Bool) -> Void)?) {
+    public func slide(from offset: CGPoint, _ timing: LoomAnimationTiming, completion: ((Bool) -> Void)?) {
         slide += 1
         let turn = slide, now = LoomHostMotion.now()
         LoomHostMotion.timeline.commit(at: now) {
@@ -230,7 +230,7 @@ open class LoomHostView: NSObject, LoomFocusHost {
         }
     }
 
-    func fade(from start: Double, to target: Double, _ timing: LoomAnimationTiming, completion: ((Bool) -> Void)?) {
+    public func fade(from start: Double, to target: Double, _ timing: LoomAnimationTiming, completion: ((Bool) -> Void)?) {
         alphaValue = CGFloat(target)
         fade += 1
         let turn = fade, now = LoomHostMotion.now()

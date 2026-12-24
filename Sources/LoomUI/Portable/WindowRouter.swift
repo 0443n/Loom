@@ -80,7 +80,9 @@ public final class LoomWindowRouter {
         }
     }
 
-    public func send(_ event: LoomInputEvent) -> Bool {
+    public func send(_ event: LoomInputEvent) -> Bool { LoomPortableInput.shared.deliver(event, to: route) }
+
+    private func route(_ event: LoomInputEvent) -> Bool {
         guard let window else { return false }
         switch event.eventKind {
         case .keyDown:

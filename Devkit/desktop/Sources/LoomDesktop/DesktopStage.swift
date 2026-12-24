@@ -84,6 +84,12 @@ extension Screen: LoomViewSurface {
         return made
     }
 
+    func reveal(_ element: Element, animated: Bool) -> Bool {
+        reveal(element)
+        loom_host_redraw()
+        return true
+    }
+
     func scroll(_ event: LoomInputEvent, at point: CGPoint) -> Bool {
         scroll(point, dx: Double(event.scrollingDeltaX), dy: Double(event.scrollingDeltaY), precise: event.hasPreciseScrollingDeltas)
     }
@@ -121,14 +127,14 @@ final class DesktopStage {
         let magnification: CGFloat = 0, rotation: Float = 0
         var keyCode: UInt16 = 0
         let isARepeat = false
-        let characters: String? = nil, charactersIgnoringModifiers: String? = nil
+        var characters: String?
+        var charactersIgnoringModifiers: String? { characters }
 
         init(_ kind: LoomEventKind, in window: LoomViewWindow, at point: CGPoint) {
             (eventKind, eventWindow, locationInWindow) = (kind, window, point)
         }
     }
 
-    private static let codes: [String: UInt16] = ["enter": 36, "left": 123, "right": 124, "down": 125, "up": 126, "escape": 53]
     private static let chrome = Result { try LoomCompiler.compile(source) }
     private static let source = """
     meta background = "clear"
@@ -234,6 +240,7 @@ final class DesktopStage {
         if let palette = try? Palette(file: nil, name: "Day") { LoomTextShapers.current = LabelShaper(palette) }
         LoomHostMotion.now = { LoomHostClock.now + Desktop.ahead }
         LoomHostMotion.onNeedsFrame = { loom_host_redraw() }
+        LoomView.releasePointerLocks = { PointerLock.end() }
     }
 
     func show() {
@@ -251,6 +258,8 @@ final class DesktopStage {
         window.backingScaleFactor = CGFloat(scale)
         SimpleLayer.screenScale = CGFloat(scale)
         if window.root.frame.size != size { window.root.frame.size = size }
+        let input = LoomPortableInput.shared
+        (input.isActive, input.reducesMotion) = (Screen.isWindowActive(), LoomStandardLibrary.reduceMotion)
         LoomHostMotion.advance(to: LoomHostMotion.now())
         for view in order { view.advanceScrolling() }
         LoomView.updateWaiting()
@@ -373,9 +382,10 @@ final class DesktopStage {
     }
 
     func takesKey(_ name: String, modifiers: UInt32) -> Bool {
-        guard let code = Self.codes[name] else { return false }
+        guard let code = LoomKeyNames.code(of: name) else { return false }
         let event = Input(.keyDown, in: window, at: window.mouseLocationOutsideOfEventStream)
         event.keyCode = code
+        if name.count == 1 { event.characters = modifiers & 1 != 0 ? name.uppercased() : name }
         event.eventModifiers = Self.modifiers(modifiers)
         return window.router.send(event)
     }
