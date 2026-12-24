@@ -248,13 +248,20 @@ static inline bool loom_image_copy(uint32_t id, uint8_t *_Nonnull data, size_t l
 bool loom_image_paint(uint32_t id, double time, float x, float y, float w, float h, float ix, float iy, float iw, float ih, float tl, float tr, float br, float bl, uint32_t tint, float opacity);
 bool loom_image_blur(uint32_t id, double time, float x, float y, float w, float h, float ix, float iy, float iw, float ih, float vx, float vy, float vw, float vh, float tl, float tr, float br, float bl, float sigma, uint32_t tint, float opacity);
 typedef struct { const uint8_t *_Nonnull data; size_t length; } LoomPixels;
+typedef struct { uint32_t id; uint64_t ticket; } LoomDerivedImage;
 uint32_t loom_image_from(LoomPixels bgra, uint32_t width);
+LoomDerivedImage loom_image_derive(LoomPixels bgra, uint32_t width);
+bool loom_image_derived_exists(LoomDerivedImage image);
+void loom_image_close_derived(LoomDerivedImage image);
 uint32_t loom_image_lottie_sample(LoomLottieImage image, LoomPixels bgra, uint32_t width);
 static inline uint32_t loom_image_lottie_sample_made(LoomLottieImage image, const uint8_t *_Nonnull data, size_t length, uint32_t width) {
     return length > 0 ? loom_image_lottie_sample(image, (LoomPixels){data, length}, width) : 0;
 }
 static inline uint32_t loom_image_made(const uint8_t *_Nonnull data, size_t length, uint32_t width) {
     return length > 0 ? loom_image_from((LoomPixels){data, length}, width) : 0;
+}
+static inline LoomDerivedImage loom_image_derived_made(const uint8_t *_Nonnull data, size_t length, uint32_t width) {
+    return length > 0 ? loom_image_derive((LoomPixels){data, length}, width) : (LoomDerivedImage){0, 0};
 }
 bool loom_pattern_paint(uint32_t id, uint32_t mode, bool linear, float x, float y, float w, float h, float tx, float ty, float tw, float th, uint32_t columns, float tl, float tr, float br, float bl, float opacity);
 typedef struct { float blur, saturation, brightness, edge, opacity; uint32_t tone, darken, tint; } LoomBackdrop;

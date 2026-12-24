@@ -290,6 +290,7 @@ struct Media {
     handle: u64,
     ticket: u64,
     host_ticket: u64,
+    derived_ticket: u64,
     owners: u32,
     path: String,
     failed: bool,
@@ -707,7 +708,11 @@ pub fn loom_image_close_lottie(image: LottieImage) {
         let index = image.id.wrapping_sub(1);
         if !s.items.get(index as usize).is_some_and(|media| media.ticket == image.ticket) { return }
         if let Some(samples) = s.samples.remove(&index) {
-            for sample in samples { s.release(sample); }
+            for sample in samples {
+                if s.items[sample as usize].ticket == image.ticket {
+                    s.release(sample);
+                }
+            }
         }
         s.release(index);
     });
