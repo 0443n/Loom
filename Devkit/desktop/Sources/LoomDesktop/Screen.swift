@@ -148,6 +148,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var selectionRules = LoomSurfaceTextRules()
     var hostMeasure: LoomNativeControlMeasure?
     var pinchPath: [PinchedView] = []
+    var swipeIcons: LoomRevealIconFactory?
     #endif
     private var publishedSize: CGSize?
     var cancelScrollEnd: () -> Void = {}
