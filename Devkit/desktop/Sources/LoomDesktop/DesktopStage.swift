@@ -262,10 +262,23 @@ final class DesktopStage {
         return order.last { $0.acceptsFocus && !$0.passesThroughUnpainted && $0.superview?.isHidden == false }?.surface as? Screen
     }
 
+    private func follow(_ size: CGSize) {
+        guard window.root.frame.size != size else { return }
+        if arranged {
+            window.inLiveResize = true
+            resizeEnd?.cancel()
+            let end = DispatchWorkItem { [weak self] in self?.window.inLiveResize = false }
+            resizeEnd = end
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.resizePause, execute: end)
+        }
+        window.root.frame.size = size
+    }
+
     func arrange(in size: CGSize, scale: Double, time: Double) {
+        defer { arranged = true }
         window.backingScaleFactor = CGFloat(scale)
         SimpleLayer.screenScale = CGFloat(scale)
-        if window.root.frame.size != size { window.root.frame.size = size }
+        follow(size)
         let input = LoomPortableInput.shared
         (input.isActive, input.reducesMotion) = (Screen.isWindowActive(), LoomStandardLibrary.reduceMotion)
         LoomHostMotion.advance(to: LoomHostMotion.now())
@@ -354,10 +367,13 @@ final class DesktopStage {
         let inner = view.masksToBounds ? own : clip
         guard !inner.isNull else { return }
         if let view = view as? LoomLayerView { collect(view.hosted, at: frame.origin, clip: inner, radius: 0, opacity: opacity, into: &placed) }
-        for child in view.subviews { collect(child, at: frame.origin, clip: inner, radius: inner.size == child.frame.size ? radius : 0, opacity: opacity, into: &placed) }
+        for child in view.paintedSubviews { collect(child, at: frame.origin, clip: inner, radius: inner.size == child.frame.size ? radius : 0, opacity: opacity, into: &placed) }
     }
 
     private static let keptTurns = 120
+    private static let resizePause = 0.25
+    private var arranged = false
+    private var resizeEnd: DispatchWorkItem?
 
     func picture(_ name: String, _ size: CGSize, of view: LoomView) -> HostPicture? {
         guard let source = view.images, source.handles(name) else { return nil }
@@ -400,7 +416,7 @@ final class DesktopStage {
         let inner = layer.masksToBounds ? own : clip
         guard !inner.isNull else { return }
         if let host = (layer as? LoomLayerHostRootLayer)?.host { collect(host.view, at: frame.origin, clip: inner, radius: 0, opacity: opacity, into: &placed) }
-        for child in layer.sublayers ?? [] { collect(child, at: frame.origin, scale: scale, clip: inner, radius: 0, opacity: opacity, into: &placed) }
+        for child in layer.paintedSublayers { collect(child, at: frame.origin, scale: scale, clip: inner, radius: 0, opacity: opacity, into: &placed) }
     }
 
     func takesKey(_ name: String, modifiers: UInt32) -> Bool {
