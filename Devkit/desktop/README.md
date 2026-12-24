@@ -91,6 +91,12 @@ A rounded `clip()` cuts everything in the view. Boxes and pictures get the corne
 
 `MetalView` draws `gradient`, `aurora`, `meshGradient` and `blob`. `.colorEffect`, `.distortionEffect`, `.layerEffect` and `.shader` draw the built-in effects over a view: `grayscale`, `tint`, `shimmer`, `noise`, `wave`, `ripple`, `pixellate`, `mosaic`, `glow` and `scatter`. `identity` and all of these take blur passes, `passes: [["blur": 8]]`. `.alphaMorphology` draws the silhouette of a view the same way. The limits are in [docs/shaders.md](../../docs/shaders.md#loomdesktop). A document's own `shader` blocks in Loom shader are drawn as well, full Metal is not.
 
+## Particles
+
+LoomDesktop runs the programmatic `Particles(engine: "spritekit")` element in a portable simulation. Archived `.sks` files still require SpriteKit. Set `playing: false` to stop new births while live particles finish. Resuming an explicit finite `count` starts a new burst. Moving the emitter changes the origin of new particles and the field center. Hiding the element or deactivating the window suspends its clock.
+
+The desktop simulation uses deterministic birth times and random ranges. Fields approximate SpriteKit, including smooth procedural noise and turbulence. A particle lives for at most 600 seconds. The renderer keeps up to 1,500 live particles per emitter (300 in untrusted documents) and accepts up to 64 keys per track. Textures use the requested square `size`. Additive blending and rotated bitmaps use GPUI effects when available.
+
 ## 3D scenes
 
 `Scene3D` is drawn on the CPU on Linux and Windows, with four samples per pixel and the camera, light and fog formulas of the Metal renderer. `Mesh`, `Voxels`, `Model` and `Terrain` cast and receive [directional shadows](../../docs/loom3d.md#loomdesktop). Skinned models also cast contact shadows under ambient and point lights. The renderer skips glyph materials, `Particles3D`, linear lighting of meshes, tilt-shift and `Panel3D`. Shader materials draw as `lambert`, `mist`, `cloudShadows` and `idleFps` are ignored, and a picture is at most 2048 px on its longest side. Ordinary non-linear scenes support `vignette`: a corner-darkening multiply that preserves alpha and does not request frames at rest. A scene at rest asks for no frames, a removed or hidden one gives back its buffers, and a scene that takes long to draw runs at 30, 20, 10 or fewer frames a second. The host reports no key releases, so `on key(code, down)` only runs with `down` true.
