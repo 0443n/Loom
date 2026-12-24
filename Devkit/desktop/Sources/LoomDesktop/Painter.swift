@@ -164,7 +164,8 @@ final class Painter {
     let clock: Clock
     let document: Document
     private let stacks: Bool
-    private let usesBlend: Bool
+    private let blendPaths: [Bool]
+    private var usesBlend: Bool { !blendPaths.isEmpty }
     private let usesMask: Bool
     private let repeats: Bool
 
@@ -182,7 +183,7 @@ final class Painter {
         tabs = TabGroup(document)
         rowPins = document.uses(.rowPin) ? RowPins() : nil
         stacks = document.uses(.zIndex)
-        usesBlend = document.uses(.blend)
+        blendPaths = document.uses(.blend) ? document.memoized("blendPaths") { document.paths(to: document.nodes.map { $0.prop(.blend) != nil }) } : []
         usesMask = document.uses(.mask)
         repeats = document.uses(.replicate)
         headers = LoomHeaderPins(document)
@@ -374,7 +375,7 @@ final class Painter {
         isCalm = false
         defer { isCalm = wasCalm }
         if let card = swap.card(at: time) {
-            canvas.clipping(bounds, radii) { face in
+            canvas.clipping(bounds, radii, mixes: usesBlend && blendPaths[Int(e.node)]) { face in
                 if card.showsOld { drawOld(children, of: e, face, visible) } else { drawChildren(e, face, visible) }
                 face.fill(bounds, radii, Ink(0, Double(0x3a) / 255, Double(0x80) / 255, card.shade))
             }
@@ -619,14 +620,15 @@ final class Painter {
             if c.turned(visible, { compose(e, look, shown, $0, bounds, radii, resting: resting, $1) }) { return }
             rewind(seen, scrolled)
         }
-        if let blend = look.blend, !leaf || look.draws || !e.style.pathData.isEmpty {
+        let fadesView = c.alpha < canvas.alpha * 0.999
+        if let blend = look.blend, !leaf || look.draws || !e.style.pathData.isEmpty || fadesView && Self.mixesFill(e.style.gradient) {
             let mixed = c.mixed(e, blend) { canvas in
                 glass.capture { compose(e, look, shown, canvas, bounds, radii, resting: resting, visible) }
             }
             if mixed { return }
             rewind(seen, scrolled)
         }
-        if c.alpha < canvas.alpha * 0.999, !leaf || shown != nil || look.hasParticleOverlay || look.surface.isSeen || look.hasStateColor || look.draws && ![.text, .image, .media, .svg].contains(e.kind) {
+        if fadesView, !leaf || shown != nil || look.hasParticleOverlay || look.surface.isSeen || look.hasStateColor || look.draws && ![.text, .image, .media, .svg].contains(e.kind) {
             let faded = c.faded { canvas in
                 glass.capture { compose(e, look, shown, canvas, bounds, radii, resting: resting, visible) }
             }
@@ -796,12 +798,12 @@ final class Painter {
                         }
                     }
                     if look.clips {
-                        c.clipping(bounds, radii) { bent($0) }
+                        c.clipping(bounds, radii, mixes: usesBlend && blendPaths[Int(e.node)]) { bent($0) }
                     } else {
                         bent(c)
                     }
                 } else if look.clips {
-                    c.clipping(bounds, radii) { descend($0, area) }
+                    c.clipping(bounds, radii, mixes: usesBlend && blendPaths[Int(e.node)]) { descend($0, area) }
                 } else {
                     descend(c, visible)
                 }
@@ -1122,6 +1124,12 @@ final class Painter {
             if intervals[0] == 0 { return nil }
         }
         return intervals
+    }
+
+    private static func mixesFill(_ gradient: Value) -> Bool {
+        guard let fields = gradient.fields else { return true }
+        let type = fields["type"]?.asString
+        return type != "radial" && type != "conic" && (fields["colors"]?.asList?.count ?? 0) <= 16
     }
 
     static func gradient(_ value: Value, _ bounds: CGRect, _ palette: Palette, shown: Moving? = nil) -> Gradient? {
