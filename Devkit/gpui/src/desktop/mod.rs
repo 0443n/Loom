@@ -66,6 +66,8 @@ mod pinch;
 mod place;
 mod pointer;
 mod pointer_lock;
+#[cfg(target_os = "windows")]
+mod movie;
 #[cfg(target_os = "linux")]
 mod notifications;
 #[cfg(target_os = "windows")]

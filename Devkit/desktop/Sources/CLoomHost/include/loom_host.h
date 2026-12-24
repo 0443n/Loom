@@ -637,6 +637,24 @@ void loom_video_cut_stop(uint32_t id);
 static inline bool loom_video_still_pixels(const char *_Nonnull path, int64_t time, LoomVideoView view, uint8_t *_Nonnull data, size_t length) {
     return length > 0 && loom_video_still(path, time, view, (LoomVideoPicture){data, length});
 }
+typedef struct { uint32_t width, height, turn, sound_rate, bit_rate; bool bt601, full_range; } LoomMovieFormat;
+bool loom_movie_start(uint32_t id, const char *_Nonnull path, LoomMovieFormat format, void (*_Nonnull finished)(uint32_t id, bool done));
+uint32_t loom_movie_frame(uint32_t id, LoomVideoPixels planes, int64_t time);
+uint32_t loom_movie_sound(uint32_t id, LoomVideoPixels samples);
+void loom_movie_finish(uint32_t id, int64_t end);
+void loom_movie_cancel(uint32_t id);
+bool loom_movie_join(uint32_t id, const char *_Nonnull paths, const char *_Nonnull output, int64_t start, int64_t end, void (*_Nonnull finished)(uint32_t id, int64_t length));
+void loom_movie_join_stop(uint32_t id);
+bool loom_movie_pixels(LoomVideoPixels planes, LoomMovieFormat format, LoomMaskBuffer rgba);
+static inline uint32_t loom_movie_add_frame(uint32_t id, const uint8_t *_Nonnull data, size_t length, int64_t time) {
+    return length > 0 ? loom_movie_frame(id, (LoomVideoPixels){data, length}, time) : 2;
+}
+static inline uint32_t loom_movie_add_sound(uint32_t id, const uint8_t *_Nonnull data, size_t length) {
+    return length > 0 ? loom_movie_sound(id, (LoomVideoPixels){data, length}) : 2;
+}
+static inline bool loom_movie_still(const uint8_t *_Nonnull planes, size_t count, LoomMovieFormat format, uint8_t *_Nonnull rgba, size_t length) {
+    return count > 0 && length > 0 && loom_movie_pixels((LoomVideoPixels){planes, count}, format, (LoomMaskBuffer){rgba, length});
+}
 static inline void loom_video_pixels(uint32_t id, const uint8_t *_Nonnull data, size_t length, int64_t time, int64_t duration) {
     if (length > 0) { loom_video_frame(id, (LoomVideoPixels){data, length}, time, duration); }
 }
