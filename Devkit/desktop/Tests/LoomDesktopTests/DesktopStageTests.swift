@@ -1088,6 +1088,19 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(offsets.count, heard)
     }
 
+    func testAPartFilledByTheHostHasNoGreyStandInBehindIt() throws {
+        let source = "VStack(spacing: 0) { Media(\"card\").frame(width: 80, height: 40); Media(\"none\").frame(width: 80, height: 40) }"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app)
+        view.media = { element, _ in element.style.image == "card" ? LoomHostedControl(LoomHostView()) : nil }
+        try show(view)
+        let image = try XCTUnwrap(view.snapshotImage(scale: 1))
+        func ink(_ y: Int) -> UInt8 { image.pixels[y * image.bytesPerRow + 40 * 4 + 3] }
+        XCTAssertEqual(ink(20), 0)
+        XCTAssertGreaterThan(ink(60), 0)
+        XCTAssertEqual(view.runtime.root.children.first.map(view.hostsContent), true)
+        XCTAssertEqual(view.runtime.root.children.last.map(view.hostsContent), false)
+    }
+
     func testAHostHidesAnElementAndSizesItsMedia() throws {
         let source = "VStack(spacing: 0) { Media(\"card\").id(\"card\") }"
         let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app)

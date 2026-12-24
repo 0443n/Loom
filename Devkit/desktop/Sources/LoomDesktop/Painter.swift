@@ -181,6 +181,7 @@ final class Painter {
     var voiceBlobs: UInt64 = 0
     var reducesMotion = false
     var isFixture = false
+    var hostsContent: ((Element) -> Bool)?
     var trusted = true
     var replicaLimit = LoomReplicas.limit(.app)
     var silhouetteLimit: CGFloat = 64
@@ -1897,7 +1898,7 @@ final class Painter {
         draw(resolved, c, rect, radii, mode: mode, current: palette.ink(.token("text"), "text"), tint: tint)
     }
 
-    private func mediaPicture(_ name: String, _ c: Canvas, _ rect: CGRect, _ radii: Radii, mode: String, tint: Ink?, useRegistry: Bool = false) -> (name: String, id: UInt32, registered: (image: LoomLottieImage, revision: Int)?)? {
+    private func mediaPicture(_ name: String, _ c: Canvas, _ rect: CGRect, _ radii: Radii, mode: String, tint: Ink?, useRegistry: Bool = false, isFilled: Bool = false) -> (name: String, id: UInt32, registered: (image: LoomLottieImage, revision: Int)?)? {
         if art != nil { spoil() }
         if art?(name, c, rect) == true || hosted(name, c, rect, radii, mode: mode, tint: tint) { return nil }
         let source = mediaPlayers.source(name)
@@ -1912,6 +1913,10 @@ final class Painter {
             c.text(block, x: Double(rect.midX) - Double(block.size.width) / 2, y: Double(rect.midY) - Double(block.size.height) / 2, width: Double(block.size.width), align: .start)
             return nil
         }
+        if isFilled {
+            spoil()
+            return nil
+        }
         Log.missing("media", name)
         placeholder(name, c, rect, radii)
         return nil
@@ -1923,7 +1928,7 @@ final class Painter {
         if embed != nil { spoil() }
         if embed?(name, e, c, rect, radii) == true { return }
         let tint = palette.ink(e.style.tint) ?? (mediaPlayers.source(name)?.flags.contains("tint") == true ? palette.ink(e.style.foreground) : nil)
-        guard let resolved = mediaPicture(name, c, rect, radii, mode: mode, tint: tint, useRegistry: true) else {
+        guard let resolved = mediaPicture(name, c, rect, radii, mode: mode, tint: tint, useRegistry: true, isFilled: hostsContent?(e) == true) else {
             return
         }
         spoil()

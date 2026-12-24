@@ -49,6 +49,8 @@ typedef struct {
     uint32_t start, glyphs;
     bool backwards;
 } LoomTextGlyph;
+bool loom_ink_begin(void);
+void loom_ink_end(void);
 void loom_text_begin(void);
 void loom_text_span(const char *_Nonnull text, const char *_Nonnull family, float size, float weight, uint32_t flags, uint32_t color, float gap, float kern);
 void loom_text_attachment(const char *_Nonnull text, float size, float width, float gap);

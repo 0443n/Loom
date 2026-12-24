@@ -730,6 +730,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     public func nativeView(for element: Element) -> LoomHostView? { slots?.host(of: element)?.hostView }
 
+    public func hostsContent(of element: Element) -> Bool {
+        nativeView(for: element) != nil || mountedLayers.contains { $0.element === element && $0.isCurrent }
+    }
+
     @discardableResult
     public func releaseNative(for element: Element) -> LoomHostView? {
         guard let host = slots?.release(element) else { return nil }
