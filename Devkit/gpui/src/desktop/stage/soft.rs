@@ -745,11 +745,8 @@ fn source<'a>(sources: &'a mut Sources, data: &Arc<RenderImage>, most: u32) -> O
         let size = (u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?);
         let (width, height, mut small) = blur::reduce_to(most, data.as_bytes(0)?.as_chunks::<4>().0, size, data.is_premultiplied(0));
         for pixel in small.as_chunks_mut::<4>().0 {
-            pixel.swap(0, 2);
-            let alpha = pixel[3];
-            for channel in &mut pixel[..3] {
-                *channel = (*channel).min(alpha);
-            }
+            let [b, g, r, a] = pixel.map(u32::from);
+            *pixel = (r.min(a) | g.min(a) << 8 | b.min(a) << 16 | a << 24).to_le_bytes();
         }
         let map = Pixmap::from_vec(small, IntSize::from_wh(width, height)?)?;
         sources.insert(key, Source { image: Arc::clone(data), map, used: true });
@@ -958,6 +955,7 @@ impl Bend<'_> {
         } else {
             None
         };
+        let across: Vec<_> = (0..width).map(|column| (column as f32 + 0.5 - width as f32 / 2.) / output_x * resolution).collect();
         for (row, line) in pixels.chunks_exact_mut(width * 4).enumerate() {
             let y = ((row as f32 + 0.5) / output_y).min(self.height);
             let [from, scale, alpha] = self.row(y)?;
@@ -968,22 +966,22 @@ impl Bend<'_> {
             let top_row = &source[y0 * width..(y0 + 1) * width];
             let bottom_row = &source[y1 * width..(y1 + 1) * width];
             let mask = mask.as_ref().map(|m| &m.data()[row * width..(row + 1) * width]);
-            for (column, pixel) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                let x = (column as f32 + 0.5 - width as f32 / 2.) / output_x;
-                let sx = center + x * resolution / scale - 0.5;
+            for (column, (pixel, x)) in line.as_chunks_mut::<4>().0.iter_mut().zip(&across).enumerate() {
+                let sx = center + x / scale - 0.5;
                 if sx <= -1. || sx >= width as f32 {
                     continue;
                 }
                 let x0 = if sx < 0. { -1 } else { sx as i32 };
-                let dx = sx - x0 as f32;
                 let sample = |x: i32, row: &[[u8; 4]]| row.get(x as usize).copied().unwrap_or([0; 4]);
-                let (a, b) = (sample(x0, top_row), sample(x0 + 1, top_row));
-                let (c, d) = (sample(x0, bottom_row), sample(x0 + 1, bottom_row));
+                let corners = [sample(x0, top_row), sample(x0 + 1, top_row), sample(x0, bottom_row), sample(x0 + 1, bottom_row)];
+                if corners == [[0; 4]; 4] {
+                    continue;
+                }
+                let dx = sx - x0 as f32;
+                let [a, b, c, d] = corners.map(|corner| corner.map(f32::from));
                 let opacity = alpha * mask.map_or(1., |m| f32::from(m[column]) / 255.);
-                for channel in 0..4 {
-                    let top = mix(f32::from(a[channel]), f32::from(b[channel]), dx);
-                    let bottom = mix(f32::from(c[channel]), f32::from(d[channel]), dx);
-                    pixel[channel] = round_channel(mix(top, bottom, dy) * opacity);
+                for i in 0..4 {
+                    pixel[i] = round_channel(mix(mix(a[i], b[i], dx), mix(c[i], d[i], dx), dy) * opacity);
                 }
             }
         }
@@ -2145,10 +2143,12 @@ mod tests {
         for width in [3.25f32, 40., 127.5, 640.] {
             for resolution in [0.75f32, 1., 1.25, 2.] {
                 let mut map = Pixmap::new((width * resolution).ceil() as u32, (30. * resolution).ceil() as u32).unwrap();
-                for pixel in map.data_mut().as_chunks_mut::<4>().0 {
+                for (i, pixel) in map.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
                     rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
                     let [r, g, b, a] = rng.to_le_bytes();
-                    *pixel = [r.min(a), g.min(a), b.min(a), a];
+                    let a = if i / 7 % 3 == 0 { 0 } else { a };
+                    let most = if i % 7 == 3 { 255 } else { a };
+                    *pixel = [r.min(most), g.min(most), b.min(most), a];
                 }
                 for strips in profiles {
                     for alphas in fades {
@@ -2256,6 +2256,18 @@ mod tests {
         assert_eq!((sweep(), sweep(), sources(), held()), (2, 0, 0, 0));
         assert_eq!((Arc::strong_count(&green), Arc::strong_count(&half)), (1, 1));
         reset();
+    }
+
+    #[test]
+    fn a_source_swaps_red_and_blue_and_keeps_every_channel_below_its_alpha() {
+        let bgra: Vec<_> = (0..=255).flat_map(|a| (0..=255).map(move |c: u8| [c, 255 - c, c / 2, a])).collect();
+        let image = BgraImage::keep_premultiplied(256, 256, bgra.as_flattened().to_vec()).unwrap();
+        let data = Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }]));
+        let mut sources = Sources::new();
+        let map = source(&mut sources, &data, blur::SOURCE_SIDE).unwrap();
+        for ([b, g, r, a], shown) in bgra.into_iter().zip(map.data().as_chunks::<4>().0) {
+            assert_eq!(*shown, [r.min(a), g.min(a), b.min(a), a]);
+        }
     }
 
     #[test]
