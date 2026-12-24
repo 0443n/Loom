@@ -40,6 +40,7 @@ extension Screen: LoomViewSurface {
     convenience init(_ request: LoomViewSurfaceRequest) throws {
         try self.init(document: request.document, title: request.document.title, size: .zero, state: request.state, rightToLeft: LoomNavigationStage.rightToLeft,
                       palette: Palette(request.context.theme), libraries: request.context.libraries, trust: request.trust, fallback: request.environment)
+        maximumElements = request.context.maximumElements
         paintsBackground = false
         keepsTheme = true
         images.wear(request.context.theme)
