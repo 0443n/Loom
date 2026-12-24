@@ -83,6 +83,31 @@ extension Screen: LoomViewSurface {
 
     func conceal(_ element: Element, _ hidden: Bool) { painter.conceal(element, hidden) }
 
+    func snapshot(scale: CGFloat) -> LoomPixelImage? { picture(of: runtime.root, in: CGRect(origin: .zero, size: hostingView?.frame.size ?? size), scale: scale) }
+    func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { picture(of: element, in: element.frame, scale: scale) }
+
+    private func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? {
+        let area = Area(CGRect(origin: .zero, size: frame.size)), painter = painter
+        guard case let .drawn(width, height, texels) = PictureSheet().draw(frame.size, scale: Double(scale), with: painter, { canvas in
+            var canvas = canvas
+            canvas.t = canvas.t.moved(-Double(frame.minX), -Double(frame.minY))
+            painter.draw(element, painter.look(element), canvas, area)
+        }) else { return nil }
+        return LoomBitmap.image(texels.flatMap { [$0.z, $0.y, $0.x, $0.w] }, width: width, height: height, bytesPerRow: width * 4, space: LoomRasterSpace.sRGB)
+    }
+
+    var holdsSwipedRow: Bool { painter.swipes.open != nil }
+    var isReordering: Bool { painter.reorder?.drag.isActive == true }
+    var allowsSwipe: ((CGFloat) -> Bool)? {
+        get { painter.swipes.allows }
+        set { painter.swipes.allows = newValue }
+    }
+
+    func closeSwipedRow() {
+        painter.swipes.close()
+        loom_host_redraw()
+    }
+
     private func hostedText(_ spans: Value) -> HostedText? {
         guard let found = hostingView?.hostText(spans) else { return nil }
         if let known = hostedTexts[found.id], known.generation == found.generation { return known }

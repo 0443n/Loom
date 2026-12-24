@@ -95,6 +95,22 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(pane.places.suffix(2), ["20,20 200x160 in 20,40 200x100", "gone"])
     }
 
+    func testAnElementHasItsOwnPicture() throws {
+        let window = LoomViewWindow(size: CGSize(width: 60, height: 40)), source = "HStack(spacing: 0) { Rect().fill(\"#0000ff\").frame(width: 20, height: 40) VStack(spacing: 0) { Rect().fill(\"#ff0000\").frame(width: 10, height: 5) Rect().fill(\"#00ff00\").frame(width: 10, height: 5) }.id(\"part\") }"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: window.root.bounds, trust: .app)
+        window.root.addSubview(view)
+        let stage = try DesktopStage(window, title: "Picture")
+        stage.screen.frame(window.root.frame.size, scale: 1, time: 0)
+        let part = try XCTUnwrap(view.element(id: "part")), picture = try XCTUnwrap(LoomElementBacking(part, in: view).picture(scale: 2))
+        XCTAssertEqual([picture.width, picture.height], [20, 20])
+        func pixel(_ image: LoomPixelImage, _ x: Int, _ y: Int) -> [UInt8] { Array(image.pixels[y * image.bytesPerRow + x * 4 ..< y * image.bytesPerRow + x * 4 + 4]) }
+        XCTAssertEqual([pixel(picture, 10, 4), pixel(picture, 10, 15)], [[0, 0, 255, 255], [0, 255, 0, 255]])
+        let whole = try XCTUnwrap(view.snapshotImage(scale: 1))
+        XCTAssertEqual([whole.width, whole.height], [60, 40])
+        let first = view.rect(of: try XCTUnwrap(view.runtime.root.children.first))
+        XCTAssertEqual([pixel(whole, Int(first.midX), 20), pixel(whole, 1, 20)], [[255, 0, 0, 255], [0, 0, 0, 0]])
+    }
+
     func testAStageInsideADocumentFillsItsPlaceAndTakesItsClicks() throws {
         let window = LoomViewWindow(size: CGSize(width: 10, height: 10))
         let view = LoomView(document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight().onTap { emit(\"tapped\") }"), context: context(.standard), frame: window.root.bounds, trust: .app)

@@ -17,10 +17,16 @@ public protocol LoomViewSurface: AnyObject {
     var measuresMedia: LoomNativeControlMeasure? { get set }
     func scroll(_ event: LoomInputEvent, at point: CGPoint) -> Bool
     func snapshot(scale: CGFloat) -> LoomPixelImage?
+    func picture(of element: Element, scale: CGFloat) -> LoomPixelImage?
     func reveal(_ element: Element, animated: Bool) -> Bool
     func wantShake(_ id: String, silent: Bool)
     func pointerMoved(_ event: LoomInputEvent?)
     func secretField(_ name: String) -> LoomSecretField
+    var holdsSwipedRow: Bool { get }
+    var isReordering: Bool { get }
+    var allowsSwipe: ((CGFloat) -> Bool)? { get set }
+    func closeSwipedRow()
+    func finishMotion(of element: Element)
 }
 
 public extension LoomViewSurface {
@@ -39,11 +45,20 @@ public extension LoomViewSurface {
     }
     func scroll(_ event: LoomInputEvent, at point: CGPoint) -> Bool { false }
     func snapshot(scale: CGFloat) -> LoomPixelImage? { nil }
+    func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { nil }
     func reveal(_ element: Element, animated: Bool) -> Bool { false }
     func wantShake(_ id: String, silent: Bool) {}
     func pointerMoved(_ event: LoomInputEvent?) {}
     func secretField(_ name: String) -> LoomSecretField { LoomSecretField() }
     func report(to view: LoomRuntimeDelegate) { session.runtime.delegate = view }
+    var holdsSwipedRow: Bool { false }
+    var isReordering: Bool { false }
+    var allowsSwipe: ((CGFloat) -> Bool)? {
+        get { nil }
+        set {}
+    }
+    func closeSwipedRow() {}
+    func finishMotion(of element: Element) {}
 }
 
 public struct LoomViewSurfaceRequest {
@@ -205,7 +220,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     var eventPassed = false
     var pendingReveal: LoomPendingReveal? { didSet { oldValue?.leave(for: pendingReveal) } }
     var pendingRevealScheduled = false
-    var isPlacingMinimalReveal = false
+    public internal(set) var isPlacingMinimalReveal = false
+    public var keepsLayoutOnResize = false
+    public var externalGlassPress: ((Element, LoomTransform3D?, LoomGlassPressMotion) -> Bool)?
     private var changesPresentation = false
     private var changedPresentation = false
     private(set) var committed = false
@@ -320,8 +337,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             if runtime.readsImageSizes { runtime.refreshEnvironment() }
         }
         applyScrollInsets()
+        rebaseHeldRows()
         let started = LoomHostClock.now, measured = layoutEngine.measureCount
         _ = surface.session.layout(in: frame.size)
+        if placeHeldRows() { _ = surface.session.layout(in: frame.size) }
         insetScrollers()
         var metrics = LoomMetrics()
         metrics.lastLayout = (LoomHostClock.now - started) * 1000
@@ -390,6 +409,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         let retired = runtime, secrets = retired.secretSlotNames
         var state: [String: Value] = [:]
         for slot in retired.document.state where !secrets.contains(slot.name) { state[slot.name] = retired.value(of: slot.name) }
+        let swipe = surface.allowsSwipe
         retired.stopSources()
         retired.cancelPendingAwaits()
         retired.delegate = nil
@@ -400,6 +420,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         adoptHostSettings()
         surface.inputCaptureHint = inputCaptureHint
         surface.textFieldInset = textFieldInset
+        surface.allowsSwipe = swipe
         attachPlugins()
         rebuildSlots()
         rebuildHostedLayers()
@@ -510,7 +531,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     public override func frameSizeDidChange(from previous: CGSize) {
         super.frameSizeDidChange(from: previous)
-        if committed { updateNow() }
+        if committed, !keepsLayoutOnResize { updateNow() }
         onFrameSizeChange?(previous, frame.size)
     }
 
