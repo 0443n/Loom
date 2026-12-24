@@ -615,6 +615,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     public override func frameSizeDidChange(from previous: CGSize) {
         super.frameSizeDidChange(from: previous)
+        runtime.publishViewSize(frame.size)
         if committed, !keepsLayoutOnResize { updateNow() }
         onFrameSizeChange?(previous, frame.size)
     }
