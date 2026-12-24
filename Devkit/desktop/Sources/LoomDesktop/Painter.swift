@@ -638,6 +638,7 @@ final class Painter {
             if faded { return }
             rewind(seen, scrolled)
         }
+        if cardPose != nil { c.alpha = max(c.alpha, 0.0019) }
         compose(e, look, shown, c, bounds, radii, resting: resting, visible)
     }
 
