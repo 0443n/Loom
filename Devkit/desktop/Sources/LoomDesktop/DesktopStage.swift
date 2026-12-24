@@ -22,11 +22,27 @@ extension Ink {
     var text: String { "#" + String(UInt64(packed) + 0x1_0000_0000, radix: 16).dropFirst() }
 }
 
+extension Images {
+    func wear(_ theme: LoomTheme) {
+        wear(icons: theme.icons, pictures: theme.images.map { images in
+            { name in
+                guard let image = images(name) else { return nil }
+                let row = image.width * 4
+                let pixels = image.bytesPerRow == row && image.pixels.count == row * image.height ? image.pixels
+                    : (0..<image.height).flatMap { image.pixels[$0 * image.bytesPerRow..<$0 * image.bytesPerRow + row] }
+                return (pixels, image.width, Double(max(1, theme.imageScale ?? System.backingScale)))
+            }
+        })
+    }
+}
+
 extension Screen: LoomViewSurface {
     convenience init(_ request: LoomViewSurfaceRequest) throws {
         try self.init(document: request.document, title: request.document.title, size: .zero, state: request.state, rightToLeft: LoomNavigationStage.rightToLeft,
                       palette: Palette(request.context.theme), libraries: request.context.libraries, trust: request.trust, fallback: request.environment)
         paintsBackground = false
+        keepsTheme = true
+        images.wear(request.context.theme)
     }
 
     var measuresText: Bool { Desktop.drawsFrames }
@@ -41,7 +57,9 @@ extension Screen: LoomViewSurface {
     }
 
     func wear(_ theme: LoomTheme) {
+        images.wear(theme)
         if let palette = try? Palette(theme) { wear(palette) }
+        loom_host_redraw()
     }
 
     func report(to view: LoomRuntimeDelegate) {
@@ -160,6 +178,7 @@ final class DesktopStage {
                 return nil
             }
         }
+        if LoomPictureBackends.current == nil { LoomPictureBackends.current = PicturePixels() }
         LoomHostMotion.now = { LoomHostClock.now + Desktop.ahead }
         LoomHostMotion.onNeedsFrame = { loom_host_redraw() }
     }

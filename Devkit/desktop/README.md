@@ -194,7 +194,7 @@ navigation.viewDidAppear(false)
 try DesktopStage(window, title: "App").show()
 ```
 
-Every `LoomView` is a LoomDesktop screen, so it draws and takes input like a document opened on its own. Escape and a horizontal trackpad swipe go back. `theme.images`, `LoomView.images` and native controls that are not Loom views are not drawn yet.
+Every `LoomView` is a LoomDesktop screen, so it draws and takes input like a document opened on its own. Escape and a horizontal trackpad swipe go back. Icons come from `theme.images` and then `theme.icons`, as on macOS. `LoomView.images` and native controls that are not Loom views are not drawn yet.
 
 ## Backdrops
 

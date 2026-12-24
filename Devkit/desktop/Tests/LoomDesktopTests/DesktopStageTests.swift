@@ -1,5 +1,6 @@
 #if os(Linux) || os(Windows)
 @testable import LoomDesktop
+import CLoomHost
 import LoomCompiler
 import LoomCore
 import LoomNavigation
@@ -242,6 +243,79 @@ final class DesktopStageTests: XCTestCase {
         view.showInputCaptureHint()
         XCTAssertEqual(surface.inputCaptureHint, "Press Esc")
         XCTAssertNotNil(surface.captureHintStart)
+    }
+
+    private func iconView(_ theme: LoomTheme, _ body: String) throws -> (view: LoomView, screen: Screen) {
+        Desktop.drawsFrames = true
+        var context = LoomUIContext(theme: theme, localize: { $0 })
+        context.libraries = .standard
+        let view = LoomView(document: try LoomCompiler.compile(body), context: context, frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+        return (view, try XCTUnwrap(view.surface as? Screen))
+    }
+
+    func testAnIconOfTheThemeIsDrawnFromItsPixelsAndFollowsTheTheme() throws {
+        func theme(_ level: UInt8) -> LoomTheme {
+            var theme = LoomTheme.light
+            theme.imageScale = 2
+            theme.images = { name in
+                name == "icon.test" ? LoomPixelImage(width: 4, height: 6, bytesPerRow: 20, pixels: (0..<6).flatMap { _ in [UInt8](repeating: level, count: 16) + [1, 2, 3, 4] }) : nil
+            }
+            return theme
+        }
+        func pixels(_ screen: Screen) throws -> [UInt8] {
+            guard case let .bitmap(id, scale)? = screen.images.art("icon.test") else { throw Failure("the icon has no picture") }
+            XCTAssertEqual(scale, 2)
+            var bytes = [UInt8](repeating: 0, count: 4 * 6 * 4)
+            XCTAssertTrue(loom_image_copy(id, &bytes, bytes.count))
+            return bytes
+        }
+        let (view, screen) = try iconView(theme(255), "HStack { Image(\"icon.test\").id(\"icon\") }")
+        XCTAssertEqual(screen.images.size("icon.test"), CGSize(width: 2, height: 3))
+        XCTAssertEqual(view.rect(of: try XCTUnwrap(view.element(id: "icon"))).size, CGSize(width: 2, height: 3))
+        XCTAssertEqual(try pixels(screen), [UInt8](repeating: 255, count: 96))
+        XCTAssertFalse(screen.images.takesInk("icon.test"))
+        XCTAssertNil(screen.images.art("icon.other"))
+        view.theme = theme(128)
+        XCTAssertEqual(try pixels(screen), [UInt8](repeating: 128, count: 96))
+    }
+
+    func testAThemeImageGoesBeforeTheIconSetAndTheIconSetTakesInk() throws {
+        let vector = try LoomSVG.compile("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"><path d=\"M2 2h20v20H2z\"/></svg>").vector
+        let icons = LoomIconSet(table: try LoomVectorTable(bytes: LoomVectorTable.encode([("both", vector), ("packed", vector)])))
+        var theme = LoomTheme.light
+        theme.icons = icons
+        theme.images = { $0 == "both" ? LoomPixelImage(width: 1, height: 1, bytesPerRow: 4, pixels: [0, 0, 255, 255]) : nil }
+        let images = try iconView(theme, "HStack { Image(\"packed\") }").screen.images
+        guard case .bitmap? = images.art("both"), case .vector? = images.art("packed") else { return XCTFail("the order is wrong") }
+        XCTAssertFalse(images.takesInk("both"))
+        XCTAssertTrue(images.takesInk("packed"))
+        XCTAssertEqual(images.size("packed"), CGSize(width: 24, height: 24))
+    }
+
+    func testAnIconTheAppTintsItselfIsRasterizedForTheTheme() throws {
+        let vector = try LoomSVG.compile("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"2\" viewBox=\"0 0 4 2\"><path d=\"M0 0h2v2H0z\" fill=\"#ffffff\"/></svg>").vector
+        var theme = LoomTheme.light
+        theme.imageScale = 2
+        theme.images = { name in LoomImage(vector: vector)?.precomposed(LoomTheme.rgb(name == "red" ? 0xff0000 : 0x0000ff), scale: 2) }
+        let images = try iconView(theme, "HStack { Image(\"red\") Image(\"blue\") }").screen.images
+        for (name, ink) in [("red", [0, 0, 255, 255]), ("blue", [255, 0, 0, 255])] as [(String, [UInt8])] {
+            guard case let .bitmap(id, _)? = images.art(name) else { return XCTFail(name) }
+            XCTAssertEqual(images.size(name), CGSize(width: 4, height: 2))
+            var bytes = [UInt8](repeating: 9, count: 8 * 4 * 4)
+            XCTAssertTrue(loom_image_copy(id, &bytes, bytes.count))
+            let row = (0..<4).flatMap { _ in ink } + [UInt8](repeating: 0, count: 16)
+            XCTAssertEqual(bytes, (0..<4).flatMap { _ in row }, name)
+        }
+    }
+
+    func testAPageKeepsItsOwnNightThemeInTheWindow() throws {
+        var night = context(.standard)
+        night.theme = .dark
+        let page = Page("Night", try LoomCompiler.compile("VStack { Text(\"Hello\") }"), night)
+        try start(page)
+        let screen = try XCTUnwrap(page.document.surface as? Screen)
+        XCTAssertTrue(screen.painter.palette.isDark)
+        XCTAssertEqual(screen.painter.palette.ink(ColorRef(string: "background"), "text"), Ink(LoomColor.loomSRGB(red: 0x1c / 255, green: 0x1c / 255, blue: 0x1e / 255, alpha: 1)))
     }
 
     func testAViewWaitsForTheRendererBeforeItMeasuresText() throws {

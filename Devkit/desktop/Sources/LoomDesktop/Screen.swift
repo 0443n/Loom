@@ -47,6 +47,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     weak var hoveredSegments: Element?
     private var theme: Palette { didSet { themeIdentity = theme.identity } }
     private lazy var themeIdentity = theme.identity
+    var keepsTheme = false
     private var chosenTheme: (() throws -> Palette)?
     private var tokenState: Value?
     private lazy var openingMeta = document.openingMeta(state: state, environment: environment)
@@ -301,6 +302,9 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         type = Typesetter(palette: theme, images: images)
         painter = Painter(type: type, images: images, clock: clock, document: document)
         environment.type = type
+        let images = images
+        environment.sizes = { images.size($0) }
+        environment.symbols = { images.drawsSymbol($0) }
         shade = document.meta["background"]?.asString
         (self.document, self.title, self.state, self.libraries, self.rightToLeft, updates) = (document, title, state, clock.install(in: libraries, for: document), rightToLeft, [:])
         (self.size, initialSize) = (size, size)
@@ -375,7 +379,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func prepare(_ child: Screen, for e: Element) {
-        if LoomChildDocumentPolicy.shouldApplyTheme(previous: child.themeIdentity, next: themeIdentity) { child.wear(theme) }
+        if !child.keepsTheme, LoomChildDocumentPolicy.shouldApplyTheme(previous: child.themeIdentity, next: themeIdentity) { child.wear(theme) }
         children.write(e, to: child)
     }
 
