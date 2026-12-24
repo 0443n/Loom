@@ -203,11 +203,15 @@ impl Drawings {
             return Some(image.clone());
         }
         let size = held.whole.size(0);
+        let [width, height] = [size.width.0, size.height.0].map(|side| side as u32);
         let mut pixels = held.whole.as_bytes(0)?.to_vec();
+        if held.whole.is_premultiplied(0) {
+            pixels = BgraImage::from_premultiplied_bgra(width, height, pixels).ok()?.into_bytes();
+        }
         for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel[3] = ((u16::from(pixel[3]) * u16::from(opacity) + 127) / 255) as u8;
         }
-        let image = BgraImage::from_bgra(u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?, pixels).ok()?;
+        let image = BgraImage::from_bgra(width, height, pixels).ok()?;
         let image = Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }]));
         held.retired.extend(held.faded.replace((opacity, image.clone())).map(|(_, old)| old));
         Some(image)
@@ -475,7 +479,7 @@ mod tests {
                 area(0., 0., 4., 4.);
                 loom_drawing_fill(0x80, false);
             });
-            near(at(2, 2), [0, 0, 255, 128], 1);
+            near(at(2, 2), [0, 0, 128, 128], 1);
         }
     }
 
@@ -509,7 +513,7 @@ mod tests {
             loom_drawing_fill(RED, false);
             loom_drawing_close_group();
         });
-        near(at(5, 5), [255, 0, 0, 128], 1);
+        near(at(5, 5), [128, 0, 0, 128], 1);
         assert_eq!([at(15, 5), at(25, 5)], [at(5, 5); 2]);
     }
 

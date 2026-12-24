@@ -935,7 +935,7 @@ pub(super) fn bitmap(width: u32, height: u32, mut pixels: Vec<u8>) -> Option<Arc
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
-    let image = BgraImage::from_premultiplied_bgra(width, height, pixels).ok()?;
+    let image = BgraImage::keep_premultiplied(width, height, pixels).ok()?;
     Some(Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }])))
 }
 
@@ -2347,7 +2347,7 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &frame(&green).1));
         let half = painted(10, 5, [200, 100, 0, 128]);
         let [b, g, r, a] = at(&frame(&half).1, 0.25, 0.5);
-        assert!(b.abs_diff(200) < 3 && g.abs_diff(100) < 3 && r == 0 && a.abs_diff(128) < 2, "{b} {g} {r} {a}");
+        assert!(b.abs_diff(100) < 3 && g.abs_diff(50) < 3 && r == 0 && a.abs_diff(128) < 2, "{b} {g} {r} {a}");
         assert_eq!((held(), Arc::strong_count(&green), Arc::strong_count(&half)), (2, 1, 1));
         assert_eq!(sweep(), 0);
         start();
@@ -2407,7 +2407,7 @@ mod tests {
         };
         assert_eq!(frame(1.), [0, 128, 0, 255]);
         let [b, g, r, a] = frame(0.5);
-        assert!(b == 0 && g.abs_diff(128) < 3 && r == 0 && a.abs_diff(128) < 2, "{b} {g} {r} {a}");
+        assert!(b == 0 && g.abs_diff(64) < 3 && r == 0 && a.abs_diff(128) < 2, "{b} {g} {r} {a}");
         assert_eq!(sweep(), 0);
         reset();
     }

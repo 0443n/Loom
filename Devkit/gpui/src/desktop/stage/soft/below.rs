@@ -367,6 +367,17 @@ mod tests {
     }
 
     #[test]
+    fn a_translucent_mixed_view_keeps_its_brightness() {
+        let _guard = exclusive();
+        start();
+        quad(0., 0., 200., 200., 0xffffffff);
+        assert!(loom_fade_begin());
+        quad(10., 10., 40., 40., 0x80808080);
+        assert!(loom_mix_end(1, false, 1.));
+        assert!(at(&last(), 30., 30.).iter().zip([191, 191, 191, 255]).all(|(a, b)| a.abs_diff(b) <= 1), "{:?}", at(&last(), 30., 30.));
+    }
+
+    #[test]
     fn a_mixed_view_is_blended_as_one_picture() {
         let _guard = exclusive();
         start();
