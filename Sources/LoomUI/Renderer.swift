@@ -82,7 +82,7 @@ final class Renderer {
     let liveHostedGlass = NSMapTable<LoomLayer, Element>.weakToWeakObjects()
     var glassFactory: LoomGlassFactory?
     var glassGroupFactory: LoomGlassGroupFactory?
-    var glassTierPool: [LoomGlassTier] = []
+    let glassTierPool = LoomGlassTierPool<LoomGlassTier>()
     var liveGlassGroups: [ObjectIdentifier: LoomHostedGlassGroupSlot] = [:]
     var blendingGlassGroupCount = 0
     lazy var blendingGlassContexts = NSMapTable<Element, LoomBlendingGlassContext>.weakToStrongObjects()
