@@ -320,6 +320,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onHostScrollWheel: ((LoomInputEvent) -> Bool)?
     public var onUnconsumedScrollWheel: ((LoomInputEvent) -> Bool)?
     public var onHostMagnify: ((LoomInputEvent) -> Bool)?
+    public weak var documentTextInput: LoomDocumentTextInput?
     var interactionViews: [String: LoomHostView] = [:]
     var concealed: Set<String> = []
     var backingHides = LoomBackingHides()
