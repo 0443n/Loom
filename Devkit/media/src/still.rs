@@ -52,7 +52,9 @@ pub(super) fn shrunk<const N: usize>(bytes: &[u8], width: u32, step: u32) -> Vec
     let (across, step) = (width as usize * N, step as usize);
     let mut sums = vec![0_u16; across];
     let mut means = vec![0_u8; across];
-    let mut pixels = Vec::with_capacity(bytes.len().div_ceil(N * step));
+    let out_width = (width as usize).div_ceil(step);
+    let out_height = bytes.len().div_ceil(across * step);
+    let mut pixels = Vec::with_capacity(out_width * out_height);
     for rows in bytes.chunks(across * step) {
         add_rows(rows, across, &mut sums);
         let down = rows.len() / across;
@@ -450,5 +452,16 @@ mod tests {
         }
         assert_eq!(step((800, 600), u32::MAX), 1);
         assert_eq!(step((8192, 1), 0), 256);
+    }
+
+    #[test]
+    fn shrunk_reserves_only_the_output_pixels() {
+        let input = vec![42u8; 256 * 256 * 3];
+        for step in [1, 2, 3, 4, 16, 256] {
+            let out = shrunk::<3>(&input, 256, step);
+            let expected = 256usize.div_ceil(step as usize).pow(2) * 4;
+            assert_eq!(out.len(), expected, "{step}");
+            assert_eq!(out.capacity(), expected, "{step}");
+        }
     }
 }
