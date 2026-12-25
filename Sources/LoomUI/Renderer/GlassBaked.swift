@@ -5,19 +5,12 @@ struct BakedGlass {
     let key: LoomBakedGlassKey
 
     init(_ backdrop: Value, _ palette: Palette, corner: Double = 0, size: CGSize, scale: Double = GlassHost.scale) {
-        let dark = GlassLook.appearance(backdrop, palette), spec = LoomGlassSpecPolicy(backdrop, cornerRadius: CGFloat(corner), backgroundLightness: dark ? 0 : 1)
-        let share = spec.untintedAlpha, tint = spec.tint(in: palette)
-        let fill: [CGFloat]
-        if dark, tint == nil {
-            fill = LoomBakedGlassKey.darkFill(alpha: CGFloat(share))
-        } else {
-            let ink = tint ?? palette.ink(.token("card"), "card").opaque(share)
-            fill = LoomBakedGlassKey.mix([ink.r, ink.g, ink.b, ink.a].map { CGFloat($0) }, dark: dark)
-        }
-        key = LoomBakedGlassKey(dark: dark, fill: fill, radius: LoomBakedGlassKey.radius(spec.radius, in: size), scale: CGFloat(scale), shadow: spec.shadow, border: spec.border)
+        let spec = LoomGlassSpecPolicy(backdrop, palette, corner: corner)
+        let fill = LoomBakedGlassKey.fill(spec, tint: spec.tint(in: palette)?.channels, card: palette.ink(.token("card"), "card").channels)
+        key = LoomBakedGlassKey(spec, fill: fill, size: size, scale: CGFloat(scale))
     }
 
-    private var fill: Ink { Ink(Double(key.fill[0]), Double(key.fill[1]), Double(key.fill[2]), Double(key.fill[3])) }
+    private var fill: Ink { Ink(key.fill.map { Double($0) }) }
     private var line: Ink { Ink(Double(key.hairline.white), Double(key.hairline.white), Double(key.hairline.white), Double(key.hairline.alpha)) }
     private var coat: Ink { key.shadow ? fill.opaque(fill.a * (2 - fill.a)) : fill }
 

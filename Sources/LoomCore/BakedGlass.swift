@@ -22,6 +22,10 @@ public struct LoomBakedGlassKey: Hashable {
         self.border = border
     }
 
+    public init(_ spec: LoomGlassSpecPolicy, fill: [CGFloat], size: CGSize, scale: CGFloat) {
+        self.init(dark: spec.dark, fill: fill, radius: Self.radius(spec.radius, in: size), scale: scale, shadow: spec.shadow, border: spec.border)
+    }
+
     public var shadowAlpha: CGFloat { dark ? 0.32 : 0.13 }
     public var rimAlphas: (top: CGFloat, bottom: CGFloat) { dark ? (0.22, 0.06) : (0.9, 0.35) }
     public var hairline: (white: CGFloat, alpha: CGFloat) { dark ? (1, 0.08) : (0, 0.05) }
@@ -42,24 +46,14 @@ public struct LoomBakedGlassKey: Hashable {
         return CGRect(x: edge, y: edge, width: 1 / side, height: 1 / side)
     }
 
-    public static func darkFill(alpha: CGFloat) -> [CGFloat] {
-        [0, 0, 0, ((0.12 + alpha * 0.6) * 255).rounded() / 255]
+    public static func mix(_ spec: LoomGlassSpecPolicy, tint: [Double]?, card: @autoclosure () -> [Double]?) -> [Double] {
+        let color = (tint ?? card()).flatMap { $0.count == 4 ? $0 : nil } ?? [1, 1, 1, 1]
+        let base = spec.dark ? [0.17, 0.17, 0.18] : [1, 1, 1], share = tint == nil ? Double(spec.tintAlpha) : color[3]
+        return (0..<3).map { base[$0] * (1 - share) + color[$0] * share } + [spec.dark ? 0.94 : 0.97]
     }
 
-    public static func mix(_ components: [CGFloat]?, dark: Bool) -> [CGFloat] {
-        let base: [CGFloat] = dark ? [0.17, 0.17, 0.18] : [1, 1, 1]
-        let rgb = srgb(components)
-        let a = rgb[3]
-        let mixed = (0..<3).map { base[$0] * (1 - a) + rgb[$0] * a }
-        return (mixed + [dark ? 0.94 : 0.97]).map { ($0 * 255).rounded() / 255 }
-    }
-
-    public static func srgb(_ components: [CGFloat]?) -> [CGFloat] {
-        let comps = components ?? [1, 1, 1, 1]
-        switch comps.count {
-        case 2: return [comps[0], comps[0], comps[0], comps[1]]
-        case 4: return comps
-        default: return [1, 1, 1, 1]
-        }
+    public static func fill(_ spec: LoomGlassSpecPolicy, tint: [Double]?, card: @autoclosure () -> [Double]?) -> [CGFloat] {
+        let color = spec.dark && tint == nil ? [0, 0, 0, 0.12 + Double(spec.tintAlpha) * 0.6] : mix(spec, tint: tint, card: card())
+        return color.map { CGFloat(($0 * 255).rounded() / 255) }
     }
 }

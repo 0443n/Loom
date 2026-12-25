@@ -39,6 +39,20 @@ final class GlassPanelTests: XCTestCase {
         XCTAssertEqual(try panel(["tintAlpha": .double(9)], theme: "Night").fill, try Palette(file: nil, name: "Night").ink(.token("card"), "card").opaque(0.94))
     }
 
+    func testTheLensTakesTheSameTintAsThePanel() throws {
+        func tint(_ options: String) throws -> [Double]? {
+            let screen = try Screen(document: LoomCompiler.compile("Rect().frame(width: 40, height: 40).glass(\(options))"), title: "", size: CGSize(width: 40, height: 40), state: [:])
+            screen.frame(CGSize(width: 40, height: 40), scale: 1, time: 0)
+            let rect = try XCTUnwrap(screen.hit(CGPoint(x: 20, y: 20)) { $0.kind == .rect }).element
+            return GlassLook.of(rect, try Palette(file: nil, name: "Day"), keyWindow: true, pressed: false)?.tint
+        }
+        XCTAssertEqual(try tint("tint: [1, 0, 0, 0.82], tintAlpha: 0, customTint: true"), [1, 0, 0, 0.82])
+        XCTAssertEqual(try tint("tint: [1, 0, 0, 0.82], tintAlpha: 0"), [1, 0, 0, 0])
+        XCTAssertEqual(try tint("tint: [1, 0, 0, 0.82], tintAlpha: 9"), [1, 0, 0, 1])
+        XCTAssertEqual(try tint("tint: [1, 0, 0, 0.82]"), [1, 0, 0, 0.82])
+        XCTAssertNil(try tint("tintAlpha: 0.5"))
+    }
+
     func testAForcedBlurIsNoLensAndAnOpaqueTintCoversIt() throws {
         let forced: [String: Value] = ["material": "glass", "forceBlur": true]
         XCTAssertFalse(GlassLook.isGlass(.record(LoomRecord(forced))))

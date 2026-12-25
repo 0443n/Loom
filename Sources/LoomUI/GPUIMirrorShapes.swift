@@ -60,7 +60,7 @@ private func tinted(_ layer: CALayer, over base: CGColor) -> (base: CGColor, tin
     var tint = layer.backgroundColor
     let surface = (layer.superlayer as? LoomLayer)?.surface
     if let slot = surface?.hostedGlass, slot.layer === layer, let spec = slot.spec {
-        tint = spec.customTint ? spec.tint?.copy(alpha: spec.tintAlpha) : spec.tint
+        tint = spec.tint
     }
     if let glass = surface?.glass, glass.root === layer,
        let rgba = glass.key?.tint, rgba.count == 4 {

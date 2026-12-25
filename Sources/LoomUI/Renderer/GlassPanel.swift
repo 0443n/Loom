@@ -8,13 +8,11 @@ struct GlassPanel {
     let frost: Backdrop
 
     init(_ backdrop: Value, _ palette: Palette, corner: Double = 0) {
-        let dark = GlassLook.appearance(backdrop, palette)
-        spec = LoomGlassSpecPolicy(backdrop, cornerRadius: CGFloat(corner), backgroundLightness: dark ? 0 : 1)
-        let own = spec.tint(in: palette), plain = palette.baseGlassTint(spec.appearance)?.opaque(spec.untintedAlpha)
-        frost = spec.forceBlur ? Backdrop(blur: dark, tint: spec.customTint ? own ?? .clear : .clear) : Backdrop(glass: dark, tint: own ?? plain ?? .clear)
-        let tint = own ?? plain ?? palette.ink(.token("card"), "card").opaque(spec.untintedAlpha)
-        let base = dark ? Ink(0.17, 0.17, 0.18) : Ink(1, 1, 1)
-        fill = base.mixed(tint.opaque(1), tint.a).opaque(GlassSetting.reducesTransparency ? 1 : dark ? 0.94 : 0.97)
+        spec = LoomGlassSpecPolicy(backdrop, palette, corner: corner)
+        let dark = spec.dark, own = spec.tint(in: palette), shown = own ?? palette.baseGlassTint(spec.appearance)?.opaque(Double(spec.tintAlpha))
+        frost = spec.forceBlur ? Backdrop(blur: dark, tint: spec.customTint ? own ?? .clear : .clear) : Backdrop(glass: dark, tint: shown ?? .clear)
+        let mixed = Ink(LoomBakedGlassKey.mix(spec, tint: shown?.channels, card: palette.ink(.token("card"), "card").channels))
+        fill = GlassSetting.reducesTransparency ? mixed.opaque(1) : mixed
         line = !spec.border ? nil : dark ? Ink(1, 1, 1, 0.12) : Ink(0, 0, 0, 0.06)
     }
 
@@ -25,12 +23,6 @@ struct GlassPanel {
     func radii(_ own: Radii, in size: CGSize) -> Radii {
         own.isZero || spec.explicitRadius != nil ? Radii(Double(spec.radius)).clamped(size) : own
     }
-}
-
-extension LoomGlassSpecPolicy {
-    var untintedAlpha: Double { Double(max(0, min(1, tintAlpha))) }
-
-    func tint(in palette: Palette) -> Ink? { tint.map { GlassLook.tint($0, palette, alpha: colorAlpha.map { Double($0) }) } }
 }
 
 extension Painter {

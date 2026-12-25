@@ -201,6 +201,8 @@ final class MetalTabBarTests: XCTestCase {
         XCTAssertEqual(try tint(", tintAlpha: 0.15"), [1, 0, 0, 0.15])
         XCTAssertEqual(try tint(", appearance: \"dark\""), [0, 0, 0, 0.3])
         XCTAssertEqual(try tint(", tint: \"#0000ff\"")?.prefix(3), [0, 0, 1])
+        XCTAssertEqual(try tint(", tint: [0, 0, 1, 0.5], tintAlpha: 0, customTint: true"), [0, 0, 1, 0.5])
+        XCTAssertEqual(try tint(", tint: [0, 0, 1, 0.5], tintAlpha: 9"), [0, 0, 1, 1])
         LoomGlassSetup.baseTint = nil
         XCTAssertNil(try tint(""))
     }

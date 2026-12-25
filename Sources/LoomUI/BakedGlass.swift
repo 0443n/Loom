@@ -9,21 +9,14 @@ enum LoomBakedGlass {
     static var fills: [LoomBakedGlassFillKey: [CGFloat]] = [:]
     static var mixedFills = 0
 
-    static func fill(_ spec: LoomGlassSpec, dark: Bool, card: CGColor) -> [CGFloat] {
-        if dark && spec.tint == nil { return LoomBakedGlassKey.darkFill(alpha: spec.tintAlpha) }
-        let key = LoomBakedGlassFillKey(tint: spec.tint, tintAlpha: spec.tintAlpha, dark: dark, card: card)
+    static func fill(_ spec: LoomGlassSpecPolicy, tint: CGColor?, card: CGColor) -> [CGFloat] {
+        let key = LoomBakedGlassFillKey(tint: tint, tintAlpha: spec.tintAlpha, dark: spec.dark, card: card)
         if let known = fills[key] { return known }
-        let mixed = mix(spec, dark: dark, card: card)
+        let mixed = LoomBakedGlassKey.fill(spec, tint: tint.flatMap(LoomTheme.srgbComponents), card: LoomTheme.srgbComponents(card))
         if fills.count >= fillLimit { fills.removeAll(keepingCapacity: true) }
         fills[key] = mixed
         mixedFills += 1
         return mixed
-    }
-
-    static func mix(_ spec: LoomGlassSpec, dark: Bool, card: CGColor) -> [CGFloat] {
-        let tint = spec.tint ?? card.copy(alpha: spec.tintAlpha) ?? card
-        let color = tint.converted(to: LoomRasterSpace.sRGB, intent: .defaultIntent, options: nil) ?? tint
-        return LoomBakedGlassKey.mix(color.components, dark: dark)
     }
 
     static func image(_ key: LoomBakedGlassKey) -> CGImage? {
@@ -68,24 +61,17 @@ enum LoomBakedGlass {
             ctx.strokePath()
         }
         guard let image = ctx.makeImage() else { return nil }
-        if LoomBakedGlassPlan.shouldClearCache(count: cache.count) { cache.removeAll() }
+        if cache.count >= fillLimit { cache.removeAll() }
         cache[key] = image
         return image
     }
 }
 
 extension Renderer {
-    static func bakesGlass(_ v: Value) -> Bool {
-        LoomBakedGlassPlan.isBakedLook(LoomSurfaceValues.field(v, "look")?.text)
-    }
-
     func applyBakedGlass(_ l: LoomLayer, _ e: Element, _ v: Value) {
-        let spec = Renderer.glassSpec(v, e, theme: theme)
-        let dark = LoomBakedGlassPlan.resolvedDark(appearance: spec.appearance, themeIsDark: theme.isDark)
-        let size = l.bounds.size
-        let radius = LoomBakedGlassKey.radius(spec.radius, in: size)
-        let card = theme.color(ColorRef(.string("card")), default: "card")
-        let key = LoomBakedGlassKey(dark: dark, fill: LoomBakedGlass.fill(spec, dark: dark, card: card), radius: radius, scale: scale, shadow: spec.shadow, border: spec.border)
+        let spec = Renderer.glassPolicy(v, e, theme: theme), size = l.bounds.size
+        let fill = LoomBakedGlass.fill(spec, tint: Renderer.glassTint(spec, theme: theme), card: theme.color(ColorRef(.string("card")), default: "card"))
+        let key = LoomBakedGlassKey(spec, fill: fill, size: size, scale: scale)
         let surface = l.surfaceIfNeeded()
         let b = surface.baked ?? {
             let created = LoomBakedGlassLayer()
@@ -94,7 +80,7 @@ extension Renderer {
             return created
         }()
         if b.superlayer !== l || l.sublayers?.first !== b { l.insertSublayer(b, at: 0) }
-        let frame = LoomBakedGlassPlan.paddedFrame(size: size, pad: LoomBakedGlass.pad)
+        let frame = CGRect(origin: .zero, size: size).insetBy(dx: -LoomBakedGlass.pad, dy: -LoomBakedGlass.pad)
         if b.frame != frame { b.frame = frame }
         shapeGlass(b, l, e, offset: LoomBakedGlass.pad)
         guard let image = LoomBakedGlass.image(key) else { return }

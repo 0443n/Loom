@@ -1,52 +1,57 @@
 import Foundation
 
 public struct LoomGlassSpecPolicy: Equatable {
+    public let dark: Bool
+    public let appearance: String?
     public let radius: CGFloat
     public let explicitRadius: CGFloat?
     public let tint: Value?
     public let tintAlpha: CGFloat
     public let colorAlpha: CGFloat?
     public let customTint: Bool
-    public let appearance: String?
     public let shadow: Bool
     public let border: Bool
     public let forceBlur: Bool
+    public let clear: Bool
+    public let clip: Bool
+    public let contentLensing: Bool
 
-    public init(_ value: Value, cornerRadius: CGFloat, backgroundLightness: @autoclosure () -> CGFloat) {
+    public init(_ value: Value, cornerRadius: CGFloat, darkTheme: Bool, backgroundLightness: @autoclosure () -> CGFloat) {
         let fields: LoomRecord?
         if case let .record(r) = value { fields = r } else { fields = nil }
-        explicitRadius = Self.explicitRadius(fields)
-        radius = Self.radius(fields, cornerRadius: cornerRadius)
-        let alpha = Self.number("tintAlpha", fields)
-        tint = fields?["tint"].flatMap { $0 == .null ? nil : $0 }
-        customTint = tint != nil && fields?["customTint"]?.isTruthy == true
-        colorAlpha = tint != nil && !customTint ? alpha : nil
-        tintAlpha = colorAlpha == nil ? alpha ?? 0.3 : 0.3
+        func number(_ key: String) -> CGFloat? {
+            fields?[key]?.asDouble.flatMap { $0.isNaN ? nil : CGFloat($0) }
+        }
+        func flag(_ key: String, default missing: Bool = false) -> Bool {
+            guard let field = fields?[key], field != .null else { return missing }
+            return field.isTruthy
+        }
         switch fields?["appearance"]?.text {
         case "dark": appearance = "dark"
         case "light": appearance = "light"
         case "chrome": appearance = backgroundLightness() < 0.5 ? "dark" : "light"
         default: appearance = nil
         }
-        func enabled(_ key: String) -> Bool {
-            guard let field = fields?[key], field != .null else { return true }
-            return field.isTruthy
-        }
-        shadow = enabled("shadow")
-        border = enabled("border")
-        forceBlur = fields?["forceBlur"]?.isTruthy == true
+        dark = appearance.map { $0 == "dark" } ?? darkTheme
+        explicitRadius = number("radius") ?? number("cornerRadius")
+        radius = explicitRadius ?? (cornerRadius > 0 ? cornerRadius : 16)
+        let strength = number("tintAlpha").map { max(0, min(1, $0)) }
+        tint = fields?["tint"].flatMap { $0 == .null ? nil : $0 }
+        customTint = tint != nil && flag("customTint")
+        colorAlpha = tint != nil && !customTint ? strength : nil
+        tintAlpha = colorAlpha == nil ? strength ?? 0.3 : 0.3
+        shadow = flag("shadow", default: true)
+        border = flag("border", default: true)
+        forceBlur = flag("forceBlur")
+        clear = fields?["style"]?.text == "clear"
+        clip = flag("clip")
+        contentLensing = flag("contentLensing")
     }
 
-    private static func number(_ key: String, _ fields: LoomRecord?) -> CGFloat? {
-        fields?[key]?.asDouble.flatMap { $0.isNaN ? nil : CGFloat($0) }
-    }
-
-    private static func explicitRadius(_ fields: LoomRecord?) -> CGFloat? {
-        number("radius", fields) ?? number("cornerRadius", fields)
-    }
-
-    public static func radius(_ fields: LoomRecord?, cornerRadius: CGFloat) -> CGFloat {
-        explicitRadius(fields) ?? (cornerRadius > 0 ? cornerRadius : 16)
+    public func tint(_ own: [Double]?, base: (_ appearance: String?) -> [Double]?) -> [Double]? {
+        guard own == nil, !clear, var shared = base(appearance), shared.count == 4 else { return own }
+        shared[3] = Double(tintAlpha)
+        return shared
     }
 
     public enum Tint: Equatable {

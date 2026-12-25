@@ -2,55 +2,37 @@ import LoomCore
 import XCTest
 
 final class GlassLookTests: XCTestCase {
-    private func look(_ fields: LoomRecord, cornerRadius: CGFloat = 0, tint: (Value, Double?) -> [Double]? = { _, _ in nil }) -> MetalGlassLook {
-        MetalGlassLook(.record(fields), cornerRadius: cornerRadius, dark: false, keyWindow: true, interacting: false, tint: tint)
+    private func spec(_ backdrop: Value, cornerRadius: CGFloat = 0, darkTheme: Bool = false) -> LoomGlassSpecPolicy {
+        LoomGlassSpecPolicy(backdrop, cornerRadius: cornerRadius, darkTheme: darkTheme, backgroundLightness: 1)
+    }
+
+    private func look(_ backdrop: Value, cornerRadius: CGFloat = 0, tint: [Double]? = nil) -> MetalGlassLook {
+        MetalGlassLook(spec(backdrop, cornerRadius: cornerRadius), keyWindow: true, interacting: false, tint: tint)
     }
 
     func testABackdropWithoutOptionsIsPlainGlass() {
         XCTAssertEqual(look(["material": "glass"]), MetalGlassLook())
-        XCTAssertEqual(MetalGlassLook("glass", cornerRadius: 0, dark: false, keyWindow: true, interacting: false) { _, _ in [1] }, MetalGlassLook())
-        let pressed = MetalGlassLook(.null, cornerRadius: 0, dark: true, keyWindow: false, interacting: true) { _, _ in nil }
+        XCTAssertEqual(look("glass"), MetalGlassLook())
+        let pressed = MetalGlassLook(spec(.null, darkTheme: true), keyWindow: false, interacting: true, tint: [1, 0, 0, 1])
         XCTAssertTrue(pressed.dark && pressed.interacting)
         XCTAssertFalse(pressed.keyWindow)
+        XCTAssertEqual(pressed.tint, [1, 0, 0, 1])
     }
 
     func testOptionsOfTheBackdrop() {
-        let full = look(["style": "clear", "clip": .bool(true), "contentLensing": .int(1), "radius": .double(7)], cornerRadius: 30)
+        let full = look(["style": "clear", "clip": true, "contentLensing": 1, "radius": 7], cornerRadius: 30)
         XCTAssertTrue(full.clear && full.clip && full.contentLensing)
         XCTAssertEqual(full.radius, 7)
-        XCTAssertFalse(look(["style": "regular", "clip": .bool(false)]).clear)
+        XCTAssertEqual(look(["style": "regular", "clip": false, "contentLensing": .null], cornerRadius: 16), MetalGlassLook())
+        let clipped = look(["clip": true]), lensed = look(["contentLensing": true])
+        XCTAssertTrue(clipped.clip && !clipped.contentLensing && !lensed.clip && lensed.contentLensing)
     }
 
-    func testTheRadiusComesFromTheBackdropThenTheStyle() {
-        XCTAssertEqual(look([:]).radius, 16)
-        XCTAssertEqual(look([:], cornerRadius: 9).radius, 9)
-        XCTAssertEqual(look(["cornerRadius": .int(5)], cornerRadius: 9).radius, 5)
-        XCTAssertEqual(look(["radius": .int(0), "cornerRadius": .int(5)]).radius, 0)
-        XCTAssertEqual(look(["radius": "round", "cornerRadius": .int(5)]).radius, 5)
-    }
-
-    func testOnlyATintAsksForAColor() {
-        var asked: [String] = []
-        func color(_ value: Value, _ alpha: Double?) -> [Double]? {
-            asked.append("\(value.text) \(alpha ?? -1)")
-            return [0, 0, 0, alpha ?? 1]
-        }
-        XCTAssertNil(look([:], tint: color).tint)
-        XCTAssertNil(look(["tint": .null, "tintAlpha": .double(0.4)], tint: color).tint)
-        XCTAssertEqual(look(["tint": "red", "tintAlpha": .double(0.4)], tint: color).tint, [0, 0, 0, 0.4])
-        XCTAssertEqual(look(["tint": "blue"], tint: color).tint, [0, 0, 0, 1])
-        XCTAssertEqual(asked, ["red 0.4", "blue -1.0"])
-    }
-
-    func testChromeFollowsTheBackgroundAndTheRestTheTheme() {
-        func dark(_ appearance: String?, theme: Bool, lightness: Double) -> Bool {
-            MetalGlassLook.isDark(appearance.map { .record(["appearance": .string($0)]) } ?? .null, darkTheme: theme) { lightness }
-        }
-        XCTAssertTrue(dark("dark", theme: false, lightness: 1))
-        XCTAssertFalse(dark("light", theme: true, lightness: 0))
-        XCTAssertTrue(dark("chrome", theme: false, lightness: 0.49))
-        XCTAssertFalse(dark("chrome", theme: true, lightness: 0.5))
-        XCTAssertTrue(dark("auto", theme: true, lightness: 1))
-        XCTAssertFalse(dark(nil, theme: false, lightness: 0))
+    func testBakedAndBlurredGlassIsNoLens() {
+        let baked: Value = ["material": "glass", "look": "baked", "forceBlur": true], blurred: Value = ["material": "glass", "forceBlur": true]
+        XCTAssertTrue(MetalGlassLook.isGlass(["material": "glass", "look": "live", "forceBlur": false]))
+        XCTAssertTrue([baked, blurred, ["look": "live"], "glass", .null].allSatisfy { !MetalGlassLook.isGlass($0) })
+        XCTAssertTrue(MetalGlassLook.isBaked(baked))
+        XCTAssertTrue([blurred, ["look": "baked"], ["material": "window", "look": "baked"], "baked"].allSatisfy { !MetalGlassLook.isBaked($0) })
     }
 }

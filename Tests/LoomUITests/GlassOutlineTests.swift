@@ -165,6 +165,19 @@ final class GlassOutlineTests: XCTestCase {
         XCTAssertNil(plain.root.mask)
     }
 
+    func testDrawnGlassKeepsATintOfItsOwnAndChromeFollowsTheBackground() throws {
+        let (view, window) = try render("""
+        Rect().frame(width: 100, height: 40).glass(tint: [0, 0, 1, 0.5], tintAlpha: 0, customTint: true, appearance: "chrome").id("glass")
+        """)
+        defer { window.close() }
+        XCTAssertEqual(try layer(view, id: "glass").surface?.glass?.key, LoomGlassKey(dark: false, tint: [0, 0, 1, 0.5]))
+        var theme = LoomTheme.light
+        theme.colors["background"] = LoomTheme.rgb(0x000000)
+        view.theme = theme
+        view.updateNow()
+        XCTAssertEqual(try layer(view, id: "glass").surface?.glass?.key, LoomGlassKey(dark: true, tint: [0, 0, 1, 0.5]))
+    }
+
     func testParsedPathsAreSharedForTheSameDataAndLongDataIsNotKept() throws {
         let data = "M0 0 L100 0 L100 30 L60 30 L50 40 L40 30 L0 30 Z"
         let first = try XCTUnwrap(LoomPathData.path(data))

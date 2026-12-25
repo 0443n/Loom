@@ -196,20 +196,25 @@ extension CALayer: GlassMountLayer {
 }
 
 extension Renderer {
+    static func glassPolicy(_ v: Value, _ e: Element, theme: LoomTheme) -> LoomGlassSpecPolicy {
+        LoomGlassSpecPolicy(v, cornerRadius: e.style.cornerRadius, darkTheme: theme.isDark,
+                            backgroundLightness: lightness(theme.color(.token("background"), default: "background")))
+    }
+
     static func glassSpec(_ v: Value, _ e: Element, theme: LoomTheme) -> LoomGlassSpec {
-        let spec = LoomGlassSpecPolicy(v, cornerRadius: e.style.cornerRadius,
-                                       backgroundLightness: lightness(theme.color(.token("background"), default: "background")))
-        var tint = spec.tint.map { glassTint($0, theme: theme) }
-        if let alpha = spec.colorAlpha { tint = tint?.copy(alpha: alpha) ?? tint }
-        return LoomGlassSpec(radius: spec.radius, tint: tint, tintAlpha: spec.tintAlpha, appearance: spec.appearance,
+        let spec = glassPolicy(v, e, theme: theme)
+        return LoomGlassSpec(radius: spec.radius, tint: glassTint(spec, theme: theme), tintAlpha: spec.tintAlpha, appearance: spec.appearance,
                              shadow: spec.shadow, border: spec.border, forceBlur: spec.forceBlur, customTint: spec.customTint)
     }
 
-    static func glassTint(_ t: Value, theme: LoomTheme) -> CGColor {
-        switch LoomGlassSpecPolicy.glassTint(t) {
-        case let .srgb(r, g, b, a): return CGColor.loomSRGB(red: r, green: g, blue: b, alpha: a)
-        case let .themed(ref, token): return theme.color(ref, default: token)
+    static func glassTint(_ spec: LoomGlassSpecPolicy, theme: LoomTheme) -> CGColor? {
+        guard let tint = spec.tint else { return nil }
+        let color: CGColor
+        switch LoomGlassSpecPolicy.glassTint(tint) {
+        case let .srgb(r, g, b, a): color = CGColor.loomSRGB(red: r, green: g, blue: b, alpha: a)
+        case let .themed(ref, token): color = theme.color(ref, default: token)
         }
+        return spec.colorAlpha.flatMap { color.copy(alpha: $0) } ?? color
     }
 
     static func lightness(_ c: CGColor) -> CGFloat {
@@ -391,9 +396,8 @@ extension Renderer {
         let nativeSegments = e.kind == .segments && !e.style.glassSize.isEmpty && LoomMetalGlass.usable
         let wrapsSegments = e.kind == .segments && !nativeSegments && (e.textLayout as? SegmentsBox)?.key.compactStyle == nil
         let v = nativeSegments ? Value.null : wrapsSegments ? LoomSegmentsGeometry.glass(e.style.backdrop) : e.style.backdrop
-        let blursOnly = glassFactory != nil && LoomSurfaceValues.field(v, "forceBlur")?.isTruthy == true
-        let mode = GlassSurfaceMode(glass: LoomSurfaceValues.field(v, "material")?.text == "glass",
-                                    baked: Renderer.bakesGlass(v), metal: LoomMetalGlass.usable && !blursOnly, hosted: glassFactory != nil)
+        let mode = GlassSurfaceMode(glass: LoomSurfaceValues.field(v, "material")?.text == "glass", baked: MetalGlassLook.isBaked(v),
+                                    metal: LoomMetalGlass.usable && (glassFactory == nil || MetalGlassLook.isGlass(v)), hosted: glassFactory != nil)
         mode.clearUnused { part in
             switch part {
             case .baked: dropBakedGlass(l)
@@ -426,12 +430,11 @@ extension Renderer {
             return
         case .legacy: break
         }
-        let material = LoomLegacyGlassMaterial(v, cornerRadius: e.style.cornerRadius, themeIsDark: theme.isDark)
-        var tint = material.tint.map { Renderer.glassTint($0, theme: theme) } ?? theme.color(ColorRef(.string("card")), default: "card")
-        if let alpha = material.tintAlpha { tint = LoomTheme.faded(tint, to: alpha) }
-        let srgb = tint.converted(to: LoomRasterSpace.sRGB, intent: .defaultIntent, options: nil) ?? tint
-        let border = LoomTheme.rgb(material.border.rgb, material.border.alpha)
-        let key = material.key(tintComponents: srgb.components ?? [], shaped: !e.style.pathData.isEmpty)
+        let spec = Renderer.glassPolicy(v, e, theme: theme)
+        let tint = Renderer.glassTint(spec, theme: theme) ?? LoomTheme.faded(theme.color(ColorRef(.string("card")), default: "card"), to: spec.tintAlpha)
+        let border = spec.dark ? LoomTheme.rgb(0xFFFFFF, 0.10) : LoomTheme.rgb(0x000000, 0.04)
+        let rgba = (LoomTheme.srgbComponents(tint) ?? []).map { CGFloat(($0 * 1000).rounded() / 1000) }
+        let key = LoomGlassKey(dark: spec.dark, tint: rgba, shaped: !e.style.pathData.isEmpty)
         let surface = l.surfaceIfNeeded()
         let g: LoomGlass
         if let existing = surface.glass {
@@ -446,7 +449,7 @@ extension Renderer {
         }
         if g.root.superlayer !== l { l.insertSublayer(g.root, at: 0) }
         g.configure(key: key, tint: tint, border: border)
-        g.layout(size: l.bounds.size, radius: material.radius, curve: l.animating ? l.curve : nil)
+        g.layout(size: l.bounds.size, radius: spec.radius, curve: l.animating ? l.curve : nil)
         shapeGlass(g.root, l, e)
         g.outline((g.root.mask as? LoomGlassOutlineMask)?.path, tint: tint)
     }

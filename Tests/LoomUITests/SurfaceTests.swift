@@ -453,8 +453,8 @@ final class SurfaceTests: XCTestCase {
         XCTAssertFalse(baked[0] === baked[1])
         let card = view.theme.color(ColorRef(.string("card")), default: "card")
         let accent = view.theme.color(ColorRef(.string("accent")), default: "card").copy(alpha: 0.96)
-        let spec = LoomGlassSpec(radius: 10, tint: accent)
-        XCTAssertEqual(LoomBakedGlass.fill(spec, dark: true, card: card), LoomBakedGlass.mix(spec, dark: true, card: card))
+        let spec = LoomGlassSpecPolicy(["appearance": "dark"], cornerRadius: 10, darkTheme: false, backgroundLightness: 1)
+        XCTAssertEqual(LoomBakedGlass.fill(spec, tint: accent, card: card), LoomBakedGlassKey.fill(spec, tint: accent.flatMap(LoomTheme.srgbComponents), card: nil))
         _ = window
     }
 
