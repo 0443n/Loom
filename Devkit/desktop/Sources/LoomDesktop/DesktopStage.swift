@@ -522,6 +522,7 @@ final class DesktopStage: LoomWindowSystem {
         let opacity: Double
         var turn = 0.0
         var raises = false
+        var lifts = false
         var mirror = CGPoint(x: 1, y: 1)
 
         var inset: CGPoint {
@@ -701,8 +702,9 @@ final class DesktopStage: LoomWindowSystem {
         place(placed.compactMap { item in item.pane.map { ($0, item.frame, item.clip) } }, scale: CGFloat(scale))
         hosted = [:]
         order = []
-        screen.raised = [:]
+        (screen.raised, screen.lifted) = ([:], [:])
         let raising = Set(placed.compactMap { item in item.raises ? item.document.map(ObjectIdentifier.init) : nil })
+        let lifting = Set(placed.compactMap { item in item.lifts ? item.document.map(ObjectIdentifier.init) : nil })
         var drawn: [String: Picture] = [:]
         painted = [:]
         let views = placed.map { item -> Value in
@@ -718,9 +720,9 @@ final class DesktopStage: LoomWindowSystem {
                 painted[id] = picture
                 pictureFrame = CGRect(origin: .zero, size: item.frame.size)
             }
-            if item.raises {
+            if item.raises || item.lifts {
                 if let view = item.document, view.paintsDocument, let surface = view.surface as? Screen {
-                    screen.raised[id] = surface
+                    if item.lifts { screen.lifted[id] = surface } else { screen.raised[id] = surface }
                     raises = true
                 }
             } else if let view = item.document {
@@ -734,6 +736,7 @@ final class DesktopStage: LoomWindowSystem {
                     surface.isSecret = view.isInSecureTextField
                     hosted[id] = surface
                     surface.painter.holdsRaised = raising.contains(ObjectIdentifier(view))
+                    surface.painter.holdsContent = lifting.contains(ObjectIdentifier(view))
                     order.append(view)
                     hosts = true
                 }
@@ -797,7 +800,7 @@ final class DesktopStage: LoomWindowSystem {
         let corners = view.cornerRadius > 0 ? view.maskedCorners : corners
         let radius = view.cornerRadius > 0 ? view.cornerRadius : radius
         let own = frame.intersection(clip)
-        var raisedDocument: Placed?
+        var raisedDocument: Placed?, liftedDocument: Placed?
         defer { raisedDocument.map { placed.append($0) } }
         if !own.isNull, own.width > 0, own.height > 0 {
             if view.preventsCapture { screen.isShielded = true }
@@ -809,6 +812,9 @@ final class DesktopStage: LoomWindowSystem {
                 placed.append(Placed(id: Self.id(view), fill: view.shownColor, document: view as? LoomView, pane: view as? PlacedPane, frame: frame, scale: scale, clip: own, radius: radius, corners: corners, opacity: opacity))
                 if let document = view as? LoomView, view.paintedSubviews.contains(where: { !$0.isHidden }) {
                     raisedDocument = Placed(id: Self.id(view) + ".raised", fill: .clear, document: document, frame: frame, scale: scale, clip: own, radius: radius, corners: corners, opacity: opacity, raises: true)
+                    if view.paintedSubviews.contains(where: { !$0.isHidden && Self.isSunk($0) }) {
+                        liftedDocument = Placed(id: Self.id(view) + ".lifted", fill: .clear, document: document, frame: frame, scale: scale, clip: own, radius: radius, corners: corners, opacity: opacity, lifts: true)
+                    }
                 }
             }
         }
@@ -822,14 +828,21 @@ final class DesktopStage: LoomWindowSystem {
         }
         if let view = view as? LoomLayerView { collect(view.hosted, at: frame.origin, scale: scale, clip: inner, radius: 0, opacity: opacity, into: &placed) }
         for child in view.paintedSubviews {
+            if let lifted = liftedDocument, !Self.isSunk(child) {
+                placed.append(lifted)
+                liftedDocument = nil
+            }
             if let raised = raisedDocument, let document = raised.document, (child.layer?.zPosition ?? 0) > document.contentLayer.zPosition {
                 placed.append(raised)
                 raisedDocument = nil
             }
             collect(child, at: frame.origin, scale: scale, clip: inner, radius: inner.size == child.frame.size ? radius : 0, corners: corners, opacity: opacity, into: &placed)
         }
+        liftedDocument.map { placed.append($0) }
         for layer in view.paintedOverlays { collect(layer, at: frame.origin, scale: scale, clip: inner, radius: 0, opacity: opacity, into: &placed) }
     }
+
+    private static func isSunk(_ view: LoomHostView) -> Bool { (view.layer?.zPosition ?? 0) < 0 }
 
     private static func mirrored(_ rect: CGRect, in container: CGRect, _ side: CGPoint) -> CGRect {
         CGRect(x: side.x < 0 ? container.minX + (container.maxX - rect.maxX) : rect.minX, y: side.y < 0 ? container.minY + (container.maxY - rect.maxY) : rect.minY, width: rect.width, height: rect.height)

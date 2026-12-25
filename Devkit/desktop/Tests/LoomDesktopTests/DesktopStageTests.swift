@@ -1131,6 +1131,48 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(try colors(), [blue, blue, blue, blue, blue])
     }
 
+    func testADocumentIsDrawnOverAViewSunkUnderItAndItsLoweredPartsStayBelow() throws {
+        let drew = Desktop.drawsFrames
+        defer { Desktop.drawsFrames = drew }
+        Desktop.drawsFrames = true
+        let source = """
+        ZStack(alignment: .topLeading) {
+            ZStack { Rect().fill("#ffff00").frame(width: 80, height: 80) }.belowNatives()
+            ZStack(alignment: .topLeading) {
+                Rect().fill("#ff0000").frame(width: 80, height: 20).onTap { emit("header") }
+                Media("sunk").frame(width: 60, height: 80)
+                Media("field").frame(width: 80, height: 20).margin(top: 60)
+                Rect().fill("#00ffff").frame(width: 20, height: 10).margin(top: 70).aboveNatives()
+            }.frame(width: 80, height: 80).clip()
+        }.fillWidth().fillHeight()
+        """
+        func page(_ ink: String, _ name: String) throws -> LoomView {
+            LoomView(document: try LoomCompiler.compile("Rect().fill(\"\(ink)\").fillWidth().fillHeight().onTap { emit(\"\(name)\") }"), context: context(.standard), trust: .app)
+        }
+        let sunk = try page("#0000ff", "history"), field = try page("#00ff00", "field")
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app)
+        var heard: [String] = []
+        for each in [sunk, field, view] { each.onEmit = { name, _ in heard.append(name) } }
+        view.media = { slot, _ in LoomViewSlot(slot.style.image == "sunk" ? sunk : field) }
+        try show(view)
+        func colors() throws -> [[UInt8]] {
+            draw()
+            let screen = stage.screen, root = try XCTUnwrap(screen.runtime.root)
+            let image = try XCTUnwrap(screen.picture(of: root, scale: 1))
+            return [(10, 10), (10, 40), (70, 40), (70, 65), (10, 75)].map { x, y in Array(image.pixels[(y * image.bytesPerRow + x * 4)...].prefix(3)) }
+        }
+        let red: [UInt8] = [0, 0, 255], blue: [UInt8] = [255, 0, 0], yellow: [UInt8] = [0, 255, 255], green: [UInt8] = [0, 255, 0], cyan: [UInt8] = [255, 255, 0]
+        XCTAssertEqual(try colors(), [blue, blue, yellow, green, cyan])
+        sunk.layer?.zPosition = -1
+        for _ in 0 ..< 2 { XCTAssertEqual(try colors(), [red, blue, yellow, green, cyan]) }
+        for y in [Float(10), 40, 65] {
+            mouse(0, 40, y, 0, 0, 0)
+            mouse(1, 40, y, 0, 1, 0)
+            mouse(2, 40, y, 0, 1, 0)
+        }
+        XCTAssertEqual(heard, ["header", "history", "field"])
+    }
+
     func testAViewRoundsOnlyTheCornersItsMaskNames() throws {
         let drew = Desktop.drawsFrames
         defer { Desktop.drawsFrames = drew }
