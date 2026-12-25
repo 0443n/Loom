@@ -217,6 +217,7 @@ public struct Palette {
         case "monospaced": face.family = Self.monospaced
         default: if spec.monospaced == true { face.family = Self.monospaced }
         }
+        if let family = spec.family { face.family = family }
         return face
     }
 }
