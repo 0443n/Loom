@@ -22,8 +22,11 @@ fn limited(builder: Builder<'_>) -> zbus::Result<Connection> {
 pub(super) mod testing {
     use super::*;
     use std::{
+        fs,
         io::{BufRead, BufReader},
+        path::PathBuf,
         process::{Child, Command, Stdio},
+        thread,
     };
 
     pub struct Running(pub Child);
@@ -31,6 +34,10 @@ pub(super) mod testing {
     impl Running {
         pub fn signal(&self, signal: &str) {
             assert!(Command::new("kill").args([signal, &self.0.id().to_string()]).status().unwrap().success());
+            let is_running = |stat: PathBuf| fs::read_to_string(stat).is_ok_and(|stat| !stat.rsplit_once(") ").unwrap().1.starts_with('T'));
+            while signal == "-STOP" && fs::read_dir(format!("/proc/{}/task", self.0.id())).unwrap().any(|thread| is_running(thread.unwrap().path().join("stat"))) {
+                thread::sleep(Duration::from_millis(1));
+            }
         }
     }
 
