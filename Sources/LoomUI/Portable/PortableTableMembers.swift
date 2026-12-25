@@ -30,7 +30,7 @@ public extension LoomView {
     }
 
     func bindLazyRowResources(to list: Element, prepare: @escaping (LoomLazyRowLifetime, Value) -> Void, retire: @escaping (LoomLazyRowLifetime) -> Void) -> Bool {
-        trust == .app && runtime.bindLazyRowResources(to: list, prepare: prepare, retire: retire)
+        !retiringRuntime && trust == .app && runtime.bindLazyRowResources(to: list, prepare: prepare, retire: retire)
     }
 
     func autoscroll(_ element: Element, with event: LoomInputEvent) {

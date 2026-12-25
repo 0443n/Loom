@@ -642,6 +642,32 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         controlFocus.map(NotificationCenter.default.removeObserver)
         visibleRects.removeObservers()
         pendingReveal?.finishPlacement()
+        guard runtime.hasLazyRowResources else { return }
+        let runtime = runtime
+        let teardown = {
+            runtime.delegate = nil
+            _ = runtime.endLazyRowResources { _ in }
+        }
+        if Thread.isMainThread { teardown() } else { DispatchQueue.main.async(execute: teardown) }
+    }
+
+    private let rowRetirement = LoomLazyRowRetirement<(context: LoomUIContext, document: Document?, binder: ((LoomView) -> Void)?)>()
+    private(set) var retiringRuntime = false
+
+    private func retireRemovedRows() -> Bool {
+        let runtime = runtime
+        guard runtime.hasPendingLazyRowRemovals else { return true }
+        var removed: [Element] = []
+        runtime.mergeLazyRowRemovals(into: &removed)
+        rowRetirement.retire(removed, from: runtime)
+        rowRetirement.resume { update(context: $0.context, document: $0.document, bindLazyRowResources: $0.binder) }
+        return self.runtime === runtime
+    }
+
+    private func retireRows(of retired: LoomRuntime) {
+        retiringRuntime = true
+        _ = retired.endLazyRowResources { _ in }
+        retiringRuntime = false
     }
 
     private func adoptSwipeHooks() {
@@ -760,7 +786,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private var imageSourceChanged = false
     private var measuredImageScale: CGFloat?
     private var imageScale: CGFloat? { images == nil ? nil : theme.imageScale ?? window?.backingScaleFactor }
-    public var hasPendingUpdate: Bool { runtime.hasPendingChanges || !committed || needsLayout || measuredImageScale != imageScale || themeScaleChanged }
+    private var awaitsLayout: Bool { runtime.hasPendingChanges || !committed || needsLayout || measuredImageScale != imageScale || themeScaleChanged }
+    public var hasPendingUpdate: Bool { awaitsLayout || runtime.hasPendingLazyRowRemovals }
 
     public func updateNow() {
         guard !changesPresentation else { return changedPresentation = true }
@@ -806,6 +833,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         LoomHostMotion.requestFrame(in: window)
         layOutHost()
         plugins.forEach { $0.didRender(self) }
+        guard retireRemovedRows() else { return }
         onUpdate?(metrics)
         if surface.session.listsChanged {
             surface.session.listsChanged = false
@@ -903,6 +931,11 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     public func update(context: LoomUIContext, document: Document? = nil) {
+        update(context: context, document: document, bindLazyRowResources: nil)
+    }
+
+    public func update(context: LoomUIContext, document: Document?, bindLazyRowResources: ((LoomView) -> Void)?) {
+        guard !runtime.isPreparingLazyRowResource, !retiringRuntime, !rowRetirement.holds((context, document, bindLazyRowResources)) else { return }
         let next = document ?? runtime.document
         let previous = theme
         self.context = context
@@ -953,6 +986,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         rebuildSlots()
         unmountHostedLayers()
         mountedEmoji = [:]
+        retireRows(of: retired)
+        if trust == .app { bindLazyRowResources?(self) }
         if playbackActive { runtime.activateSources() }
         if committed { updateNow() }
     }
@@ -1430,8 +1465,13 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     func followScrolling() {
-        guard committed, !isUpdating, !hasPendingUpdate else { return }
+        guard committed, !isUpdating, !awaitsLayout else { return }
         if runtime.publishGeometry(feedback: .heldUntilSettled) { return updateNow() }
+        followPlaces()
+        _ = retireRemovedRows()
+    }
+
+    private func followPlaces() {
         syncPresentationHostFrames(animation: 0, curve: nil)
         guard slotsLag else { return }
         if mountedHierarchy != hierarchy {

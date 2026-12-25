@@ -1004,37 +1004,20 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private var retiringLazyRuntime = false
-    private var lazyRowRetirementDepth = 0
+    private let rowRetirement = LoomLazyRowRetirement<(context: LoomUIContext, document: Document?, binder: ((LoomView) -> Void)?)>()
     private var requiresMainThreadHostText = false
-    private var deferredContextUpdates: [(context: LoomUIContext, document: Document?, binder: ((LoomView) -> Void)?)] = []
-    private var drainingContextUpdates = false
 
     private func finishLazyRowRemovals(_ removed: [Element]) -> Bool {
         guard requiresMainThreadHostText else { return true }
         let runtime = runtime
-        lazyRowRetirementDepth += 1
-        runtime.finishLazyRowRemovals(removed)
-        lazyRowRetirementDepth -= 1
+        rowRetirement.retire(removed, from: runtime)
         syncLazyRowHostTextPolicy()
-        drainDeferredContextUpdates()
+        rowRetirement.resume { update(context: $0.context, document: $0.document, bindLazyRowResources: $0.binder) }
         return self.runtime === runtime
     }
 
-    private func drainDeferredContextUpdates() {
-        guard lazyRowRetirementDepth == 0, !drainingContextUpdates, !deferredContextUpdates.isEmpty else { return }
-        drainingContextUpdates = true
-        defer { drainingContextUpdates = false }
-        while !deferredContextUpdates.isEmpty {
-            let updates = deferredContextUpdates
-            deferredContextUpdates = []
-            for request in updates {
-                update(context: request.context, document: request.document, bindLazyRowResources: request.binder)
-            }
-        }
-    }
-
     private func syncLazyRowHostTextPolicy() {
-        let required = runtime.hasLazyRowResources || retiringLazyRuntime || lazyRowRetirementDepth > 0
+        let required = runtime.hasLazyRowResources || retiringLazyRuntime || rowRetirement.isRetiring
         guard requiresMainThreadHostText != required else { return }
         requiresMainThreadHostText = required
         textSystem.setRequiresMainThreadHostText(required)
@@ -1075,11 +1058,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func update(context: LoomUIContext, document: Document?, bindLazyRowResources: ((LoomView) -> Void)?) {
-        guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
-        if lazyRowRetirementDepth > 0 {
-            deferredContextUpdates.append((context, document, bindLazyRowResources))
-            return
-        }
+        guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime, !rowRetirement.holds((context, document, bindLazyRowResources)) else { return }
         if document == nil || document == runtime.document {
             if document != nil, !keepsTimers { runtime.cancelScheduledActions() }
             refresh(context: context)
