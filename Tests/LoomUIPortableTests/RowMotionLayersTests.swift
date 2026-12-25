@@ -81,6 +81,7 @@ final class RowMotionLayersTests: XCTestCase {
             Rect().id("loose")
             Media("a").id("own")
             Media("b").id("covered")
+            Media("c").id("again")
         }
         """), trust: .app)
         let root = try XCTUnwrap(runtime.root)
@@ -97,10 +98,21 @@ final class RowMotionLayersTests: XCTestCase {
         }
         let drawn = LoomRowLayers.drawn(in: root, parent: \Layer.parent)
         XCTAssertEqual(drawn.map(ObjectIdentifier.init), [card, lifted].map(ObjectIdentifier.init))
-        let hosts = ["own": own, "covered": covered]
+        let hosts = ["own": own, "covered": covered, "again": own]
         let hosted = LoomRowLayers.hosted(in: root, outside: drawn, parent: \Layer.parent) { hosts[$0.style.id] }
         XCTAssertEqual(hosted.map(ObjectIdentifier.init), [ObjectIdentifier(own)])
         XCTAssertTrue(own.parent === stage)
+    }
+
+    func testANativeStartsWhereItWasUnlessItsRowEnters() {
+        let native = Layer(), other = Layer(), place = CGRect(x: 4, y: 60, width: 8, height: 8)
+        let row = LoomRowCapture(frame: CGRect(x: 0, y: 50, width: 40, height: 20), wasClipping: false, drawnFrames: [:], nativeFrames: [ObjectIdentifier(native): place], inner: [:])
+        for entry in [.stays, [.stays, .fades]] as [LoomRowEntry] {
+            XCTAssertEqual(entry.nativeStart(of: native, in: row), place)
+            XCTAssertNil(entry.nativeStart(of: other, in: row))
+            XCTAssertNil(entry.nativeStart(of: native, in: nil))
+        }
+        for entry in [[], .fades, .enters, [.stays, .enters]] as [LoomRowEntry] { XCTAssertNil(entry.nativeStart(of: native, in: row), "\(entry.rawValue)") }
     }
 
     func testAFollowKeepsShiftsOrReplacesItsTrack() throws {

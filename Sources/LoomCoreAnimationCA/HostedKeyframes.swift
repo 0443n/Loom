@@ -711,7 +711,7 @@ public final class LoomRowMotion {
             }
             for layer in target.natives {
                 if let old {
-                    if !entering, let from = previous?.nativeFrames[ObjectIdentifier(layer)], let to = settled(layer) {
+                    if let from = entry.nativeStart(of: layer, in: previous), let to = settled(layer) {
                         move(layer, from: from, to: to, root: root)
                     } else {
                         animate(layer, from: old, to: target.frame, root: root, entering: entering, resizes: false)

@@ -25,8 +25,8 @@ final class FlightPicture {
     static func taken(of e: Element, in screen: Screen, withPadding: Bool = true) -> FlightPicture? {
         guard screen.canCapture(e) else { return nil }
         let picture = FlightPicture(loom_image_create()), painter = screen.painter
-        let layer = painter.animated(e).map { painter.pose(e, $0.turn, $0.frame) } ?? painter.layer(e)
-        guard picture.id > 0, let back = (withPadding ? e.frameInLayer.then(layer) : layer).inverse else { return nil }
+        let layer = painter.animated(e).map { painter.pose(e, $0.turn, $0.frame) } ?? painter.layer(e), shift = painter.rowMoves.pose(of: e, at: painter.time)?.shift ?? 0
+        guard picture.id > 0, let back = (withPadding ? e.frameInLayer.then(layer) : layer).then(.translation(0, Double(shift))).inverse else { return nil }
         var canvas = Canvas(t: back)
         (canvas.scale, canvas.frame, canvas.isFlat) = (screen.scale, Affine(), true)
         let bounds = CGRect(origin: .zero, size: withPadding ? e.frame.size : e.layerFrame.size)

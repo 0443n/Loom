@@ -85,9 +85,9 @@ package enum LoomRowLayers {
     }
 
     package static func hosted<Layer: AnyObject>(in element: Element, outside rowLayers: [Layer], parent: (Layer) -> Layer?, layer hostedLayer: (Element) -> Layer?) -> [Layer] {
-        var layers: [Layer] = []
+        var layers: [Layer] = [], known: Set<ObjectIdentifier> = []
         func collect(_ child: Element) {
-            guard child.kind == .media, let layer = hostedLayer(child), parent(layer) != nil, !layers.contains(where: { $0 === layer }),
+            guard child.kind == .media, let layer = hostedLayer(child), parent(layer) != nil, known.insert(ObjectIdentifier(layer)).inserted,
                   !rowLayers.contains(where: { isDescendant(layer, of: $0, parent: parent) }) else { return }
             layers.append(layer)
         }

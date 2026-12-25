@@ -11,6 +11,7 @@ final class RowMotionTests: XCTestCase {
         "3. A row the plan fades in gets an opacity animation from 0 when its entry directive asks for it",
         "4. A removed row in the plan's fadeOut leaves a snapshot ghost that fades out above the rows and is gone after the motion",
         "5. slideViewport slides the view's layer additively and copies the running slide onto every follower, with the same start, including followers added while it runs",
+        "6. A view hosted in a row slides from the place it was shown at to its new one, along both axes, and fades in with its row",
     ]
 
     private let policySource = """
@@ -107,6 +108,37 @@ final class RowMotionTests: XCTestCase {
             XCTAssertNil(layer.animation(forKey: LoomRowMotion.positionKey))
         }
         XCTAssertFalse(motion.isActive)
+    }
+
+    func testAHostedViewSlidesFromItsPlaceAndFadesInWithItsRow() throws {
+        let view = try makeList([]), root = try XCTUnwrap(view.layer), motion = LoomRowMotion(policy: try policy())
+        motion.scheduleRestore = { _, work in work() }
+        let known = CALayer(), added = CALayer(), entering = CALayer()
+        func row(at top: CGFloat, hosting hosted: [(layer: CALayer, left: CGFloat)]) -> LoomRowMotion.Target {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for (layer, left) in hosted {
+                root.addSublayer(layer)
+                layer.frame = CGRect(x: left, y: top, width: 40, height: 40)
+            }
+            CATransaction.commit()
+            return LoomRowMotion.Target(layers: [], frame: CGRect(x: 0, y: top, width: 200, height: 40), isLayerless: true, natives: hosted.map(\.layer))
+        }
+        motion.begin(view: view, targets: { _, _ in [1: row(at: 0, hosting: [(known, 10)])] })
+        motion.end(LoomRowMotionPlan(slides: true, fadeIn: [0]), view: view, targets: { _, _ in
+            [0: row(at: 0, hosting: [(entering, 10)]), 1: row(at: 40, hosting: [(known, 30), (added, 80)])]
+        })
+
+        for (layer, start) in [(known, CGPoint(x: -20, y: -40)), (added, CGPoint(x: 0, y: -40))] {
+            let slide = try XCTUnwrap(layer.animation(forKey: LoomRowMotion.positionKey) as? CABasicAnimation)
+            XCTAssertTrue(slide.isAdditive)
+            XCTAssertEqual((slide.fromValue as? NSValue)?.pointValue, start)
+            XCTAssertNil(layer.animation(forKey: LoomRowMotion.fadeKey))
+        }
+        let fade = try XCTUnwrap(entering.animation(forKey: LoomRowMotion.fadeKey) as? CABasicAnimation)
+        XCTAssertEqual((fade.fromValue as? NSNumber)?.floatValue, 0)
+        XCTAssertEqual((fade.toValue as? NSNumber)?.floatValue, 1)
+        XCTAssertNil(entering.animation(forKey: LoomRowMotion.positionKey))
     }
 
     func testARemovedRowFadesOutAsAGhost() throws {

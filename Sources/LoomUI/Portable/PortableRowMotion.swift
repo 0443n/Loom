@@ -9,8 +9,9 @@ public final class LoomRowMotion {
 
     public let policy: Policy
     private var depth = 0
-    private var captured: [AnyHashable: (frame: CGRect, isClipped: Bool)] = [:]
-    private var ghosts: [AnyHashable: AnyObject] = [:]
+    private var captured: [AnyHashable: LoomRowCapture] = [:]
+    private var ghosts: [AnyHashable: (drawn: AnyObject?, hosted: SimpleLayer?)] = [:]
+    private var fading: [AnyHashable: SimpleLayer] = [:]
     private var pending = LoomRowMotionPlan()
 
     public init(policy: Policy) { self.policy = policy }
@@ -22,9 +23,10 @@ public final class LoomRowMotion {
         guard depth == 1 else { return }
         forget()
         guard let view, view.window != nil else { return }
+        LoomHostMotion.timeline.advance(to: LoomHostMotion.now())
         let rows = rows()
-        captured = rows.mapValues(view.surface.shownFrame)
-        for id in removing { ghosts[id] = rows[id].flatMap(view.surface.ghost) }
+        captured = rows.mapValues(view.rowCapture)
+        for id in removing { ghosts[id] = rows[id].map { (view.surface.ghost(of: $0), view.hostedGhost(of: $0)) } }
     }
 
     public func end(_ motion: LoomRowMotionPlan, view: LoomView?, rows: () -> [AnyHashable: Element]) {
@@ -35,29 +37,78 @@ public final class LoomRowMotion {
         guard let view, view.window != nil else { return }
         let motion = pending, rows = rows(), surface = view.surface
         surface.removeGhosts(Set(rows.keys))
+        for id in rows.keys { fading.removeValue(forKey: id)?.removeFromSuperlayer() }
         guard !motion.isEmpty else { return }
         let targets = rows.mapValues(view.rect)
         let held = motion.anchor.flatMap { anchor in captured[anchor].flatMap { old in targets[anchor].map { old.frame.minY - $0.minY } } } ?? 0
         for (id, element) in rows {
             guard let target = targets[id]?.offsetBy(dx: 0, dy: held) else { continue }
             let previous = captured[id], entry = policy.entry(of: id, in: motion, captured: previous != nil, hosted: false)
-            let start = entry.start(captured: previous?.frame, target: target, offset: motion.enterOffset[id], down: 1)
-            let clips = motion.resizes && previous.map { policy.reshapes($0.frame, to: target) && policy.clips(id, in: motion, wasClipping: $0.isClipped, hosted: false) } == true
-            surface.moveRow(element, by: (start?.minY ?? target.minY) - target.minY, fades: entry.contains(.fades), from: clips ? previous?.frame.height : nil,
-                            duration: policy.duration, curve: policy.curveName)
+            let start = entry.start(captured: previous?.frame, target: target, offset: motion.enterOffset[id], down: 1), fades = entry.contains(.fades)
+            let clips = motion.resizes && previous.map { policy.reshapes($0.frame, to: target) && policy.clips(id, in: motion, wasClipping: $0.wasClipping, hosted: false) } == true
+            guard start != nil || fades || clips else { continue }
+            let shift = (start?.minY ?? target.minY) - target.minY
+            surface.moveRow(element, by: shift, fades: fades, from: clips ? previous?.frame.height : nil, duration: policy.duration, curve: policy.preset)
+            for hosted in view.hostedViews(in: element) {
+                let own = entry.nativeStart(of: hosted, in: previous).map { $0.minY - view.settledFrame(of: hosted).minY - held }
+                hosted.ride(from: own ?? shift, fades: fades, along: policy)
+            }
         }
         for id in motion.fadeOut where rows[id] == nil {
-            if let ghost = ghosts[id], let frame = captured[id]?.frame { surface.fade(ghost, as: id, in: frame, duration: policy.duration) }
+            guard let ghost = ghosts[id], let frame = captured[id]?.frame else { continue }
+            if let drawn = ghost.drawn { surface.fade(drawn, as: id, in: frame, duration: policy.duration) }
+            if let hosted = ghost.hosted { fade(hosted, as: id, over: view) }
+        }
+    }
+
+    private func fade(_ ghost: SimpleLayer, as id: AnyHashable, over view: LoomView) {
+        fading.updateValue(ghost, forKey: id)?.removeFromSuperlayer()
+        view.layer?.addSublayer(ghost)
+        ghost.animateAlpha(from: 1, to: 0, duration: policy.duration) { [weak self, weak ghost] _ in
+            ghost?.removeFromSuperlayer()
+            if let self, self.fading[id] === ghost { self.fading[id] = nil }
         }
     }
 
     private func forget() { (captured, ghosts, pending) = ([:], [:], LoomRowMotionPlan()) }
 }
 
+private extension LoomRowMotionPolicy {
+    var preset: String { curveName == "easeInEaseOut" ? "easeInOut" : curveName }
+    func timing(_ name: String) -> LoomAnimationTiming { LoomAnimationTiming(kind: .timing(name), duration: duration, delay: 0) }
+}
+
+private extension LoomView {
+    func hostedViews(in row: Element) -> [LoomHostView] {
+        LoomRowLayers.hosted(in: row, outside: [], parent: \.superview, layer: nativeView(for:)).filter { $0.superview === self }
+    }
+
+    func settledFrame(of hosted: LoomHostView) -> CGRect { element(mounting: hosted).map(rect) ?? hosted.frame }
+
+    func hostedGhost(of row: Element) -> SimpleLayer? {
+        let ghost = SimpleLayer()
+        ghost.zPosition = 1
+        for hosted in hostedViews(in: row) where !hosted.isHidden {
+            guard let picture = hosted.picture(in: hosted.bounds) else { continue }
+            let layer = SimpleLayer(frame: hosted.shownFrame)
+            (layer.contents, layer.opacity) = (picture, Float(hosted.shownOpacity))
+            (layer.cornerRadius, layer.maskedCorners, layer.masksToBounds) = (hosted.cornerRadius, hosted.maskedCorners, hosted.masksToBounds)
+            ghost.addSublayer(layer)
+        }
+        return ghost.sublayers == nil ? nil : ghost
+    }
+
+    func rowCapture(of row: Element) -> LoomRowCapture {
+        let shown = surface.shownFrame(of: row)
+        let natives = hostedViews(in: row).map { (ObjectIdentifier($0), settledFrame(of: $0).offsetBy(dx: 0, dy: $0.slid?.y ?? 0)) }
+        return LoomRowCapture(frame: shown.frame, wasClipping: shown.isClipped, drawnFrames: [:], nativeFrames: Dictionary(uniqueKeysWithValues: natives), inner: [:])
+    }
+}
+
 public extension LoomView {
     func pinRows(to source: LoomView?) { surface.pinRows(of: source?.surface) }
     func holdRowPins() { surface.holdRowPins() }
-    func releaseRowPins(_ policy: LoomRowMotionPolicy?) { surface.releaseRowPins(duration: policy?.duration ?? 0, timing: .named(policy?.curveName ?? "easeOut")) }
+    func releaseRowPins(_ policy: LoomRowMotionPolicy?) { surface.releaseRowPins(duration: policy?.duration ?? 0, timing: .named(policy?.preset ?? "easeOut")) }
 
     func slideViewport(by offset: CGFloat, duration: Double, timing: LoomTiming) {
         guard offset != 0 else { return }
@@ -75,6 +126,13 @@ public extension LoomView {
 }
 
 private extension LoomHostView {
+    func ride(from offset: CGFloat, fades: Bool, along policy: LoomRowMotionPolicy) {
+        let side = slid?.x ?? 0
+        stopSliding()
+        if side != 0 || abs(offset) > 0.25 { slide(from: CGPoint(x: side, y: offset), policy.timing(policy.preset), completion: nil) }
+        if fades { fade(from: 0, to: Double(alphaValue), policy.timing("easeOut"), completion: nil) }
+    }
+
     func slideOn(by offset: CGFloat, _ duration: Double, _ timing: LoomTiming) {
         let kind: LoomAnimationTiming.Kind
         switch timing {

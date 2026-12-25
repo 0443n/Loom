@@ -97,6 +97,10 @@ package struct LoomRowEntry: OptionSet {
         guard contains(.enters), let offset else { return nil }
         return target.offsetBy(dx: 0, dy: offset * down)
     }
+
+    package func nativeStart(of native: AnyObject, in captured: LoomRowCapture?) -> CGRect? {
+        contains(.stays) && !contains(.enters) ? captured?.nativeFrames[ObjectIdentifier(native)] : nil
+    }
 }
 
 package struct LoomRowKeepMargin {

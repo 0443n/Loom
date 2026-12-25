@@ -1394,17 +1394,25 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         round(host, clips.rounded.compactMap { $0.radius(filling: frame) }.max() ?? 0)
     }
 
-    func hostedClips(of element: Element, at frame: CGRect, roundsItself: Bool, inStrips: Bool) -> (viewport: CGRect?, rounded: [LoomRoundedClip]) {
-        var viewport: CGRect?, rounded: [LoomRoundedClip] = []
+    func clips(of view: LoomHostView, slid: CGPoint) -> (viewport: CGRect?, rounded: [LoomRoundedClip])? {
+        guard let element = element(mounting: view) else { return nil }
+        let isLayer = view is LoomLayerView, frame = place(of: element).offsetBy(dx: slid.x, dy: slid.y)
+        let clips = hostedClips(of: element, at: frame, roundsItself: !isLayer, inStrips: isLayer || slots?.clipsToScrollViewport(element) == true, slid: slid)
+        return (clips.viewport, isLayer ? clips.rounded : clips.rounded.filter { $0.radius(filling: frame) == nil })
+    }
+
+    func hostedClips(of element: Element, at frame: CGRect, roundsItself: Bool, inStrips: Bool, slid: CGPoint = .zero) -> (viewport: CGRect?, rounded: [LoomRoundedClip]) {
+        var slid = slid, viewport: CGRect?, rounded: [LoomRoundedClip] = []
         func round(by owner: Element, _ bounds: CGRect) {
             guard let clip = roundedClip(of: owner, bounds), clip.cuts(frame) else { return }
             rounded.append(clip)
         }
         if element.kind == .media, roundsItself || element.style.clip { round(by: element, frame) }
         for ancestor in hostedPath(of: element).dropFirst() {
+            if ancestor.kind == .scroll { slid = .zero }
             let clip = HostedClipPlan.clip(of: ancestor, viewports: inStrips)
             guard ancestor.kind == .scroll || clip != nil else { continue }
-            let bounds = place(of: ancestor)
+            let bounds = place(of: ancestor).offsetBy(dx: slid.x, dy: slid.y)
             viewport = viewport?.intersection(bounds) ?? bounds
             if clip == .bounds { round(by: ancestor, bounds) }
         }

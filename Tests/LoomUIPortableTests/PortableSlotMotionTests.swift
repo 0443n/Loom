@@ -413,7 +413,7 @@ final class PortableSlotMotionTests: XCTestCase {
         try shows(40, 70)
         one.slide(from: CGPoint(x: 0, y: 30), Self.linear, completion: nil)
         XCTAssertEqual(one.shownFrame, one.frame.offsetBy(dx: 0, dy: 30))
-        XCTAssertEqual(one.shownClips.viewport, one.viewport)
+        XCTAssertEqual(one.shownClips.viewport, one.viewport?.offsetBy(dx: 0, dy: 30))
     }
 
     func testTheClipOfThePageStaysWhileAViewSlides() throws {

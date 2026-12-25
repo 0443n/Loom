@@ -127,8 +127,9 @@ public extension LoomHostView {
     var isAnimatingKeyframes: Bool { (backing as? LoomViewLayer)?.keyframes != nil }
 
     var shownClips: (viewport: CGRect?, rounded: [LoomRoundedClip]) {
-        guard let followed = (backing as? LoomViewLayer)?.runs?.pose.followed else { return lagging(viewport, roundedClips) }
-        return lagging(followed.viewport ?? viewport, roundedClips.map { $0.moved(to: LoomRect($0.rect).applying(followed.transform).cgRect) })
+        let followed = (backing as? LoomViewLayer)?.runs?.pose.followed
+        if followed == nil, clipLag == nil, let slid, let clips = (superview as? LoomView)?.clips(of: self, slid: slid) { return clips }
+        return lagging(followed?.viewport ?? viewport, followed.map { place in roundedClips.map { $0.moved(to: LoomRect($0.rect).applying(place.transform).cgRect) } } ?? roundedClips)
     }
 
     private func lagging(_ viewport: CGRect?, _ rounded: [LoomRoundedClip]) -> (viewport: CGRect?, rounded: [LoomRoundedClip]) {
