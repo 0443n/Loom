@@ -4309,7 +4309,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 focus(nil)
                 return
             case nil:
-                if (name == "left" || name == "right"), isBusy(e) { return }
+                if LoomFocusedControlKey.consumesWhenBusy(name), isBusy(e) { return }
             }
         }
         if name == "escape" { focus(nil) } else { super.keyDown(with: event) }
