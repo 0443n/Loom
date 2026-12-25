@@ -296,6 +296,39 @@ final class PortableHostMembersTests: XCTestCase {
         XCTAssertGreaterThan(text.frame.height, wide)
     }
 
+    func testAttributedTextContentFilterAndMutableAlignment() throws {
+        typealias Label = LoomCoreTextBackend.Label
+        let font = LoomFont.systemFont(ofSize: 13), black = LoomColor(red: 0, green: 0, blue: 0, alpha: 1)
+        let label = Label("Wide line\nx", font: font, color: black)
+        let text = LoomAttributedText(frame: .zero, alignment: .leading, usesNativeFontSmoothing: false)
+        window.root.addSubview(text)
+        text.setContentFilter(nil)
+        text.update(label, width: 100, lineLimit: 3, alignment: .center)
+        let loom = try XCTUnwrap(text.subviews.first as? LoomView)
+        let centered = try XCTUnwrap(loom.hostTextRegistry?.entry("text")?.layout)
+        XCTAssertEqual(centered.lines.count, 2)
+        let centerX = try XCTUnwrap(centered.origins.last?.x)
+        XCTAssertGreaterThan(centerX, 0)
+        text.update(label, width: 100, lineLimit: 3, alignment: .trailing)
+        let trailingX = try XCTUnwrap(loom.hostTextRegistry?.entry("text")?.layout.origins.last?.x)
+        XCTAssertEqual(trailingX, centerX * 2, accuracy: 0.5)
+        text.update(label, width: 100, lineLimit: 3, alignment: .center)
+        text.resize(80)
+        let resized = try XCTUnwrap(loom.hostTextRegistry?.entry("text")?.layout)
+        XCTAssertEqual(resized.lines.count, 2)
+        XCTAssertGreaterThan(try XCTUnwrap(resized.origins.last?.x), 0)
+        XCTAssertNil(loom.theme.hostTextContentFilter)
+        let hidden = LoomHostTextContentFilter(id: "hide") { pixels, _, _, _ in
+            for index in pixels.indices { pixels[index] = 0 }
+        }
+        text.setContentFilter(hidden)
+        text.update(label, width: 90, lineLimit: 3, alignment: .center)
+        XCTAssertEqual(loom.theme.hostTextContentFilter?.id, AnyHashable("hide"))
+        text.setContentFilter(nil)
+        text.update(label, width: 95, lineLimit: 3, alignment: .center)
+        XCTAssertNil(loom.theme.hostTextContentFilter)
+    }
+
     func testAnArtworkKnowsWhetherThePointerIsOverIt() throws {
         let artwork = Artwork(), view = try view("Media(\"art\").frame(width: 30, height: 30)", layers: { _ in nil })
         view.hostedLayers = { _ in artwork }
