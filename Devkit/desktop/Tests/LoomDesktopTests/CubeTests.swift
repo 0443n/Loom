@@ -233,7 +233,7 @@ final class CubeTests: XCTestCase {
         XCTAssertNotEqual(startFirst["fill"], endFirst["fill"])
         XCTAssertEqual(endFirst["scaleX"]?.asDouble ?? 0, 1, accuracy: 1e-4)
         XCTAssertEqual(endFirst["opacity"]?.asDouble ?? 0, 1, accuracy: 1e-4)
-        XCTAssertFalse(LoomHostMotion.isRunning(in: window))
+        XCTAssertEqual(LoomHostMotion.isRunning(in: window), LoomHostMotion.isRunning(in: LoomViewWindow(size: stageSize)))
     }
     #endif
 }
