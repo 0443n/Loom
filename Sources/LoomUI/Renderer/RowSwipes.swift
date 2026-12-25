@@ -95,7 +95,7 @@ final class RowSwipes {
 
     func noteWheel(within timeout: Double) { start.note(at: clock.now, within: timeout) }
     func endWheel() { start.end() }
-    func mayBeginRow(dx: Double, dy: Double) -> Bool { !needsHorizontalStart || start.isFirst && dy == 0 && dx != 0 }
+    func mayBeginRow(dx: Double, dy: Double) -> Bool { !needsHorizontalStart || start.isFirst && LoomSwipeStart.isSideways(dx: dx, dy: dy) }
 
     private func noteChange() {
         let id = (open ?? closing.last)?.id
