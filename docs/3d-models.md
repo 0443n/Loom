@@ -57,7 +57,7 @@ Model3DAsset (shared, cached in ModelLibrary) ──▶ AnimationPlayer3D (per n
 |---|---|
 | `LoomView(…, models:)` (a `LoomModelAssetSource`: `modelAssetScope`, `modelPayloadData(named:)`) | Per-view source, set when the view is created; used for plugin packages. When set, it is the only source for that view; assets are cached under its scope (a package digest, for example). |
 | `Loom3D.registerModel(name:payload:)`, `Loom3D.registerModelPayload(name:data:)` | Registers a model for app-trusted documents. |
-| `Loom3D.modelLoader` | Asynchronous loader for app-trusted documents: called with a name, answers with payload bytes. At most 64 requests per scene; the scene redraws when the model arrives. |
+| `Loom3D.modelLoader` | Asynchronous loader for app-trusted documents: called with a name, answers with payload bytes. At most 64 requests per scene; the scene redraws when the model arrives. LoomDesktop asks it too. |
 | `Loom3D.unregisterModel(name:)`, `Loom3D.clearModelCache()` | Removes a registration or empties the shared cache. |
 
 Model names are 1–200 bytes. Below app trust, a view without a `models` source resolves no models.
