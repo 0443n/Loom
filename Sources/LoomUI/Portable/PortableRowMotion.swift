@@ -117,7 +117,7 @@ private extension LoomView {
         ghost.zPosition = 1
         for hosted in views where !hosted.isHidden {
             let clips = hosted.shownClips, whole = hosted.shownFrame, shown = whole.intersection(clips.viewport ?? whole).intersection(frame)
-            guard !shown.isEmpty, let picture = hosted.picture(in: hosted.bounds) else { continue }
+            guard !shown.isEmpty, let picture = hosted.picture(in: CGRect(origin: .zero, size: hosted.playedFrame.size)) else { continue }
             var layer = SimpleLayer(frame: whole)
             (layer.contents, layer.opacity) = (picture, Float(hosted.shownOpacity))
             (layer.cornerRadius, layer.maskedCorners, layer.masksToBounds) = (hosted.cornerRadius, hosted.maskedCorners, hosted.masksToBounds)

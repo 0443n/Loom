@@ -284,7 +284,7 @@ open class SimpleLayer: LoomHostLayer {
     }
 
     private var playedBounds: CGRect? {
-        guard case let .rect(played)? = runs?.pose.plain("bounds", over: .rect(bounds)) else { return nil }
+        guard case let .rect(played)? = runs?.pose.plain("bounds", over: .rect(CGRect(origin: bounds.origin, size: restingFrame.size))) else { return nil }
         return CGRect(origin: played.origin, size: CGSize(width: max(0, played.size.width), height: max(0, played.size.height)))
     }
 
@@ -304,7 +304,7 @@ open class SimpleLayer: LoomHostLayer {
         guard let pose = runs?.pose else { return restingFrame }
         var at = restingPosition
         let size = playedBounds?.size ?? restingFrame.size
-        if case let .point(played)? = pose.plain("position", over: .point(position)) { at = played }
+        if case let .point(played)? = pose.plain("position", over: .point(at)) { at = played }
         return CGRect(x: at.x - anchorPoint.x * size.width, y: at.y - anchorPoint.y * size.height, width: size.width, height: size.height)
     }
     private var transformScale: CGSize { CGSize(width: hypot(placedTransform.a, placedTransform.b), height: hypot(placedTransform.c, placedTransform.d)) }

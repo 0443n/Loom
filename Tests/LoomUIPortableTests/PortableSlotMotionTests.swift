@@ -486,10 +486,45 @@ final class PortableSlotMotionTests: XCTestCase {
         XCTAssertEqual(inner.shownFrame, CGRect(x: 5, y: 5, width: 10, height: 10))
         layer.animatePosition(from: layer.position, to: layer.position, duration: 0.1)
         assertEqual(one.shownFrame, 10, 50, 90, 50)
+        layer.apply(Self.linear, keyPath: "cornerRadius", from: CGFloat(0), to: CGFloat(0))
+        assertEqual(one.shownFrame, 10, 50, 90, 50)
+        layer.apply(Self.linear, keyPath: "bounds", from: CGRect.zero, to: CGRect.zero, key: "own", additive: true)
+        assertEqual(layer.shownFrame, 10, 50, 90, 50)
+        layer.apply(Self.linear, keyPath: "bounds", to: layer.bounds)
+        XCTAssertEqual(layer.shownFrame.width, 90, accuracy: 0.01)
         layer.removeAnimation(forKey: "bounds")
         XCTAssertEqual(one.shownFrame.size, one.frame.size)
         wait(0.31)
         assertEqual(one.paintedPicture?.frame, 0, 0, 120, 80)
+    }
+
+    func testAViewThatGrowsWhileItComesInKeepsItsPath() throws {
+        let (one, _) = hosts()
+        let view = try screen("""
+        state step = 1
+        state side = 0
+        ZStack(alignment: .topLeading) {
+            if step > 1 { Media("one").frame(width: 80 + side, height: 40 + side).transition("slideRight/0.4/linear|") }
+        }.padding(20).frame(width: 300, height: 300)
+        """) { _, _ in LoomHostedControl(one) }
+        show(2, in: view)
+        set("side", 40, in: view, Self.linear)
+        assertEqual(one.shownFrame, 100, 20, 80, 40)
+        wait(0.1)
+        assertEqual(one.shownFrame, 80, 20, 90, 50)
+        wait(0.31)
+        XCTAssertEqual(one.shownFrame, one.frame)
+    }
+
+    func testAViewThatGoesToAnEmptyPlaceShrinksFromWhereItIs() {
+        for place in [CGRect.null, CGRect(x: 0, y: 0, width: -20, height: CGFloat.infinity)] {
+            let one = LoomHostView(frame: CGRect(x: 10, y: 20, width: 80, height: 40))
+            LoomViewSlot(one).move(to: place, curve: Self.linear)
+            XCTAssertEqual(one.frame, .zero)
+            assertEqual(one.shownFrame, 10, 20, 80, 40, "\(place)")
+            wait(0.1)
+            assertEqual(one.shownFrame, 7.5, 15, 60, 30, "\(place)")
+        }
     }
 
     func testAViewThatLeavesTheScreenDoesNotGoOnGrowing() throws {

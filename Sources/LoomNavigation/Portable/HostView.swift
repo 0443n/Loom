@@ -513,8 +513,8 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         stopGrowing()
         frame = next
         guard let timing, timing.duration > 0 else { return }
-        if shown.origin != next.origin { slide(from: CGPoint(x: shown.minX - next.minX, y: shown.minY - next.minY), timing, completion: nil) }
-        if shown.size != next.size { grow(from: CGSize(width: shown.width - next.width, height: shown.height - next.height), timing) }
+        if shown.origin != frame.origin { slide(from: CGPoint(x: shown.minX - frame.minX, y: shown.minY - frame.minY), timing, completion: nil) }
+        if shown.size != frame.size { grow(from: CGSize(width: shown.width - frame.width, height: shown.height - frame.height), timing) }
     }
 
     public func slide(from offset: CGPoint, _ timing: LoomAnimationTiming, completion: ((Bool) -> Void)?) {

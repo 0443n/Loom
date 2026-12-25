@@ -466,6 +466,16 @@ final class PortableRowMotionTests: XCTestCase {
         XCTAssertNotNil(whole.picture)
     }
 
+    func testThePictureOfAViewThatShrinksInARemovedRowHasTheSizeThatIsShown() throws {
+        let view = try view(), motion = try motion(), layer = try XCTUnwrap(view.layer), hosted = try XCTUnwrap(try hosted(2, in: view).last)
+        LoomViewSlot(hosted).move(to: CGRect(origin: hosted.frame.origin, size: CGSize(width: 10, height: 20)), curve: LoomCurve(kind: .timing("linear"), duration: 0.4, delay: 0))
+        pass(0.1)
+        change(view, motion, LoomRowMotionPlan(slides: true, fadeOut: [2])) { show([1, 3], in: view) }
+        let card = try XCTUnwrap(layer.sublayers?.last?.sublayers?.last), drawn = card.sublayers?.first ?? card, picture = try XCTUnwrap(drawn.picture)
+        XCTAssertEqual(drawn.frame.width, 17.5, accuracy: 0.01)
+        XCTAssertEqual(CGFloat(picture.width) / CGFloat(picture.height), 17.5 / 20, accuracy: 0.05)
+    }
+
     func testAPartThatMovesItselfIsNotHeldASecondTime() throws {
         let view = try view(Self.message), motion = try motion()
         try XCTUnwrap(view.surface as? Surface).moving = ["foot"]
