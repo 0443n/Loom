@@ -63,6 +63,9 @@ extension LoomCoreTextBackend.Label {
         let ink = ink(scale: scale)
         let pen = CGPoint(x: floorToScreenPixels(scale, size.width / 2 - ink.midX), y: floorToScreenPixels(scale, size.height / 2 - ink.midY))
         let origin = CGPoint(x: pen.x - start.x, y: CGFloat(plan.height) / scale - pen.y - start.y)
+        if let backend = LoomPictureBackends.current as? LoomContextPictureBackend {
+            return backend.image(of: layout, in: CGRect(x: -origin.x, y: -origin.y, width: CGFloat(plan.width) / scale, height: CGFloat(plan.height) / scale), scale: scale)
+        }
         return (LoomPictureBackends.current as? LoomTextPictureBackend)?.image(of: [LoomPlacedText(layout: layout, origin: origin)], width: plan.width, height: plan.height, scale: scale)
     }
 

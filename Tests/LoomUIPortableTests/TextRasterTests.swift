@@ -61,6 +61,26 @@ final class TextRasterTests: XCTestCase {
         XCTAssertNil(LoomCoreTextBackend.Label("", font: font).centeredPicture(size: CGSize(width: 40, height: 30), scale: 2))
     }
 
+    private final class ThreadedBackend: LoomTextPictureBackend, LoomContextPictureBackend {
+        var frames: [CGRect] = []
+        func image(of picture: LoomVectorPicture) -> LoomPixelImage? { nil }
+        func image(of texts: [LoomPlacedText], width: Int, height: Int, scale: CGFloat) -> LoomPixelImage? { nil }
+        func image(of ink: LoomInkScene, region: CGRect, scale: CGFloat) -> LoomPixelImage? { nil }
+        func image(of text: LoomHostTextLayout, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? {
+            frames.append(frame)
+            return LoomRasterSpace.context(width: Int(frame.width * scale), height: Int(frame.height * scale))?.makeImage()
+        }
+    }
+
+    func testACentredLineIsDrawnByTheBackendThatWorksOnEveryThread() throws {
+        let label = LoomCoreTextBackend.Label("Ag", font: font, color: .black), size = CGSize(width: 40, height: 30), threaded = ThreadedBackend()
+        XCTAssertNotNil(label.centeredPicture(size: size, scale: 2))
+        LoomPictureBackends.current = threaded
+        XCTAssertNotNil(label.centeredPicture(size: size, scale: 2))
+        let origin = try XCTUnwrap(backend.calls.first?.texts.first).origin
+        XCTAssertEqual(threaded.frames, [CGRect(x: -origin.x, y: -origin.y, width: 40, height: 30)])
+    }
+
     func testTextThatCannotBeDrawnRightGivesNoImage() throws {
         let size = CGSize(width: 40, height: 30), plain = LoomCoreTextBackend.Label("Abc", font: font), span = LoomCoreTextBackend.Label.Span("2", font: font)
         var raised = span, marked = span, spaced = span, thick = span
