@@ -319,6 +319,7 @@ final class Painter {
         }
         if !wallpapers.isEmpty { wallpapers = wallpapers.filter { $0.value.turn >= oldest } }
         if !restless.isEmpty { restless = restless.filter { $0.value >= oldest } }
+        if !refused.isEmpty { refused = refused.filter { $0.value.turn >= oldest } }
         if portableFills.finish(turn: oldest) { again(1.0 / 60) }
         if let ring = focusRing?() {
             canvas.fill(ring.frame, Radii(ring.radius).clamped(ring.frame.size), nil, border: 2, borderInk: palette.ink(.token("accent"), "accent").faded(0.6))
@@ -674,6 +675,8 @@ final class Painter {
     var needsWindow = false
     private var blurDepth = 0
     private var restless: [ObjectIdentifier: Int] = [:]
+    private var refused: [ObjectIdentifier: (turn: Int, blends: Int)] = [:]
+    private var blends = 0
     private var maskOwner: Element?
     private var isCopying = false
 
@@ -849,20 +852,37 @@ final class Painter {
         }
         let (seen, scrolled) = (showsGuarded, strips.count)
         let turns = !c.t.isEven && (look.blend == nil || !c.t.isStraight)
+        if look.blend != nil { blends += 1 }
+        let id = ObjectIdentifier(e), blendsBefore = blends
+        var isRefused = false
+        if bend != nil { blends = 0 }
+        defer {
+            if bend != nil {
+                if !isCopying {
+                    if isRefused || refused[id]?.blends == blends {
+                        refused[id] = (turn, blends)
+                    } else if refused.removeValue(forKey: id) != nil {
+                        again(1.0 / 60)
+                    }
+                }
+                blends += blendsBefore
+            }
+        }
         func drawsTurned(_ c: Canvas) -> Bool {
-            if let bend {
+            if let bend, !isRefused, refused[id] == nil {
                 let outer = needsWindow, reads = !c.isFlat && c.t.isStraight, parts = held.count
                 needsWindow = false
                 let tilted = c.tilted(visible, bounds, bend) { canvas, visible in
                     content(canvas, visible)
                     return !(reads && needsWindow)
                 }
-                let staysInPlace = reads && needsWindow
+                let staysInPlace = reads && needsWindow, mixes = blends > 0 && !needsWindow && !isCopying
                 needsWindow = outer || needsWindow
                 if tilted { return true }
                 rewind(seen, scrolled)
                 held.removeSubrange(parts...)
                 if staysInPlace { return false }
+                (isRefused, blends) = (mixes, 0)
             }
             guard turns else { return false }
             if c.turned(visible, content) { return true }
