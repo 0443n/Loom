@@ -70,6 +70,7 @@ extension Screen: LoomViewSurface {
         try self.init(document: request.document, title: request.document.title, size: .zero, state: request.state, rightToLeft: LoomNavigationStage.rightToLeft,
                       palette: Palette(request.context.theme), libraries: request.context.libraries, trust: request.trust, fallback: request.environment)
         maximumElements = request.context.maximumElements
+        painter.nativeControls = request.context.nativeControls
         startsSourcesOnOpen = false
         paintsBackground = false
         keepsTheme = true
@@ -577,6 +578,7 @@ final class DesktopStage: LoomWindowSystem {
             }
         }
         LoomTypesetEditor.copiesText = { Screen.copy($0) }
+        _ = TextQueries.install
         if LoomPictureBackends.current == nil { LoomPictureBackends.current = PicturePixels() }
         if let palette = try? Palette(file: nil, name: "Day") { LoomTextShapers.current = LabelShaper(palette) }
         LoomHostMotion.now = { LoomHostClock.now + Desktop.ahead }

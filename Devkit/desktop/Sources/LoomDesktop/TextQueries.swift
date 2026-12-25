@@ -1,3 +1,4 @@
+import CLoomHost
 import Foundation
 import LoomCore
 import LoomGeometry
@@ -79,7 +80,11 @@ struct TextQueries {
     }
 
     private static let unhosted = DispatchQueue(label: "loom.desktop.unhosted-text")
-    private static let unhostedType = try? Typesetter(palette: Palette(file: nil, name: "light"), images: Images(icons: nil, media: nil))
+    private static let unhostedType = try? makeUnhosted()
+
+    private static func makeUnhosted() throws -> Typesetter {
+        try Typesetter(palette: Palette(file: nil, name: "light"), images: Images(icons: nil, media: nil))
+    }
 
     static let install: Void = {
         typealias Query = (TextQueries, [Value]) -> Value
@@ -93,11 +98,18 @@ struct TextQueries {
             LoomStandardLibrary.environmentQueries[name] = { args, environment in
                 if let type = (environment as? Environment)?.type { return query(TextQueries(type), args) }
                 if let answer = known?(args, environment), answer != .null { return answer }
+                func answer(_ type: Typesetter) -> Value {
+                    let measures = ["text.measure", "text.size", "text.drawingSize"].contains(name)
+                    return (measures ? LoomTextMeasure.hostMeasurement(name, args, layout: type) : nil) ?? query(TextQueries(type), args)
+                }
+                if loom_ink_begin() {
+                    defer { loom_ink_end() }
+                    return (try? makeUnhosted()).map(answer) ?? .null
+                }
                 return unhosted.sync {
                     guard let type = unhostedType else { return .null }
                     defer { type.sweep() }
-                    let measures = ["text.measure", "text.size", "text.drawingSize"].contains(name)
-                    return (measures ? LoomTextMeasure.hostMeasurement(name, args, layout: type) : nil) ?? query(TextQueries(type), args)
+                    return answer(type)
                 }
             }
         }

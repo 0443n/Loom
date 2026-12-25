@@ -317,6 +317,12 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         weak var view: LoomHostView?
         let masked: Bool
     }
+    private var followedOpacity: [ObjectIdentifier: FollowedOpacity] = [:]
+
+    private struct FollowedOpacity {
+        weak var view: LoomHostView?
+        let levels: [Double]
+    }
     var controlTimelines: [ObjectIdentifier: LoomControlTimeline] = [:]
     var controlTimelineStop: (() -> Void)?
     public var allowsHitTest: ((CGPoint) -> Bool)?
@@ -863,6 +869,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     private func makeSlots() {
+        for element in mounted { slots?.host(of: element)?.hostView.map { round($0, 0); resetOpacity(of: $0) } }
         slots = nil
         mounted = []
         guard media != nil || !childDocuments.isEmpty else { return }
@@ -938,12 +945,13 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         let hasLayers = hostedLayers != nil, filter = hostedLayerFilter, hasSlots = slots != nil
         var live = mounted
         var count = 0
-        var layers: [Element] = []
+        var layers: [Element] = [], layered: Set<ObjectIdentifier>?
         layers.reserveCapacity(mountedLayers.count)
+        func takesLayer(_ element: Element) -> Bool { layered?.contains(ObjectIdentifier(element)) ?? (hasLayers && filter?(element) ?? true) }
         func visit(_ element: Element) {
             guard !element.style.hidden else { return }
             if element.kind == .media {
-                if hasLayers, filter?(element) ?? true { layers.append(element) }
+                if takesLayer(element) { layers.append(element) }
                 else if hasSlots, released[ObjectIdentifier(element)]?.element !== element {
                     if count == live.count { live.append(element) }
                     else if live[count] !== element { live[count] = element }
@@ -953,17 +961,25 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             for child in element.children where element.hostsChosenAlternative(child) { visit(child) }
         }
         visit(runtime.root)
+        if let hostedLayers {
+            mountHostedLayers(layers, factory: hostedLayers)
+            if hasSlots, mountedLayers.count != layers.count {
+                layered = Set(mountedLayers.lazy.map { ObjectIdentifier($0.element) })
+                count = 0
+                visit(runtime.root)
+            }
+        }
         if count < live.count { live.removeLast(live.count - count) }
         if let slots { mountSlots(live, in: slots) }
-        if let hostedLayers { mountHostedLayers(layers, factory: hostedLayers) }
-        else { syncNativePlayback() }
+        stackHostedViews()
+        if hasLayers { syncHostedPlayback() } else { syncNativePlayback() }
     }
 
     private func mountSlots(_ live: [Element], in slots: LoomNativeSlotRegistry) {
         if !mounted.isEmpty, !mounted.elementsEqual(live, by: ===) {
             let kept = Set(live.lazy.map(ObjectIdentifier.init))
             for element in mounted where !kept.contains(ObjectIdentifier(element)) {
-                slots.host(of: element)?.hostView.map { round($0, 0) }
+                slots.host(of: element)?.hostView.map { round($0, 0); resetOpacity(of: $0) }
                 slots.unmount(element)
                 controlTimelines[ObjectIdentifier(element)] = nil
             }
@@ -971,11 +987,25 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         mounted = live
         for element in live {
             let control = slots.mount(element, frame: rect(of: element), theme: theme)
-            slots.host(of: element)?.hostView.map { round($0, hostedRadius(of: element)) }
+            slots.host(of: element)?.hostView.map { view in
+                round(view, hostedRadius(of: element))
+                if control?.followsAncestorOpacity == true { followOpacity(view, of: element) }
+            }
             guard element.style.keyframes != nil || !controlTimelines.isEmpty,
                   let animated = control as? LoomNativeAnimatedControl else { continue }
             syncControlTimeline(animated, element, id: ObjectIdentifier(element))
         }
+    }
+
+    func stackHostedViews() {
+        guard nativesFollowPaintOrder else { return }
+        let ranks = HostedPaintOrder(from: runtime.root, hosts: { $0.kind == .media }, isDrawn: { _ in false }).ranks
+        let placed = mounted.map { ($0, slots?.host(of: $0)?.hostView) } + mountedLayers.map { ($0.element, $0.view) }
+        let hosted = placed.compactMap { element, view -> (rank: Int, view: LoomHostView)? in
+            guard let view, view.superview === self else { return nil }
+            return ranks[ObjectIdentifier(element)].map { ($0, view) }
+        }
+        HostedPaintOrder.restacked(subviews, hosted: hosted)?.forEach(addSubview)
     }
 
     private func hostedRadius(of element: Element) -> CGFloat {
@@ -988,6 +1018,27 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             _ = plan.addBounds(bounds, radius: HostedClipPlan.radius(own, in: bounds.size, unlimited: false), uniform: true, continuous: false)
             return max(radius, plan.frameRadius ?? 0)
         }
+    }
+
+    func followOpacity(_ view: LoomHostView, of element: Element) {
+        guard runtime.hasOpacity else { return }
+        let id = ObjectIdentifier(view), known = followedOpacity[id].flatMap { $0.view === view ? $0.levels : nil }
+        let path = sequence(first: element, next: \.parent), levels = path.map { Double(min(1, max(0, $0.style.opacity))) }
+        guard levels != known else { return }
+        followedOpacity[id] = FollowedOpacity(view: view, levels: levels)
+        let level = levels.reduce(1, *), previous = known?.reduce(1, *)
+        guard level != previous ?? 1 else { return }
+        guard let known, known.count == levels.count,
+              let style = zip(path, zip(known, levels)).first(where: { $1.0 != $1.1 })?.0.style, style.animation > 0 else {
+            view.alphaValue = CGFloat(level)
+            return
+        }
+        view.fade(from: view.shownOpacity, to: level, style.animationCurve ?? LoomCurve(kind: .timing("default"), duration: style.animation, delay: 0), completion: nil)
+    }
+
+    func resetOpacity(of view: LoomHostView) {
+        guard followedOpacity.removeValue(forKey: ObjectIdentifier(view))?.view === view else { return }
+        view.alphaValue = 1
     }
 
     private func round(_ view: LoomHostView, _ radius: CGFloat) {
