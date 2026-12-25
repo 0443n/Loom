@@ -402,7 +402,7 @@ final class LoomRippleLayer: CALayer {
 extension LoomView {
     func beginRipple(_ e: Element, at p: CGPoint) {
         endRipple()
-        guard let ref = e.style.ripple ?? (e.defaultFeedback ? .token("track") : nil), !e.style.disabled, let host = e.renderObject as? CALayer,
+        guard let ref = LoomPressFeedback.rippleColor(of: e, defaultFeedback: e.defaultFeedback), let host = e.renderObject as? CALayer,
               let color = renderer.theme.colorOrNil(ref) else { return }
         activeRipple = LoomRippleLayer.grow(in: host, at: host.convert(p, from: content), color: color)
         if let ripple = activeRipple, ripple.cornerRadius == 0, e.style.pathData.isEmpty, let radii = LoomCornerRadii(e.style.corners, fallback: e.style.cornerRadius) {
