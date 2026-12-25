@@ -115,13 +115,7 @@ struct LoomHostedDocument<Host: LoomHitWalkHost> {
         guard let (e, local) = hit(point, where: isClickable) else { return false }
         if runtime.hasBusy, e.isInBusySubtree { return false }
         if e.kind == .toggle {
-            let flipped = Value.bool(e.style.value == 0)
-            if e.style.binding != nil {
-                runtime.writeBinding(e, flipped)
-            } else if let change = e.style.onChange {
-                runtime.perform(action: change, on: e, arguments: [flipped], directInput: true)
-                return true
-            }
+            if runtime.write(.bool(e.style.value == 0), to: e, directInput: true), e.style.binding == nil { return true }
             if let action = e.style.onTap { runtime.perform(action: action, on: e, arguments: [], directInput: true) }
             return true
         }

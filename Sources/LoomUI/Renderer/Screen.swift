@@ -1810,7 +1810,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 startScrub(e)
                 if !SeekBar.isLive(e), let at = self.local(p, in: e) {
                     painter.scrub = (e, fraction(e, at: at))
-                    scrub(e, .move, nil)
+                    runtime.reportScrub(.move, of: e)
                 }
                 return
             }
@@ -2197,12 +2197,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         switch SeekBar.dragStep(for: e, fraction: f, preview: preview) {
         case .none: break
         case let .seekLive(value):
-            if let event = scrubState.updateHoverValue(on: e, to: preview) { emitHover(event) }
+            if let event = scrubState.updateHoverValue(on: e, to: preview) { runtime.report(event) }
             change(e, .double(value))
         case let .seekPreview(fraction, value):
-            if let event = scrubState.updateHoverValue(on: e, to: value) { emitHover(event) }
+            if let event = scrubState.updateHoverValue(on: e, to: value) { runtime.report(event) }
             painter.scrub = (e, fraction)
-            scrub(e, .move, value)
+            runtime.reportScrub(.move, value, of: e)
             loom_host_redraw()
         case let .knob(value), let .step(value):
             change(e, .double(value))
@@ -2235,18 +2235,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         SeekBar.scrubValue(e, atX: local.x, width: e.frame.width, trackFraction: trackFraction)
     }
 
-    private func scrub(_ e: Element, _ phase: LoomSeekBar.Phase, _ value: Double?) {
-        guard let action = e.style.onScrub, !e.style.disabled else { return }
-        runtime.perform(action: action, on: e, arguments: [.string(phase.rawValue), value.map { .double($0) } ?? .null])
-    }
-
-    private func emitHover(_ event: LoomScrubState.HoverEvent) {
-        runtime.perform(action: event.action, on: event.element, arguments: [.string("hover"), event.value.map { .double($0) } ?? .null])
-    }
-
     private func startScrub(_ e: Element) {
         if let action = scrubState.start(e, rowKey: LoomLazyAnchor.rowKey(above: e, in: runtime)) {
-            runtime.perform(action: action, on: e, arguments: [.string("start"), .null])
+            runtime.reportScrub(.start, of: e, to: action)
         }
     }
 
@@ -2256,17 +2247,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         case .none: return
         case let .endOnly(e, action):
             guard fieldIsVisible(e) else { return }
-            runtime.perform(action: action, on: e, arguments: [.string("end"), .null])
+            runtime.reportScrub(.end, of: e, to: action)
         case .finish:
             guard let e = drag, let local = local(p, in: e) else { return }
             switch SeekBar.releaseStep(for: e) {
             case .knob:
                 slide(e, p)
-                scrub(e, .end, nil)
+                runtime.reportScrub(.end, of: e)
             case let .track(emitsTrailingMove):
-                scrub(e, .end, nil)
+                runtime.reportScrub(.end, of: e)
                 change(e, .double(SeekBar.value(for: e.style, fraction: fraction(e, at: local))))
-                if emitsTrailingMove { scrub(e, .move, nil) }
+                if emitsTrailingMove { runtime.reportScrub(.move, of: e) }
             case .vertical:
                 guard let slider = VerticalSlider(e), knobGrab == nil, CGRect(origin: .zero, size: e.frame.size).contains(local) else { return }
                 let s = e.style, span = s.maxValue - s.minValue
@@ -2302,7 +2293,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func hoverScrub(_ found: LoomHoverTargets.Target?, at p: CGPoint?) -> Bool {
         guard runtime.scrubHandlers || scrubState.hasHover, !holdsSeekBar else { return false }
         let events = scrubState.moveHover(to: found?.element, value: found.flatMap { e, _ in p.flatMap { scrubValue(e, under: $0) } })
-        for event in events { emitHover(event) }
+        events.forEach(runtime.report)
         return !events.isEmpty
     }
 
@@ -2806,11 +2797,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard session.awaitsRows else { return }
         session.buildAllRows()
         relayout()
-    }
-
-    func firePage(_ pager: Element, position: CGFloat, animated: Bool) {
-        guard let action = pager.style.onPage else { return }
-        runtime.perform(action: action, on: pager, arguments: [.double(Double(position)), .bool(animated)])
     }
 
     private static func chain(_ e: Element) -> UnfoldFirstSequence<Element> { sequence(first: e) { $0.parent } }

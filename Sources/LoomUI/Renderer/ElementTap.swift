@@ -46,15 +46,7 @@ extension Screen {
         var found: Element?
         runtime.root.forEachDescendant { if found == nil, $0.style.id == id { found = $0 } }
         guard let found, Field.takes(found), !found.style.disabled else { return false }
-        let value = Value.string(found.style.text + text)
-        if found.style.binding != nil {
-            runtime.writeBinding(found, value)
-        } else if let action = found.style.onChange {
-            runtime.perform(action: action, on: found, arguments: [value])
-        } else {
-            return false
-        }
-        return true
+        return runtime.write(.string(found.style.text + text), to: found)
     }
 
     public func scrollFirst(by distance: Double) {

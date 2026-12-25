@@ -50,13 +50,7 @@ extension LoomView {
         guard AutomationActionPolicy.canType(visible: automationVisible(element), disabled: element.style.disabled,
                                              isTextField: element.kind == .textField || element.kind == .searchField,
                                              hasBindingOrChange: element.style.binding != nil || element.style.onChange != nil) else { return false }
-        let value = Value.string(element.style.text + input)
-        if element.style.binding != nil {
-            runtime.writeBinding(element, value)
-        } else if let action = element.style.onChange {
-            runtime.perform(action: action, on: element, arguments: [value])
-        }
-        return true
+        return runtime.write(.string(element.style.text + input), to: element)
     }
 
     func activate(_ e: Element, directInput: Bool = false, action: Int32? = nil, at local: CGPoint? = nil, turning side: Bool? = nil) {

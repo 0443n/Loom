@@ -3630,7 +3630,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 return
             }
             if LoomSeekBar.hasKnob(e) {
-                scrub(e, .start, nil)
+                startScrub(e)
                 slide(e, local)
                 return
             }
@@ -3643,10 +3643,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                     let start = screenPoint(layer.bounds.minX)
                     sliderTrack = (start, screenPoint(layer.bounds.maxX).x - start.x, renderer.interfaceScale)
                 }
-                scrub(e, .start, nil)
+                startScrub(e)
                 if let l = e.renderObject as? BarLayer, let bar = l.linear, !bar.live {
                     bar.scrub(bar.fraction(atX: local.x, bounds: l.bounds, scale: l.contentsScale), bounds: l.bounds, scale: l.contentsScale)
-                    scrub(e, .move, nil)
+                    runtime.reportScrub(.move, of: e)
                 }
                 return
             }
@@ -3869,7 +3869,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         case let .endOnly(target, action):
             if let layer = heldLayer, layer === target.renderObject, layer.owner === target {
                 if let bar = layer.linear, bar.scrubbing != nil { bar.scrub(nil, bounds: layer.bounds, scale: layer.contentsScale) }
-                runtime.perform(action: action, on: target, arguments: [.string("end"), .null])
+                runtime.reportScrub(.end, of: target, to: action)
             }
         case .finish:
             if let e = heldSlider, let l = e.renderObject as? CALayer {
@@ -3881,18 +3881,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                     }
                 case let .track(emitsMove):
                     let local = sliderPoint(event.locationInWindow, in: l)
-                    scrub(e, .end, nil)
+                    runtime.reportScrub(.end, of: e)
                     if let b = l as? BarLayer, let bar = b.linear {
                         let f = Double(bar.fraction(atX: local.x, bounds: b.bounds, scale: b.contentsScale))
                         if bar.scrubbing != nil { bar.scrub(nil, bounds: b.bounds, scale: b.contentsScale) }
                         setSlider(e, LoomSeekBar.value(for: e.style, fraction: f))
-                        if emitsMove { scrub(e, .move, nil) }
+                        if emitsMove { runtime.reportScrub(.move, of: e) }
                     } else {
                         slide(e, local)
                     }
                 case .knob:
                     slide(e, l.convert(convert(event.locationInWindow, from: nil), from: content))
-                    scrub(e, .end, nil)
+                    runtime.reportScrub(.end, of: e)
                 case .none: break
                 }
             }
@@ -4020,19 +4020,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return (e.renderObject as? SegmentsLayer)?.slotFrames ?? []
     }
 
-    private func scrub(_ e: Element, _ phase: LoomSeekBar.Phase, _ value: Double?) {
-        if phase == .start {
-            guard let action = scrubState.start(e, rowKey: lazyRowKey(above: e)) else { return }
-            sliderScrubLayer = e.renderObject as? BarLayer
-            runtime.perform(action: action, on: e, arguments: [.string(phase.rawValue), value.map { .double($0) } ?? .null])
-            return
-        }
-        guard let a = e.style.onScrub, !e.style.disabled else { return }
-        runtime.perform(action: a, on: e, arguments: [.string(phase.rawValue), value.map { .double($0) } ?? .null])
-    }
-
-    private func emitHover(_ event: LoomScrubState.HoverEvent) {
-        runtime.perform(action: event.action, on: event.element, arguments: [.string("hover"), event.value.map { .double($0) } ?? .null])
+    private func startScrub(_ e: Element) {
+        guard let action = scrubState.start(e, rowKey: lazyRowKey(above: e)) else { return }
+        sliderScrubLayer = e.renderObject as? BarLayer
+        runtime.reportScrub(.start, of: e, to: action)
     }
 
     private func sliderLocal(_ e: Element, _ p: CGPoint) -> CGPoint? {
@@ -4057,7 +4048,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func updateScrubHover(_ found: LoomHoverTargets.Target?, at p: CGPoint?) {
         let value = found.flatMap { e, local in p.map { scrubValue(e, sliderLocal(e, $0) ?? local) } }
-        for event in scrubState.moveHover(to: found?.element, value: value) { emitHover(event) }
+        for event in scrubState.moveHover(to: found?.element, value: value) { runtime.report(event) }
     }
 
     private func slide(_ e: Element, _ local: CGPoint) {
@@ -4069,11 +4060,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             case .none: return
             case let .seekPreview(fraction, value):
                 guard dragging === e else { return }
-                if let event = scrubState.updateHoverValue(on: e, to: value) { emitHover(event) }
-                if e.style.onScrub != nil { scrub(e, .move, value) }
+                if let event = scrubState.updateHoverValue(on: e, to: value) { runtime.report(event) }
+                runtime.reportScrub(.move, value, of: e)
                 bar.scrub(CGFloat(fraction), bounds: l.bounds, scale: l.contentsScale)
             case let .seekLive(value):
-                if dragging === e, let event = scrubState.updateHoverValue(on: e, to: preview) { emitHover(event) }
+                if dragging === e, let event = scrubState.updateHoverValue(on: e, to: preview) { runtime.report(event) }
                 setSlider(e, value)
             case .knob, .step: break
             }
@@ -4090,7 +4081,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         switch LoomSeekBar.dragStep(for: e, fraction: f, preview: preview) {
         case .none: return
         case let .seekLive(value), let .knob(value), let .step(value): setSlider(e, value)
-        case let .seekPreview(_, value): if e.style.onScrub != nil { scrub(e, .move, value) }
+        case let .seekPreview(_, value): runtime.reportScrub(.move, value, of: e)
         }
     }
 
@@ -4125,11 +4116,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func setSlider(_ e: Element, _ value: Double) {
         guard !e.style.disabled else { return }
-        if e.style.binding != nil {
-            runtime.writeBinding(e, .double(value))
-        } else if let a = e.style.onChange {
-            runtime.perform(action: a, on: e, arguments: [.double(value)])
-        }
+        runtime.write(.double(value), to: e)
     }
 
     public override func scrollWheel(with event: NSEvent) {

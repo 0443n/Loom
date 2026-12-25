@@ -8,19 +8,9 @@ enum LoomNativeControlChange {
             if let action = e.style.onRemove { runtime.perform(action: action, on: e, arguments: [removed]) }
             return
         }
-        if let entered = entered(value, in: e) {
-            if e.style.binding != nil {
-                runtime.writeBinding(e, entered, newValue: value)
-            } else if let action = e.style.onChange {
-                runtime.perform(action: action, on: e, arguments: [value])
-            }
-            return
-        }
-        if e.style.binding != nil {
-            runtime.writeBinding(e, value)
-        } else if let action = e.style.onChange {
-            runtime.perform(action: action, on: e, arguments: [value])
-        } else if e.kind == .toggle || e.kind == .segments, let action = e.style.onTap {
+        let entered = entered(value, in: e)
+        if runtime.write(value, to: e, storing: entered) || entered != nil { return }
+        if e.kind == .toggle || e.kind == .segments, let action = e.style.onTap {
             runtime.perform(action: action, on: e, arguments: e.kind == .toggle ? tapPoint(e) : [value])
         } else if let owner = sequence(first: e, next: \.parent).dropFirst().first(where: { $0.style.onTap != nil }), let action = owner.style.onTap {
             runtime.perform(action: action, on: owner, arguments: tapPoint(owner))

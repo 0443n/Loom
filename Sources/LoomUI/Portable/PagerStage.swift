@@ -140,15 +140,11 @@ extension PagerStage {
         e.pagerOffset = 0
         e.revealAnimationFrom = from
         if target != selected {
-            if e.style.binding != nil {
-                runtime.writeBinding(e, .int(target))
-            } else if let a = e.style.onChange {
-                #if LOOM_PORTABLE
-                runtime.perform(action: a, on: e, arguments: [.int(target)], directInput: true)
-                #else
-                runtime.perform(action: a, on: e, arguments: [.int(target)])
-                #endif
-            }
+            #if LOOM_PORTABLE
+            runtime.write(.int(target), to: e, directInput: true)
+            #else
+            runtime.write(.int(target), to: e)
+            #endif
             firePage(e, position: CGFloat(target), animated: true, flush: false)
             updateNow()
             if e.selectedPage == target { return }
@@ -196,8 +192,8 @@ extension PagerStage {
     }
 
     private func firePage(_ e: Element, position: CGFloat, animated: Bool, flush: Bool = true) {
-        guard let a = e.style.onPage else { return }
-        runtime.perform(action: a, on: e, arguments: [.double(Double(position)), .bool(animated)])
+        guard e.style.onPage != nil else { return }
+        runtime.reportPage(of: e, position: position, animated: animated)
         if flush, runtime.hasPendingChanges { updateNow() }
     }
 }

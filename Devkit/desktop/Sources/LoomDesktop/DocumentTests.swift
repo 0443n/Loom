@@ -408,15 +408,7 @@ private final class DesktopTestScreen: LoomTestScreen {
 
     func enter(_ text: String, into element: Element) -> Bool {
         if !element.style.secretField.isEmpty { return screen.type(text, intoSecretField: element) }
-        let value = Value.string(element.style.text + text)
-        if element.style.binding != nil {
-            runtime.writeBinding(element, value)
-        } else if let action = element.style.onChange {
-            runtime.perform(action: action, on: element, arguments: [value])
-        } else {
-            return false
-        }
-        return true
+        return runtime.write(.string(element.style.text + text), to: element)
     }
 
     func scroll(_ element: Element, by distance: Double) {

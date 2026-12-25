@@ -12,11 +12,7 @@ extension LoomHostedField {
             secret(.string(text()))
             return nil
         }
-        if field.style.binding != nil {
-            source.writeBinding(field, .string(text()))
-        } else if let change = field.style.onChange {
-            source.perform(action: change, on: field, arguments: [.string(text())])
-        }
+        source.write(.string(text()), to: field)
         guard current() else { return nil }
         let binding = field.style.binding
         let bound = binding.map { source.slots[Int($0)].text } ?? field.style.text

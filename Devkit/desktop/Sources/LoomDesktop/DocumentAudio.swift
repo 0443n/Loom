@@ -14,7 +14,7 @@ final class HostAudio: LoomAudioDevice {
         #if !(os(Windows) && LOOM_PLATFORM_SERVICES)
         loom_host_attend { RunLoopAlarm.attend { _ = RunLoop.main.run(mode: .default, before: .distantPast) } }
         #endif
-        LoomAudioTimers.shared = HostAudioTimers()
+        LoomAudioTimers.shared = LoomAudioDispatchTimers(queue: DispatchQueue(label: "loom.audio.timers"), wake: loom_host_signal)
         LoomAudioMixer.makeDevice = { mixer in
             HostAudio.mixer = mixer
             return HostAudio()
@@ -42,31 +42,5 @@ final class HostAudio: LoomAudioDevice {
     }
 
     func pause() { loom_audio_pause() }
-}
-
-final class HostAudioTimers: LoomAudioScheduling {
-    private let queue = DispatchQueue(label: "loom.audio.timers")
-
-    func schedule(after seconds: Double, _ work: @escaping () -> Void) -> () -> Void { start(seconds, repeating: .infinity, work) }
-    func schedule(every seconds: Double, _ work: @escaping () -> Void) -> () -> Void { start(seconds, repeating: seconds, work) }
-
-    func main(_ work: @escaping () -> Void) {
-        DispatchQueue.main.async(execute: work)
-        loom_host_signal()
-    }
-
-    private func start(_ delay: Double, repeating interval: Double, _ work: @escaping () -> Void) -> () -> Void {
-        let timer = DispatchSource.makeTimerSource(queue: queue)
-        var cancelled = false
-        timer.schedule(deadline: .now() + delay, repeating: interval)
-        timer.setEventHandler { [weak self] in
-            self?.main { if !cancelled { work() } }
-        }
-        timer.resume()
-        return {
-            cancelled = true
-            timer.cancel()
-        }
-    }
 }
 #endif

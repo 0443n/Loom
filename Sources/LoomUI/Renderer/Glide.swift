@@ -302,7 +302,7 @@ extension Screen {
         pager.pagerOffset = offset
         pager.pagerKeep = LoomPagingState.neighbor(of: selected, offset: Double(offset)) ?? -1
         pager.scrollOffset.x = LayoutEngine.pagerScroll(pager, page: selected, offset: offset, width: width)
-        firePage(pager, position: CGFloat(selected) - offset / width, animated: false)
+        runtime.reportPage(of: pager, position: CGFloat(selected) - offset / width, animated: false)
     }
 
     private func settlePage(_ id: ObjectIdentifier, cancelled: Bool = false) {
@@ -321,14 +321,10 @@ extension Screen {
             pager.pagerKeep = -1
             loom_host_redraw()
         } else if target != selected {
-            if pager.style.binding != nil {
-                runtime.writeBinding(pager, .int(target))
-            } else if let action = pager.style.onChange {
-                runtime.perform(action: action, on: pager, arguments: [.int(target)], directInput: true)
-            }
+            runtime.write(.int(target), to: pager, directInput: true)
             relayout()
         }
-        firePage(pager, position: CGFloat(pager.selectedPage), animated: true)
+        runtime.reportPage(of: pager, position: CGFloat(pager.selectedPage), animated: true)
         loom_host_redraw()
     }
 }
