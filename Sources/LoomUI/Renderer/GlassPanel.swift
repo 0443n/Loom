@@ -14,7 +14,7 @@ struct GlassPanel {
         frost = spec.forceBlur ? Backdrop(blur: dark, tint: spec.customTint ? own ?? .clear : .clear) : Backdrop(glass: dark, tint: own ?? .clear)
         let tint = own ?? palette.ink(.token("card"), "card").opaque(spec.untintedAlpha)
         let base = dark ? Ink(0.17, 0.17, 0.18) : Ink(1, 1, 1)
-        fill = base.mixed(tint.opaque(1), tint.a).opaque(dark ? 0.94 : 0.97)
+        fill = base.mixed(tint.opaque(1), tint.a).opaque(GlassSetting.reducesTransparency ? 1 : dark ? 0.94 : 0.97)
         line = !spec.border ? nil : dark ? Ink(1, 1, 1, 0.12) : Ink(0, 0, 0, 0.06)
     }
 
@@ -39,7 +39,7 @@ extension Painter {
         guard plate == nil, GlassPanel.covers(backdrop) else {
             var radii = own
             if radii.isZero, let radius = (backdrop.fields?["radius"] ?? backdrop.fields?["cornerRadius"])?.asDouble { radii = Radii(radius).clamped(bounds.size) }
-            return c.fill(bounds, radii, plate ?? palette.ink(.token("elevatedBackground"), "card").faded(0.9))
+            return c.fill(bounds, radii, plate ?? palette.ink(.token("elevatedBackground"), "card").faded(GlassSetting.reducesTransparency ? 1 : 0.9))
         }
         let panel = panel(backdrop), radii = panel.radii(own, in: bounds.size)
         if panel.spec.shadow { c.shadow(bounds, radii, dx: 0, dy: 1, blur: 6, Ink(0, 0, 0, 0.12)) }

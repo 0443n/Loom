@@ -38,7 +38,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public let type: Typesetter
     public let images: Images
     public let painter: Painter
-    private var laidOutGlass: GlassBackend?
+    private var laidOutGlass: (backend: GlassBackend, reduced: Bool)?
     var pressingGlass: Element?
     var segmenting: Element?
     var stepping: Element?
@@ -492,10 +492,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             runtime.publishViewSize(size)
         }
         keepElements()
-        let backend = GlassSetting.active
-        if backend != laidOutGlass {
+        let glass = (backend: GlassSetting.active, reduced: GlassSetting.reducesTransparency)
+        if laidOutGlass.map({ $0 != glass }) ?? true {
             if laidOutGlass != nil { runtime.invalidateAllLayout() }
-            laidOutGlass = backend
+            laidOutGlass = glass
         }
         if parent == nil { GlassSetting.report() }
         stepSlides(at: time)

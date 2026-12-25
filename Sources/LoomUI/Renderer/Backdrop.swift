@@ -21,7 +21,7 @@ struct Backdrop {
     let tint: Ink
     let plate: Ink?
 
-    var isBlurred: Bool { plate == nil || !GlassSetting.reducesTransparency }
+    var isBlurred: Bool { !GlassSetting.reducesTransparency }
 
     init(glass isDark: Bool, tint: Ink) {
         (blur, saturation, brightness) = isDark ? (5.5, 1.12, 0) : (5.5, 1.19, 0.055)

@@ -106,6 +106,7 @@ func frame(_ width: Float, _ height: Float, _ scale: Float, _ time: Double) {
     defer { RunLoopAlarm.follow() }
     let size = CGSize(width: Double(width), height: Double(height))
     Desktop.size = size
+    SystemDisplay.followRenderer()
     if let draw = Desktop.draw { return draw(Double(scale)) }
     let now = Desktop.now(at: time)
     Desktop.drawsFrames = true

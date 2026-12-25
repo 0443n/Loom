@@ -203,6 +203,7 @@ typedef struct {
     float advance;
 } LoomLabelMask;
 bool loom_glass_supported(void);
+bool loom_renderer_is_software(void);
 bool loom_glass(LoomGlassProgram program);
 bool loom_glass_content_begin(void);
 bool loom_glass_content_end(float x, float y, uint32_t width, uint32_t height);

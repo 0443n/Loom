@@ -136,12 +136,12 @@ final class HostedTabGroupTests: XCTestCase {
     }
 
     func testTheLensFollowsTheSystemUntilTheAppAnswers() throws {
-        let known = GlassSetting.reducesTransparency
-        defer { GlassSetting.reducesTransparency = known }
+        let known = GlassSetting.systemReducesTransparency
+        defer { GlassSetting.systemReducesTransparency = known }
         LoomTabGroup.lensEnabled = saved.0
         _ = try open()
         for reduced in [true, false] {
-            GlassSetting.reducesTransparency = reduced
+            GlassSetting.systemReducesTransparency = reduced
             show(after: 1)
             XCTAssertEqual(LoomTabGroup.lensEnabled(), !reduced)
         }
@@ -166,9 +166,9 @@ final class HostedTabGroupTests: XCTestCase {
     }
 
     func testTheLensNeedsTheAnswerOfTheAppAndGlassThatWorks() throws {
-        let glass = (GlassSetting.requested, GlassSetting.supported, GlassSetting.reducesTransparency)
-        defer { (GlassSetting.requested, GlassSetting.supported, GlassSetting.reducesTransparency) = glass }
-        (GlassSetting.requested, GlassSetting.supported, GlassSetting.reducesTransparency) = (.gpui, { true }, false)
+        let glass = (GlassSetting.requested, GlassSetting.supported, GlassSetting.systemReducesTransparency)
+        defer { (GlassSetting.requested, GlassSetting.supported, GlassSetting.systemReducesTransparency) = glass }
+        (GlassSetting.requested, GlassSetting.supported, GlassSetting.systemReducesTransparency) = (.gpui, { true }, false)
         var answer = false
         LoomTabGroup.lensEnabled = { answer }
         let hosted = try open(), tabs = try XCTUnwrap(hosted.screen.painter.tabs)
@@ -188,10 +188,10 @@ final class HostedTabGroupTests: XCTestCase {
         GlassSetting.supported = { false }
         click(2)
         XCTAssertFalse(tabs.hasLens, "the app may say yes on a machine that cannot draw glass")
-        (GlassSetting.supported, GlassSetting.reducesTransparency) = ({ true }, true)
+        (GlassSetting.supported, GlassSetting.systemReducesTransparency) = ({ true }, true)
         click(1)
         XCTAssertFalse(tabs.hasLens)
-        GlassSetting.reducesTransparency = false
+        GlassSetting.systemReducesTransparency = false
         hosted.view.runtime.set("group", .record(["selected": .int(3), "reorder": .bool(true), "hidden": .bool(false)]))
         show(after: 0)
         XCTAssertTrue(tabs.hasLens, "an update of the document asks as well")

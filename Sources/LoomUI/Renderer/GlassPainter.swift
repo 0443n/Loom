@@ -25,7 +25,7 @@ extension Painter {
         let backdrop = e.style.desktopBackdrop
         guard GlassPanel.covers(backdrop),
               let (vector, node, inner) = outline(e, c, bounds, frame: frame) else { return }
-        let flat = GlassLook.isBaked(backdrop) ? nil : panel(backdrop)
+        let flat = GlassLook.isBaked(backdrop) && !GlassSetting.reducesTransparency ? nil : panel(backdrop)
         loom_path_begin()
         inner.trace(vector, node)
         loom_path_fill((flat?.fill ?? BakedGlass(backdrop, palette, size: bounds.size).inside).faded(c.alpha).packed, e.style.fillRule == "evenOdd")
