@@ -559,8 +559,8 @@ final class DesktopStage: LoomWindowSystem {
             if view.leaving != "" { Image(view.leaving).tint(view.tint).frame(width: view.pictureWidth, height: view.pictureHeight).margin(leading: view.left + view.pictureX, top: view.top + view.pictureY).accessibility(role: "none") }
             if view.picture != "" { Image(view.picture).tint(view.tint).opacity(view.arrival).frame(width: view.pictureWidth, height: view.pictureHeight).margin(leading: view.left + view.pictureX, top: view.top + view.pictureY).accessibility(role: "none") }
             if view.text != "" { Text(view.text).fontSize(view.fontSize).underline().color(view.ink).lineLimit(1).frame(height: view.textHeight).background(view.paper).margin(leading: view.textX, top: view.textY) }
-            if view.hosts { Media(view.id).frame(width: view.width / view.scaleX, height: view.height / view.scaleY).scale(x: view.scaleX, y: view.scaleY).anchor(.topLeading).margin(leading: view.left, top: view.top) }
-            if view.raises { Media(view.id).frame(width: view.width / view.scaleX, height: view.height / view.scaleY).scale(x: view.scaleX, y: view.scaleY).anchor(.topLeading).margin(leading: view.left, top: view.top).hitThrough().accessibility(role: "none") }
+            if view.hosts { Media(view.id).frame(width: view.ownWidth, height: view.ownHeight).scale(x: view.scaleX, y: view.scaleY).anchor(.topLeading).margin(leading: view.left, top: view.top) }
+            if view.raises { Media(view.id).frame(width: view.ownWidth, height: view.ownHeight).scale(x: view.scaleX, y: view.scaleY).anchor(.topLeading).margin(leading: view.left, top: view.top).hitThrough().accessibility(role: "none") }
         }.frame(width: view.clipWidth, height: view.clipHeight).cornerRadius(topLeading: view.radiusTL, topTrailing: view.radiusTR, bottomLeading: view.radiusBL, bottomTrailing: view.radiusBR).clip().scaleX(view.mirrorX).scaleY(view.mirrorY).rotation(view.turn).opacity(view.opacity).margin(leading: view.x, top: view.y)
     }
     ZStack(alignment: .topLeading) {
@@ -669,6 +669,12 @@ final class DesktopStage: LoomWindowSystem {
         var shift = CGPoint.zero
 
         var masks: Int { mask == nil ? 0 : 1 + (members.lazy.map(\.masks).max() ?? 0) }
+        var ownSize: CGSize {
+            guard scale.width > 0, scale.height > 0 else { return .zero }
+            let size = CGSize(width: frame.width / scale.width, height: frame.height / scale.height)
+            guard let exact = document?.bounds.size, abs(exact.width - size.width) < 1e-6, abs(exact.height - size.height) < 1e-6 else { return size }
+            return exact
+        }
         var all: [Placed] { mask == nil ? [self] : members.flatMap(\.all) }
 
         var inset: CGPoint {
@@ -946,6 +952,7 @@ final class DesktopStage: LoomWindowSystem {
             }
             let ink = Ink(item.fill) ?? .clear
             let rounded = item.corners.radii(item.radius)
+            let own = item.ownSize
             let fields: [String: Value] = [
                 "id": .string(id), "hosts": .bool(hosts), "raises": .bool(raises), "fill": .string(ink.a > 0 ? ink.text : ""), "opacity": .double(item.opacity), "turn": .double(item.turn), "radius": number(item.radius),
                 "radiusTL": number(rounded.topLeft), "radiusTR": number(rounded.topRight), "radiusBL": number(rounded.bottomLeft), "radiusBR": number(rounded.bottomRight),
@@ -954,7 +961,7 @@ final class DesktopStage: LoomWindowSystem {
                 "picture": .string(drawn[id] == nil && painted[id] == nil ? "" : id), "tint": item.picture?.tint.flatMap(Ink.init).map { .string($0.text) } ?? .null,
                 "pictureX": number(pictureFrame.minX), "pictureY": number(pictureFrame.minY), "pictureWidth": number(pictureFrame.width), "pictureHeight": number(pictureFrame.height),
                 "left": number(item.inset.x), "top": number(item.inset.y), "mirrorX": number(item.mirror.x), "mirrorY": number(item.mirror.y), "width": number(item.frame.width), "height": number(item.frame.height),
-                "scaleX": number(item.scale.width), "scaleY": number(item.scale.height),
+                "scaleX": number(item.scale.width), "scaleY": number(item.scale.height), "ownWidth": number(own.width), "ownHeight": number(own.height),
             ]
             return .record(fields.merging(writing(over: item)) { field, _ in field })
         }

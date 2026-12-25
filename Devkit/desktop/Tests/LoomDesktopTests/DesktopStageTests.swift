@@ -2877,6 +2877,21 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(stage.screen.title, "Chat")
     }
 
+    func testADocumentKeepsItsExactSizeAtEveryScale() throws {
+        let own = CGSize(width: 40, height: 33.3), host = LoomLayerHost(document: try LoomCompiler.compile("Rect().fill(.accent)"), size: own, trust: .app), page = LoomHostView(frame: CGRect(origin: .zero, size: size))
+        let box = SimpleLayer(frame: CGRect(x: 100, y: 100, width: 100, height: 100))
+        box.addSublayer(host.layer)
+        try XCTUnwrap(page.layer).addSublayer(box)
+        try show(page)
+        for step in 1...102 {
+            let scale = CGFloat(step) / 103
+            box.setAffineTransform(LoomTransform(scaleX: scale, y: scale))
+            draw()
+            XCTAssertEqual(try XCTUnwrap(shown("hosts").first { $0["hosts"] == .bool(true) }?["scaleX"]?.asDouble), Double(scale), accuracy: 1e-6)
+            XCTAssertEqual((host.view.surface as? Screen)?.size, own, "\(scale)")
+        }
+    }
+
     func testALayerThatLeavesShrinksWithTheDocumentItHolds() throws {
         let host = LoomLayerHost(document: try LoomCompiler.compile("Rect().fill(.accent)"), size: CGSize(width: 40, height: 40), trust: .app), page = LoomHostView(frame: CGRect(origin: .zero, size: size))
         let box = SimpleLayer(frame: CGRect(x: 100, y: 100, width: 100, height: 100))
