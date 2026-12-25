@@ -25,31 +25,36 @@ extension Painter {
         put(block, c, x: bounds.midX - block.size.width / 2, y: bounds.midY - block.size.height / 2)
     }
 
-    private func paint(_ shape: ChartShape, _ plane: ChartPlane, _ outlines: ChartOutlines, _ c: Canvas, highlighting: Bool = false) {
-        let ink = ink(plane.data.series[shape.seriesIndex], shape.seriesIndex).faded(c.alpha), part = shape.seriesIndex * 2
-        let paint = ChartSeriesPaint(type: plane.type, weight: plane.weights[shape.seriesIndex], highlighting: highlighting)
-        if let fillOpacity = paint.fillOpacity, let underlay = shape.underlay {
-            let area = outlines.outline(part + 1, underlay, plane.type, at: c.t)
-            if let top = area.top, top < plane.size.height {
-                loom_gradient(180)
-                loom_gradient_stop(0, ink.faded(fillOpacity * ChartSeriesPaint.fillAlpha * Double(1 - max(0, top) / plane.size.height)).packed)
-                loom_gradient_stop(1, ink.opaque(0).packed)
-                area.draw(ink.packed) { loom_path_fill(ink.packed, false) }
+    private func paint(_ shapes: [ChartShape], _ plane: ChartPlane, _ outlines: ChartOutlines, _ c: Canvas, highlighting: Bool = false) {
+        let paints = shapes.map { ChartSeriesPaint(type: plane.type, weight: plane.weights[$0.seriesIndex], highlighting: highlighting) }
+        func shade(_ shape: ChartShape) -> Ink { ink(plane.data.series[shape.seriesIndex], shape.seriesIndex).faded(c.alpha) }
+        for (shape, paint) in zip(shapes, paints).reversed() {
+            guard let fillOpacity = paint.fillOpacity, let underlay = shape.underlay else { continue }
+            let area = outlines.outline(shape.seriesIndex * 2 + 1, underlay, plane.type, at: c.t)
+            guard let top = area.top, top < plane.size.height else { continue }
+            let ink = shade(shape)
+            loom_gradient(180)
+            loom_gradient_stop(0, ink.faded(fillOpacity * ChartSeriesPaint.fillAlpha * Double(1 - max(0, top) / plane.size.height)).packed)
+            loom_gradient_stop(1, ink.opaque(0).packed)
+            area.draw(ink.packed) { loom_path_fill(ink.packed, false) }
+        }
+        for (shape, paint) in zip(shapes, paints) {
+            let color = shade(shape).faded(paint.opacity).packed
+            outlines.outline(shape.seriesIndex * 2, shape.path, plane.type, at: c.t).draw(color) {
+                if case .line = shape.path {
+                    let width = plane.isPreview ? ChartSeriesPaint.previewLineWidth(plane.type) : ChartSeriesPaint.lineWidth
+                    loom_path_stroke(color, Float(Double(width) * c.t.magnitude), paint.isMitered ? 0 : 1, paint.isMitered ? 0 : 1)
+                } else {
+                    loom_path_fill(color, false)
+                }
             }
         }
-        let color = ink.faded(paint.opacity).packed
-        outlines.outline(part, shape.path, plane.type, at: c.t).draw(color) {
-            if case .line = shape.path {
-                let width = plane.isPreview ? ChartSeriesPaint.previewLineWidth(plane.type) : ChartSeriesPaint.lineWidth
-                loom_path_stroke(color, Float(Double(width) * c.t.magnitude), paint.isMitered ? 0 : 1, paint.isMitered ? 0 : 1)
-            } else {
-                loom_path_fill(color, false)
-            }
+        for shape in shapes {
+            guard let highlight = shape.highlight else { continue }
+            loom_path_begin()
+            ChartSteps(highlight, c.t).send()
+            loom_path_fill(shade(shape).packed, false)
         }
-        guard let highlight = shape.highlight else { return }
-        loom_path_begin()
-        ChartSteps(highlight, c.t).send()
-        loom_path_fill(ink.packed, false)
     }
 
     func chart(_ e: Element, _ c: Canvas, _ bounds: CGRect) {
@@ -83,7 +88,7 @@ extension Painter {
             var c = c
             c.t = Affine.translation(Double(area.minX), Double(area.minY)).then(c.t)
             let highlighting = overlay?.tooltip != nil && (plot.plane.type == .bars || plot.plane.type == .stackedBars)
-            for shape in plot.shapes(hovered: overlay?.tooltip?.index) { self.paint(shape, plot.plane, state.outlines, c, highlighting: highlighting) }
+            paint(plot.shapes(hovered: overlay?.tooltip?.index), plot.plane, state.outlines, c, highlighting: highlighting)
             if plot.plane.type == .pie { self.pie(plot, state, c) }
         }
         if plot.plane.type != .pie { axes(plot, state, c) }
@@ -138,11 +143,17 @@ extension Painter {
     }
 
     private func header(_ plot: ChartPlot, _ state: ChartState, _ c: Canvas, _ bounds: CGRect) {
-        if !plot.title.isEmpty { put(label(plot.title, 14, "bold", palette.ink(nil, "text")), c, centered: CGRect(x: 0, y: -1, width: bounds.width, height: ChartHeaderLayout.height)) }
-        guard state.isZoomed else { return }
-        let layout = ChartHeaderLayout(options: state.options), text = label(layout.zoomLabel, 12, "semibold", palette.ink(nil, layout.glass ? "text" : "accent"))
+        if !plot.title.isEmpty {
+            let title = label(plot.title, 14, "bold", palette.ink(nil, "text"))
+            let frame = ChartHeaderLayout.titleFrame(width: bounds.width, size: title.size)
+            put(title, c, x: frame.minX, y: frame.minY)
+        }
+        let layout = ChartHeaderLayout(options: state.options)
+        let zoom = ChartHeaderZoomPolicy.zoomOut(isEffectivelyZoomed: state.isZoomed, glass: layout.glass, buttonHeight: ChartHeaderLayout.buttonHeight)
+        guard zoom.visible else { return }
+        let text = label(layout.zoomLabel, 12, "semibold", palette.ink(nil, zoom.textRole == .text ? "text" : "accent"))
         let button = ChartHeaderLayout.zoomFrames(size: text.size).button
-        if layout.glass { c.fill(button, Radii(Double(button.height / 2)), tint(\.zoomOutBackground), border: Double(layout.borderWidth), borderInk: tint(\.zoomOutBorder)) }
+        if zoom.glass { c.fill(button, Radii(Double(zoom.cornerRadius)), tint(\.zoomOutBackground), border: Double(layout.borderWidth), borderInk: tint(\.zoomOutBorder)) }
         put(text, c, centered: button)
         state.zoomOut = button
     }
@@ -236,7 +247,7 @@ extension Painter {
             if let miniature = preview.miniature(area.size) {
                 var inner = c
                 inner.t = Affine.translation(Double(area.minX), Double(area.minY)).then(c.t)
-                for shape in miniature.shapes { self.paint(shape, miniature.plane, preview.outlines, inner) }
+                paint(miniature.shapes, miniature.plane, preview.outlines, inner)
             }
             let shade = self.palette.ink(nil, "track").opaque(glass ? Double(ChartPreviewChrome.glassTintAlpha) : 0.4)
             for frame in [chrome.leftTintFrame, chrome.rightTintFrame] { c.fill(frame.offsetBy(dx: area.minX, dy: area.minY), radii, shade) }

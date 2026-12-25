@@ -411,7 +411,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var searchFieldControls = 0
     private var stepSliderTracking: Element?
     private var chartPreviewTracking: Element?
-    private var chartScrubTracking: (element: Element, dragged: Bool)?
+    private var chartScrubTracking: (element: Element, travel: LoomPressTravel)?
     private var chartLegendPressed: ChartLegendPress?
     private weak var hoveredNativeChart: Element?
     private(set) weak var hovered: Element?
@@ -3822,7 +3822,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         if e.kind == .chart, let l = e.renderObject as? ChartLayer {
-            chartScrubTracking = (e, false)
+            chartScrubTracking = (e, LoomPressTravel(from: p))
             l.hover(at: l.convert(p, from: content))
             return
         }
@@ -3925,7 +3925,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         if let tracking = chartScrubTracking {
-            chartScrubTracking?.dragged = true
+            chartScrubTracking?.travel.move(to: p, threshold: LoomPressTravel.dragThreshold)
             if let l = tracking.element.renderObject as? ChartLayer { l.hover(at: l.convert(p, from: content)) }
             return
         }
@@ -3997,7 +3997,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let tracking = chartScrubTracking {
             chartScrubTracking = nil
             let e = tracking.element
-            if !tracking.dragged, let l = e.renderObject as? ChartLayer {
+            if !tracking.travel.isDrag, let l = e.renderObject as? ChartLayer {
                 let pt = l.convert(convert(event.locationInWindow, from: nil), from: content)
                 runtime.performChartClick(l.click(at: pt), on: e)
             }
