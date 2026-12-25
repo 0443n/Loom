@@ -26,7 +26,7 @@ On Linux and Windows `.sound`, `.audio` and `audio.*` play through the default o
 
 ## Live reload
 
-On Linux and Windows `--watch` shows an edit as soon as the file is saved:
+`--watch` shows an edit as soon as the file is saved:
 
 ```sh
 ./LoomDesktop my.loom --watch --mock my.mock.json --prelude prelude.loom
@@ -239,7 +239,7 @@ This fills `assets`. With Telegram's `TelegramLibraries.json` beside the prelude
 
 ## Your own components and screens
 
-On Linux and Windows `--overrides folder` shows a screen with the changes in this folder, by the rules in [overrides](../../docs/overrides.md):
+`--overrides folder` shows a screen with the changes in this folder, by the rules in [overrides](../../docs/overrides.md):
 
 ```sh
 swift run LoomDesktop screens/settings.loom --overrides ~/my-loom
@@ -370,7 +370,7 @@ On Linux x86_64 the package has the host library twice: for every processor, and
 
 ## Check
 
-On Linux and Windows, a capture-enabled build can run [document tests](../../Sources/LoomCompiler/Docs/testing.md) without a window. Pass a screen, its test file or a directory. Each test starts with fresh state, a virtual clock and its own screen. The runner reports failures by file, line and test name. A failed test or an empty selection sets exit status 1.
+A capture-enabled build can run [document tests](../../Sources/LoomCompiler/Docs/testing.md) without a window. Pass a screen, its test file or a directory. Each test starts with fresh state, a virtual clock and its own screen. The runner reports failures by file, line and test name. A failed test or an empty selection sets exit status 1.
 
 ```sh
 ./LoomDesktop --test ../../Sources/LoomCompiler/Docs/recipes/chat.recipe.test.loom --filter "opens at the bottom"
