@@ -611,7 +611,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if session.awaitsRows, [painter.bar.shown, painter.scrolled?.element].contains(where: { $0.map { painter.indicator($0) > 0 && session.awaitsRows(in: $0, size) } == true }) { finishOpening() }
         painter.mediaOffset = clock.mediaOffset
         painter.reducesMotion = reducesMotion
-        painter.tilts.pointer = pointer
         painter.tilts.scale = scale
         painter.focusRing = focused == nil ? nil : { [weak self] in self?.focusRing }
         overlayEffects.start(limit: OverlayEffectPlan.limit(for: runtime.trust), rightToLeft: self.rightToLeft, still: reducesMotion) { [unowned self] in elementFrame($0) }
@@ -1063,6 +1062,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if point == nil { shownCursor = nil }
         var acted = redraws
         pointer = point
+        painter.tilts.pointer = point
         var barHits = ScrollBar.Hits()
         let seeksBar = painter.bar.canShow
         var tooltipHit: (element: Element, local: CGPoint)?
