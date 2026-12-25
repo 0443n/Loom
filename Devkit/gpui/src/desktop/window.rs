@@ -595,6 +595,7 @@ fn code(key: &str, modifiers: Modifiers) -> Option<u32> {
         49 => true,
         55 => modifiers == Modifiers::none(),
         39..49 if cfg!(target_os = "macos") && modifiers.control => true,
+        _ if alt_gr(modifiers) => modifiers.number_of_modifiers() == 2 && matches!(key.as_bytes(), [b'1'..=b'9' | b'-']),
         _ => letter_shortcut(modifiers),
     };
     sent.then_some(at as u32)
@@ -2196,7 +2197,11 @@ mod tests {
             received(&["ctrl-f", "ctrl-shift-j", "ctrl-0", "ctrl-9", "ctrl-,"]),
             [[Received::Key("f", 18)], [Received::Key("j", 19)], [Received::Key("0", 18)], [Received::Key("9", 18)], [Received::Key(",", 18)]]
         );
-        assert!(received(&["f", "shift-f", "1", "alt-f", "ctrl-alt-f", "ctrl-alt-2", "ctrl-."]).iter().all(Vec::is_empty));
+        assert_eq!(
+            received(&["ctrl-alt-1", "ctrl-alt-2", "ctrl-alt-3", "ctrl-alt-4", "ctrl-alt-5", "ctrl-alt-6", "ctrl-alt-7", "ctrl-alt-8", "ctrl-alt-9", "ctrl-alt--"]),
+            ["1", "2", "3", "4", "5", "6", "7", "8", "9", "-"].map(|key| [Received::Key(key, 22)])
+        );
+        assert!(received(&["f", "shift-f", "1", "alt-f", "ctrl-alt-f", "ctrl-alt-0", "ctrl-alt-=", "ctrl-alt-shift-2", "ctrl-."]).iter().all(Vec::is_empty));
         assert!(NAMED.iter().enumerate().all(|(at, name)| NAMED.iter().position(|n| n == name) == Some(at)));
     }
 
@@ -2542,6 +2547,8 @@ mod tests {
             assert_eq!(press("l", Some("ł"), alt_gr), [(0, 0)]);
             assert!(press("2", Some("ˇ"), alt_gr).is_empty(), "a dead key waits for its letter");
             field::loom_host_field(1, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+            assert!(press("2", Some("@"), alt_gr).is_empty());
+            assert!(press("-", Some("\\"), alt_gr).is_empty());
             assert!(press("a", Some("ą"), alt_gr).is_empty(), "the window types into a field");
             assert!(RECEIVED.take().is_empty());
         }
