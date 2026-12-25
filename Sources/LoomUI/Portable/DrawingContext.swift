@@ -6,14 +6,17 @@ import LoomGeometry
 public enum LoomPathFillRule { case winding, evenOdd }
 
 public protocol LoomDrawingContext: AnyObject {
+    var scale: CGFloat { get }
     var boundingBoxOfClipPath: CGRect { get }
     var interpolationQuality: LoomPictureDrawing.Quality { get set }
     func saveGState()
     func restoreGState()
+    func transparencyLayer(_ draw: () -> Void)
     func translateBy(x: CGFloat, y: CGFloat)
     func scaleBy(x: CGFloat, y: CGFloat)
     func concatenate(_ transform: CGAffineTransform)
     func clip(to rect: CGRect)
+    func clip(to rect: CGRect, cornerRadius: CGFloat)
     func clip(to rects: [CGRect])
     func clip(using rule: LoomPathFillRule)
     func addRect(_ rect: CGRect)

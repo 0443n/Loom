@@ -215,5 +215,45 @@ final class BitmapContextTests: XCTestCase {
         context.draw(image, in: wide)
         XCTAssertNotEqual(try colors(context)[0][3], blue)
     }
+
+    func testARoundedClipCutsTheCornersAndHoldsInsideAnotherClip() throws {
+        let cut = try filled { $0.clip(to: CGRect(x: 1, y: 0, width: 4, height: 4), cornerRadius: 2) }
+        XCTAssertEqual(cut, cut.reversed())
+        XCTAssertEqual(cut.map { [$0[0], $0[2], $0[3], $0[5]] }[1], full(0, 1, 1, 0))
+        XCTAssertEqual(cut[0][1], cut[0][4])
+        XCTAssertTrue((1 ..< cut[1][1]).contains(cut[0][1]))
+        XCTAssertEqual(try filled { $0.clip(to: CGRect(x: 1, y: 0, width: 4, height: 4), cornerRadius: 200) }, cut)
+        XCTAssertEqual(try filled { $0.clip(to: CGRect(x: 1, y: 0, width: 4, height: 4), cornerRadius: 0) }[0], full(0, 1, 1, 1, 1, 0, 0, 0))
+        let inner = try filled { $0.clip(to: CGRect(x: 1, y: 0, width: 4, height: 4), cornerRadius: 2); $0.clip(to: CGRect(x: 0, y: 0, width: 2, height: 4)) }
+        XCTAssertEqual(inner, cut.map { Array($0[0 ..< 2]) + full(0, 0, 0, 0, 0, 0) })
+    }
+
+    func testAMaskInsideATransparencyLayerLeavesWhatLiesUnderIt() throws {
+        let context = try context(1), half = SIMD4<UInt8>(0, 0, 0, 128), mask = try picture([[half, none, half, half]])
+        context.setFillColor(LoomColor(red: 0, green: 0, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 2, height: 1))
+        context.transparencyLayer {
+            context.setFillColor(LoomColor(red: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 4, height: 1))
+            context.setBlendMode(.destinationIn)
+            context.translateBy(x: 1, y: 0)
+            context.draw(mask, in: CGRect(x: -1, y: 0, width: 4, height: 1))
+        }
+        XCTAssertEqual(try colors(context)[0][0 ..< 5], [SIMD4(127, 0, 128, 255), blue, SIMD4(0, 0, 128, 128), SIMD4(0, 0, 128, 128), none])
+        context.fill(CGRect(x: 7, y: 0, width: 1, height: 1))
+        XCTAssertEqual(try colors(context)[0][7], blue)
+    }
+
+    func testAClipCutsATransparencyLayerOnce() throws {
+        let row = try filled(1) { context in
+            context.clip(to: CGRect(x: 0, y: 0, width: 2.5, height: 1))
+            context.transparencyLayer { context.fill(page) }
+            context.clip(to: .zero)
+        }
+        XCTAssertEqual(row, [[255, 255, 128, 0, 0, 0, 0, 0]])
+        let scaled = try context()
+        scaled.scaleBy(x: 2, y: -2)
+        XCTAssertEqual(scaled.scale, 2)
+    }
 }
 #endif
