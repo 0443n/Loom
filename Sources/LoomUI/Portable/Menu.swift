@@ -361,7 +361,7 @@ public final class LoomMenuPresenter {
             for affected in levels.dropFirst(index) where affected.hoverTimer != nil { arm(affected, nil) }
             level.entries = entries
             if index + 1 < levels.count { levels[index + 1].parentRow = plan.child }
-            select(level, plan.clearSelection ? nil : plan.selected, reveals: false)
+            select(level, plan.clearSelection || level.selected == nil ? nil : plan.selected, reveals: false)
             if plan.clearHover { hover(level, nil) }
             level.content.runtime.set("items", .list(entries.map { $0.data }))
             resize(level, at: index)
@@ -637,6 +637,7 @@ public final class LoomMenuPresenter {
 
     private func scheduleSubmenu(in level: Level, row: Int) {
         level.submenuTimer = Timer.scheduledTimer(withTimeInterval: LoomMenuPresenter.submenuDelay, repeats: false) { [weak self, weak level] _ in
+            level?.submenuTimer = nil
             guard let self, let level, !self.isClosed, self.row(in: level, at: LoomMenuScreen.pointer) == row else { return }
             self.presentSubmenu(from: level, row: row)
         }

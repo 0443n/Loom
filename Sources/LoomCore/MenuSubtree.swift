@@ -90,7 +90,7 @@ public enum LoomMenuSubtree {
             row.flatMap { row in previous.indices.contains(row) && previous[row].id != .null ? entries.firstIndex { $0.id == previous[row].id } : row }
         }
         var plan = Update(child: moved(childRow), selected: moved(selected))
-        if let row = childRow, plan.child.map({ $0 >= entries.count || !entries[$0].opensSubmenu(titled: previous[row].title, from: previous[row].source) }) != false {
+        if let row = childRow, plan.child.map({ $0 >= entries.count || !entries[$0].enabled || !entries[$0].opensSubmenu(titled: previous[row].title, from: previous[row].source) }) != false {
             plan.dismissFrom = index + 1
         }
         func gained(_ row: Int?) -> Int? {
