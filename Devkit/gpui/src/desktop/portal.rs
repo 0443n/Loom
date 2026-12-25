@@ -28,6 +28,7 @@ mod settings;
 mod shortcuts;
 
 const BUS: &str = "org.freedesktop.DBus";
+const NO_REPLY: &str = "org.freedesktop.DBus.Error.NoReply";
 const SERVICE: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const CHOOSER: &str = "org.freedesktop.portal.FileChooser";
@@ -59,18 +60,28 @@ impl Reply {
     fn finish(self, event: Event, message: Option<&Message>) {
         match self {
             Self::Handle(id) => {
-                let handle = message
-                    .map(Message::body)
-                    .filter(|body| body.data().len() <= HANDLE_LIMIT)
-                    .and_then(|body| body.deserialize::<OwnedObjectPath>().ok());
-                emit(event, 1, id, handle.is_some() as u32, handle.as_ref().map_or("", |path| path.as_str()));
+                let (code, handle) = handle(message);
+                emit(event, 1, id, code, &handle);
             }
             Self::Appearance(id, appeared) => {
-                let appearance = message.and_then(settings::read);
+                let appearance = message.filter(|message| message.message_type() == Type::MethodReturn).and_then(settings::read);
                 appeared(id, appearance.is_some(), appearance.unwrap_or_default());
             }
         }
     }
+}
+
+fn handle(message: Option<&Message>) -> (u32, String) {
+    let Some(message) = message else { return (0, String::new()) };
+    if message.message_type() == Type::Error {
+        let header = message.header();
+        let name = header.error_name().map(|name| name.as_str()).unwrap_or_default();
+        let absent = header.sender().is_some_and(|sender| sender.as_str() == BUS) && name != NO_REPLY;
+        return (if absent || proxy::MISSING.contains(&name) { 0 } else { 2 }, String::new());
+    }
+    let body = message.body();
+    let path = (body.data().len() <= HANDLE_LIMIT).then(|| body.deserialize::<OwnedObjectPath>().ok()).flatten();
+    path.map_or((2, String::new()), |path| (1, path.to_string()))
 }
 
 struct Portal {
@@ -143,9 +154,9 @@ fn receive(event: Event, located: Located, message: &Message) {
     let path = header.path().map(|path| path.as_str()).filter(|path| path.len() <= HANDLE_LIMIT).unwrap_or_default();
     let genuine = portal(|p| is_genuine(message.message_type(), sender, &p.owner)) == Some(true);
     match message.message_type() {
-        kind @ (Type::MethodReturn | Type::Error) if genuine => {
+        Type::MethodReturn | Type::Error if genuine => {
             if let Some(reply) = header.reply_serial().and_then(|serial| portal(|p| p.pending.remove(&serial)).flatten()) {
-                reply.finish(event, (kind == Type::MethodReturn).then_some(message));
+                reply.finish(event, Some(message));
             }
         }
         Type::Signal => match (header.interface().map(|name| name.as_str()), header.member().map(|name| name.as_str())) {
@@ -569,6 +580,30 @@ mod tests {
             assert!(!is_genuine(kind, "", ""));
             assert_eq!(is_genuine(kind, BUS, ":1.7"), kind == Type::Error);
         }
+    }
+
+    #[test]
+    fn a_refusal_differs_from_a_missing_service() {
+        let call = Message::method_call(PATH, "OpenFile").unwrap().build(&()).unwrap();
+        let error = |sender: &str, name: &str| {
+            let error = Message::error(&call.header(), name).unwrap().sender(sender).unwrap().build(&("no",)).unwrap();
+            handle(Some(&error)).0
+        };
+        for name in ["ServiceUnknown", "Spawn.ChildExited", "TimedOut", "AccessDenied"] {
+            assert_eq!(error(BUS, &format!("org.freedesktop.DBus.Error.{name}")), 0, "{name}");
+        }
+        for name in ["UnknownObject", "UnknownInterface", "UnknownMethod"] {
+            assert_eq!(error(":1.7", &format!("org.freedesktop.DBus.Error.{name}")), 0, "{name}");
+        }
+        assert_eq!(error(BUS, NO_REPLY), 2);
+        for name in ["org.freedesktop.portal.Error.NotAllowed", "org.freedesktop.portal.Error.InvalidArgument", "org.freedesktop.DBus.Error.AccessDenied"] {
+            assert_eq!(error(":1.7", name), 2, "{name}");
+        }
+        assert_eq!(handle(None).0, 0);
+        let answer = || Message::method_return(&call.header()).unwrap();
+        let path = ObjectPath::try_from("/request/1").unwrap();
+        assert_eq!(handle(Some(&answer().build(&(path,)).unwrap())), (1, "/request/1".into()));
+        assert_eq!(handle(Some(&answer().build(&(7u32,)).unwrap())).0, 2);
     }
 
     static EVENTS: Mutex<Vec<(u32, u32, u32)>> = Mutex::new(Vec::new());

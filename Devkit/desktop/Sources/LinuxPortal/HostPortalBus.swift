@@ -13,7 +13,7 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
     private let sending = NSLock()
     private var name = ""
     private var lastID: UInt32 = 0
-    private var replies: [UInt32: (String?) -> Void] = [:]
+    private var replies: [UInt32: (chooser: String?, reply: (String?) -> Void)] = [:]
     private var responses: Listeners<PortalFileChooserResponse> = [:]
     private var answers: Listeners<UInt32> = [:]
     private var places: Listeners<PortalLocationUpdate> = [:]
@@ -107,7 +107,7 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
     }
 
     public func send(_ request: PortalFileChooserRequest, reply: @escaping (String?) -> Void) {
-        guard let id = expect(reply) else { return reply(nil) }
+        guard let id = expect(request, reply) else { return reply(nil) }
         sending.withLock {
             for (name, option) in request.options {
                 switch option {
@@ -257,11 +257,16 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
         return lastID
     }
 
-    private func expect(_ reply: @escaping (String?) -> Void) -> UInt32? {
+    func expect(_ request: PortalFileChooserRequest, _ reply: @escaping (String?) -> Void) -> UInt32? {
+        guard case let .string(token)? = request.options["handle_token"] else { return expect(reply) }
+        return expect(chooser: PortalFileChooserRequest.handlePath(sender: uniqueName, token: token), reply)
+    }
+
+    private func expect(chooser: String? = nil, _ reply: @escaping (String?) -> Void) -> UInt32? {
         lock.withLock {
             guard isConnected else { return nil }
             let id = nextID()
-            replies[id] = reply
+            replies[id] = (chooser, reply)
             return id
         }
     }
@@ -321,7 +326,10 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
                 isConnected = true
             }
         case 1:
-            lock.withLock { replies.removeValue(forKey: id) }?(code == 1 ? text : nil)
+            guard let (chooser, reply) = lock.withLock({ replies.removeValue(forKey: id) }) else { return }
+            guard code == 2, let chooser else { return reply(code == 1 ? text : nil) }
+            reply(chooser)
+            notify(\.responses, chooser, PortalFileChooserResponse(code: .max, uris: []))
         case 2:
             lock.withLock { uris.append(text) }
         case 3:
@@ -368,7 +376,7 @@ public final class HostPortalBus: PortalBus, PortalWorkspaceBus, PortalLocationB
                 guard id == 1 else { return (Array(losses.values), [(String?) -> Void](), pending) }
                 defer { replies = [:] }
                 isConnected = false
-                return (Array(losses.values), Array(replies.values), pending)
+                return (Array(losses.values), replies.values.map(\.reply), pending)
             }
             pending.forEach { $0.reply(.failed) }
             handlers.forEach { $0() }
