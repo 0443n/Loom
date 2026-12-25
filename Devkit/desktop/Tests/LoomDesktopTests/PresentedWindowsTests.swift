@@ -28,7 +28,7 @@ final class PresentedWindowsTests: XCTestCase {
     private let presenter = PresentedWindows.shared
 
     override func setUpWithError() throws {
-        DesktopStage.install()
+        DesktopStage.install(presenter: PresentedWindows.shared)
         prepareDesktopText()
         Desktop.retitle = { _ in }
         Desktop.turnFullScreen = { [weak self] in self?.asked.append((Desktop.window.id, $0)) }

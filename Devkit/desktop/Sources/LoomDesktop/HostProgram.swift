@@ -79,7 +79,7 @@ public final class LoomHostProgram {
             Desktop.installSpeller(Speller.make())
         }
         Desktop.followMainQueue()
-        DesktopStage.install()
+        DesktopStage.install(presenter: PresentedWindows.shared)
     }
 
     public func run(_ window: LoomViewWindow, title: String, buttons: CGPoint? = nil) throws -> Bool {

@@ -25,7 +25,6 @@ enum Desktop {
     }
     static var tick: (() -> Double)?
     static var pause: ((Double) -> Void)?
-    static var picturePatience = 5.0
     static var problem: Error?
 
     static func now(at hostTime: Double) -> Double {

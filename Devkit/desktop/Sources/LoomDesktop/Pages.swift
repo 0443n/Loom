@@ -258,7 +258,7 @@ final class Page {
         if let hidden, hidden > 0 { poses[PageSearch.band] = Pose(y: -hidden * PageSearch.height) }
         window.painter.poses = poses
         var look = bar.content(of: content, sections: sections?.spec == nil ? nil : sections?.titles, back: goesBack, in: size.width) { [type = window.type] title, size, weight in
-            type.block(Typesetter.Key(spans: [Span(text: title, face: type.palette.face(FontSpec(size: size, weight: weight)), ink: Ink(0, 0, 0))], width: .infinity, limit: 1)).size.width.rounded(.up)
+            type.oneLine(title, type.palette.face(FontSpec(size: size, weight: weight))).size.width.rounded(.up)
         }
         let values: [String: Value] = [
             "moves": .bool(shown != nil), "leaves": .bool(leaves), "away": .double(Double(away)), "surface": Card.hex(content.background), "fade": Card.hex(content.background.opaque(0)),

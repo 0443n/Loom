@@ -5,18 +5,17 @@ import LoomCore
 enum GlassClock {
     static var override: (() -> Double)?
     static var frameTime = 0.0
-    private static var stamp = ContinuousClock.now
+    private static var stamp = LoomHostClock.now
 
     static func frame(_ time: Double) {
         frameTime = time
-        stamp = ContinuousClock.now
+        stamp = LoomHostClock.now
     }
 
     static func now() -> Double {
         if let override { return override() }
         if GlassHost.capturing { return frameTime }
-        let passed = stamp.duration(to: ContinuousClock.now).components
-        return frameTime + Double(passed.seconds) + Double(passed.attoseconds) * 1e-18
+        return frameTime + LoomHostClock.now - stamp
     }
 }
 

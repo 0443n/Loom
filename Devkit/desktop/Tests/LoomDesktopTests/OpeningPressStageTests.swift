@@ -13,6 +13,7 @@ final class OpeningPressStageTests: XCTestCase {
         var screen: Screen? { nil }
         var shown: [Screen] { [] }
         var stage: DesktopStage? { nil }
+        var announcements = Announcements()
         var redraws = 0
 
         func perform<T>(_ work: () throws -> T) rethrows -> T { try work() }

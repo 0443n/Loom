@@ -42,6 +42,7 @@ final class HostWindow: LoomRenderWindow {
     var isFullScreen: Bool? { place.map { $0.state == .fullScreen } }
     func retitle(_ title: String) { Desktop.retitle(title) }
     func shield(_ isShielded: Bool) { Desktop.shield(isShielded) }
+    func signal() { Desktop.signal() }
     func dragFiles(_ paths: [String], from screen: Screen, picture: () -> (FlightPicture, CGRect)?) -> Bool { Desktop.dragFiles(paths, from: screen, picture: picture) }
 
     var flights: Flights? { screen?.flights }
@@ -205,3 +206,13 @@ extension Desktop {
     static func leaves(_: HostWindow) {}
 }
 #endif
+
+extension Desktop {
+    static func announce(_ text: String) {
+        let window = windows.values.first { $0.perform { Screen.isWindowActive() } } ?? main
+        window.perform {
+            window.announcements.add(text)
+            loom_host_redraw()
+        }
+    }
+}

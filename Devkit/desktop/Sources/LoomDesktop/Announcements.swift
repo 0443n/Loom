@@ -1,4 +1,3 @@
-import CLoomHost
 import LoomCore
 
 struct Announcements {
@@ -28,15 +27,3 @@ struct Announcements {
                 lines.compactMap(\.ends).min())
     }
 }
-
-#if !os(Android)
-extension Desktop {
-    static func announce(_ text: String) {
-        let window = windows.values.first { $0.perform { Screen.isWindowActive() } } ?? main
-        window.perform {
-            window.announcements.add(text)
-            loom_host_redraw()
-        }
-    }
-}
-#endif

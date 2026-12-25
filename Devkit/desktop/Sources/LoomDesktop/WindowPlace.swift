@@ -56,7 +56,7 @@ extension HostWindow {
         guard place != self.place else { return }
         self.place = place
         #if LOOM_PORTABLE
-        stage?.moved(to: place)
+        stage?.moved(fullScreen: place.state == .fullScreen)
         #endif
         placeChanged?(place)
     }

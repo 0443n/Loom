@@ -26,18 +26,9 @@ extension Desktop {
         document.releaseCursor()
         if let (picture, frame) = picture() {
             FileDrag.show(picture, document.placement.bounds(frame))
-        } else if let e = document.heldElement, let picture = document.painter.unpressed({ FlightPicture.taken(of: e, in: document, withPadding: false) }) {
-            FileDrag.show(picture, document.layer(e).then(document.placement).bounds(CGRect(origin: .zero, size: e.layerFrame.size)))
+        } else if let (picture, frame) = document.dragPicture() {
+            FileDrag.show(picture, frame)
         }
         return true
-    }
-}
-
-private extension Painter {
-    func unpressed<T>(_ draw: () -> T) -> T {
-        let kept = (pressed, fades, presses)
-        (pressed, fades, presses) = (nil, PressFades(), PressScales())
-        defer { (pressed, fades, presses) = kept }
-        return draw()
     }
 }

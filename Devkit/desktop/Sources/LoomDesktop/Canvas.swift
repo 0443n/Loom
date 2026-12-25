@@ -63,6 +63,8 @@ struct Gradient {
 }
 
 struct Canvas {
+    static var empty: Canvas { Canvas() }
+
     var t = Affine()
     var alpha = 1.0
     var scale = 1.0

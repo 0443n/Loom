@@ -15,39 +15,11 @@ import LoomSpelling
 #endif
 
 final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
-    struct Probe {
-        var libraries: (LoomLibraries) -> LoomLibraries = { $0 }
-        var prepare: (LoomRuntime) -> Void = { _ in }
-        var diagnostics: LoomDiagnostics?
-        var profiler: LoomProfiler?
-        var keepsSizeSlots = false
-        var moves = false
-    }
-
-    struct Parts {
-        let document: Document
-        let title: String
-        let size: CGSize
-        let theme: Palette
-        let images: Images
-        let environment: Environment
-        let libraries: LoomLibraries
-        let clock: Clock
-        var trust = LoomTrust.app
-        var state: [String: Value] = [:]
-        var updates: [String: Value] = [:]
-        var rightToLeft = false
-        var background: String?
-        var chosenTheme: (() throws -> Palette)?
-        var nativeControls: Set<NodeKind> = []
-        var isFixture = false
-        var probe: Probe?
-        var models: LoomModelAssetSource?
-        var origin: AnyObject?
-    }
-
     let origin: AnyObject?
+    #if !os(Android)
     let models: LoomModelAssetSource?
+    let ownSounds: LoomAudioAssetSource?
+    #endif
     private let probe: Probe?
     private(set) var openedSession: LoomLayoutSession?
     var session: LoomLayoutSession { openedSession ?? open() }
@@ -286,7 +258,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let images = parts.images, document = parts.document
         (self.document, title, state, updates, libraries) = (document, parts.title, parts.state, parts.updates, parts.libraries)
         (size, initialSize, opensRightToLeft, trust) = (parts.size, parts.size, parts.rightToLeft, parts.trust)
-        (origin, models, probe) = (parts.origin, parts.models, parts.probe)
+        (origin, probe) = (parts.origin, parts.probe)
+        #if !os(Android)
+        (models, ownSounds) = (parts.models, parts.sounds)
+        #endif
         (theme, chosenTheme, self.images, environment, clock) = (parts.theme, parts.chosenTheme, images, parts.environment, parts.clock)
         shade = parts.background ?? document.meta["background"]?.asString
         (tooltips, type) = (Tooltips(clock), Typesetter(palette: theme, images: images))
@@ -304,8 +279,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     convenience init(document: Document, title: String, size: CGSize, state: [String: Value], rightToLeft: Bool = false, palette: Palette? = nil, images: Images? = nil, libraries: LoomLibraries = .standard, trust: LoomTrust = .app, fallback: LoomEnvironment? = nil) throws {
         let clock = Clock(), environment = try Environment(nil)
         environment.fallback = fallback
-        self.init(Parts(document: document, title: title, size: size, theme: try palette ?? Palette(file: nil, name: "Day"), images: try images ?? Images(icons: nil, media: nil), environment: environment,
-                        libraries: clock.install(in: libraries, for: document), clock: clock, trust: trust, state: state, rightToLeft: rightToLeft))
+        var parts = Parts(document: document, title: title, size: size, theme: try palette ?? Palette(file: nil, name: "Day"), images: try images ?? Images(icons: nil, media: nil),
+                          environment: environment, libraries: clock.install(in: libraries, for: document), clock: clock)
+        (parts.trust, parts.state, parts.rightToLeft) = (trust, state, rightToLeft)
+        self.init(parts)
     }
 
     func change(_ animation: Double, _ body: (LoomRuntime) -> Void) {
@@ -454,7 +431,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func loomRuntimeWillScheduleActions(_ runtime: LoomRuntime) { LeftTimers.follow(self) }
 
-    func frame(_ size: CGSize, scale: Double, time: Double, on canvas: Canvas = Canvas()) {
+    func frame(_ size: CGSize, scale: Double, time: Double, on canvas: Canvas = .empty) {
         placement = Affine()
         painter.drift = .zero
         frame(size, scale: scale, time: time, on: canvas, visible: .everywhere, rootScreen: self, number: frameNumber &+ 1)

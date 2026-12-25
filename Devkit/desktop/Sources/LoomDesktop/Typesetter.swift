@@ -1087,3 +1087,9 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
         }
     }
 }
+
+extension Typesetter {
+    func oneLine(_ text: String, _ face: Face, _ ink: Ink = Ink(0, 0, 0), width: Double = .infinity) -> TextBlock {
+        block(Key(spans: [Span(text: text, face: face, ink: ink)], width: width, limit: 1))
+    }
+}
