@@ -960,6 +960,27 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(order(), [false, true])
     }
 
+    func testAPartRaisedOverAHostedViewTakesThePressBeforeIt() throws {
+        let source = "ZStack(alignment: .topLeading) { Media(\"slot\").frame(width: 80, height: 80); Rect().frame(width: 10, height: 80).offset(x: 40).dragThreshold(0).onDrag { emit(\"drag\", dx) }.aboveNatives() }.fillWidth().fillHeight()"
+        let content = LoomView(document: try LoomCompiler.compile("Rect().fill(\"#0000ff\").fillWidth().fillHeight().onTap { emit(\"content\") }"), context: context(.standard), trust: .app)
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app)
+        var heard: [String] = []
+        content.onEmit = { name, _ in heard.append(name) }
+        view.onEmit = { name, _ in heard.append(name) }
+        view.media = { _, _ in LoomViewSlot(content) }
+        try show(view)
+        settle()
+        for x in [Float(20), 45, 60] {
+            mouse(0, x, 40, 0, 0, 0)
+            mouse(1, x, 40, 0, 1, 0)
+            mouse(0, x + 1, 40, 1, 0, 0)
+            mouse(2, x + 1, 40, 0, 1, 0)
+        }
+        XCTAssertEqual(heard.filter { $0 == "content" }.count, 2)
+        XCTAssertTrue(heard.contains("drag"))
+        XCTAssertEqual([heard.first, heard.last], ["content", "content"])
+    }
+
     func testRaisedPartsAreDrawnOverAHostedViewThatHasTheCornersOfItsPlace() throws {
         let drew = Desktop.drawsFrames
         defer { Desktop.drawsFrames = drew }

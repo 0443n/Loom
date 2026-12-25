@@ -1175,7 +1175,16 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     private func routedHit(_ point: CGPoint) -> LoomHostView? {
         let local = CGPoint(x: point.x - frame.minX, y: point.y - frame.minY)
-        return routeHit(at: local, overflowing: { nil }, native: { super.hitTest(point, accepting: acceptsNativeHit) })
+        return routeHit(at: local, overflowing: { nil }, native: {
+            let hit = super.hitTest(point, accepting: acceptsNativeHit)
+            return hit.map { liesUnderAnElement($0, at: local) ? self : $0 }
+        })
+    }
+
+    private func liesUnderAnElement(_ hit: LoomHostView, at local: CGPoint) -> Bool {
+        guard hit !== self, runtime.document.uses(.aboveNatives), LoomStillPoses.foregroundHit(runtime.root, local) else { return false }
+        guard let slot = mounted.first(where: { nativeView(for: $0).map(hit.isDescendant) == true }) else { return true }
+        return !sequence(first: slot, next: \.parent).contains { $0.style.aboveNatives }
     }
 
     private func acceptsNativeHit(_ child: LoomHostView, _ hit: LoomHostView) -> Bool {
@@ -1195,7 +1204,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public func loomRuntimeNeedsFlush(_ runtime: LoomRuntime) { enqueue() }
 }
 
-final class LoomStillPoses: LoomHitPoseHost {
+final class LoomStillPoses: LoomPaintedHitHost {
+    static func inHitShape(_ e: Element, _ p: CGPoint) -> Bool { !e.style.roundHit || inHitCircle(e.frame.size, p) }
+
     static func isPosed(_ e: Element) -> Bool {
         let s = e.style
         return s.offsetX != 0 || s.offsetY != 0 || s.rotation != 0 || s.scale != 1 || s.scaleX != 1 || s.scaleY != 1

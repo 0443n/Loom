@@ -85,6 +85,27 @@ final class PortableNativeHitTests: XCTestCase {
         XCTAssertEqual(presses.count, 1)
     }
 
+    func testAnElementAboveTheNativesTakesThePressBeforeThem() throws {
+        let doc = try LoomCompiler.compile("""
+        state raised = false
+        ZStack(alignment: .topLeading) {
+            Media("low").frame(width: 100, height: 60)
+            Rect().frame(width: 10, height: 60).offset(x: 40).onDrag { emit("drag") }.aboveNatives()
+            if raised { Media("high").frame(width: 100, height: 60).aboveNatives() }
+        }
+        """)
+        let low = LoomHostView(), high = LoomHostView()
+        let view = LoomView(document: doc, frame: CGRect(x: 20, y: 30, width: 100, height: 60), media: { element, _ in LoomViewSlot(element.style.image == "low" ? low : high) }, trust: .app)
+        window.root.addSubview(view)
+        view.updateNow()
+        XCTAssertIdentical(window.root.hitTest(CGPoint(x: 30, y: 50)), low)
+        XCTAssertIdentical(window.root.hitTest(CGPoint(x: 65, y: 50)), view)
+        XCTAssertIdentical(window.root.hitTest(CGPoint(x: 75, y: 50)), low)
+        view.runtime.set("raised", .bool(true))
+        view.updateNow()
+        XCTAssertIdentical(window.root.hitTest(CGPoint(x: 65, y: 50)), high)
+    }
+
     func testPassingSlotsRevealLowerViewsAndReleaseRestoresOrdinaryHits() throws {
         let upper = LoomHostView(), lower = LoomHostView()
         let top = LoomViewSlot(upper), bottom = LoomViewSlot(lower)
