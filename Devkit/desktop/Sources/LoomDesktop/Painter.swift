@@ -129,6 +129,7 @@ final class Painter {
     private var liftedCanvas: Canvas?
     var holdsRaised = false
     var holdsContent = false
+    var blendsStandAlone = false
     private var held: [Held] = []
     private var lifted: [Held] = []
     private var front: (root: Element, canvas: Canvas)?
@@ -244,7 +245,7 @@ final class Painter {
     private let loweredPaths: [Bool]
     private let pinsHeaders: Bool
     private let blendPaths: [Bool]
-    private var usesBlend: Bool { !blendPaths.isEmpty }
+    private var usesBlend: Bool { !blendPaths.isEmpty && !blendsStandAlone }
     private var isCutting: Bool?
     private let usesMask: Bool
     private let repeats: Bool
