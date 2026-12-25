@@ -42,6 +42,7 @@ final class TextLayout {
     let boxes: [(frame: CGRect, quote: Int)]
     let face: Face
     let insets: [Double]
+    let indent: LoomFirstLineIndent
     let middles: [Double]
     let bounds: [Range<Int>]
     let cuts: [Range<Int>?]
@@ -84,11 +85,11 @@ final class TextLayout {
         }
         let flowed: [LoomClusterBreaker.Measurer.Line]
         var origins: [CGPoint], size: CGSize, breakWidth = width
+        indent = LoomFirstLineIndent(CGFloat(key.indent), in: width, fromRight: key.indentsFromRight)
         if key.quotes.isEmpty {
-            var flow = LoomTextFlow<LoomClusterBreaker.Measurer.Line>(grid: grid, width: width)
+            var flow = LoomTextFlow<LoomClusterBreaker.Measurer.Line>(grid: grid, width: width, indent: indent)
             breakWidth = key.truncation == .balance && limit == .max ? measurer.balancedWidth(width) : width
-            flow.wrap(measurer, breakWidth: breakWidth,
-                      indent: CGFloat(min(key.indent, max(0, key.width - 1))), limit: limit, clips: key.truncation == .clip) { start, count, room in
+            flow.wrap(measurer, breakWidth: breakWidth, limit: limit, clips: key.truncation == .clip) { start, count, room in
                 let fitted = last(start, count, room)
                 return (fitted.line, fitted.source)
             }
@@ -111,7 +112,7 @@ final class TextLayout {
             let start = line.characterRange.location
             while quote < key.quotes.count, NSMaxRange(key.quotes[quote].range) <= start { quote += 1 }
             let isQuoted = quote < key.quotes.count && key.quotes[quote].range.location <= start
-            let inset = origin.x + (isQuoted ? TextQuoteMetrics.gap : 0)
+            let inset = (key.quotes.isEmpty && start == 0 ? indent.width : origin.x) + (isQuoted ? TextQuoteMetrics.gap : 0)
             let widths = breaker.widths(keeping: [line.characterRange], at: min(breakWidth, .greatestFiniteMagnitude) - inset)
             kept = kept.flatMap { kept in widths.map { max(kept.lowerBound, $0.lowerBound + inset)..<min(kept.upperBound, $0.upperBound + inset) } }
             let room = widths.map { min(width, ceil($0.lowerBound + inset)) }
@@ -289,7 +290,7 @@ final class TextBlock {
         guard widths.indices.contains(line) else { return 0 }
         let start = insets[line], shift = shift(width: width, align: align)
         guard quotes.isEmpty else { return start + shift }
-        let free = Double(size.width) - start - widths[line], isTrailing = isRightToLeft(line) || align == .end
+        let free = Double(layout.indent.free(line, size.width - CGFloat(start) - CGFloat(widths[line]))), isTrailing = isRightToLeft(line) || align == .end
         if fillsWidth, isTrailing { return max(start, width - widths[line]) }
         if isRightToLeft(line) { return start + free }
         switch align {
@@ -417,6 +418,7 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
         var limit = 0
         var truncation = Truncation.end
         var indent = 0.0
+        var indentsFromRight = false
         var lineHeight: Double?
         var base: Face?
         var editing = false
