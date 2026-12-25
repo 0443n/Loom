@@ -574,10 +574,11 @@ impl Drop for Screen {
     }
 }
 
-const NAMED: [&str; 50] = [
+const NAMED: [&str; 55] = [
     "enter", "backspace", "delete", "left", "right", "up", "down", "home", "end", "tab", "escape", "pageup", "pagedown", "a",
     "c", "x", "z", "space", "b", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "w",
-    "y", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "menu",
+    "y", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "menu", ",", "/",
+    "-", "=", "\\",
 ];
 
 fn letter_shortcut(modifiers: Modifiers) -> bool {
@@ -592,7 +593,8 @@ fn code(key: &str, modifiers: Modifiers) -> Option<u32> {
         13..17 => letter_shortcut(modifiers),
         17 => !modifiers.alt && !field::active(),
         49 => true,
-        _ => cfg!(not(target_os = "macos")) && letter_shortcut(modifiers),
+        39..49 if cfg!(target_os = "macos") && modifiers.control => true,
+        _ => letter_shortcut(modifiers),
     };
     sent.then_some(at as u32)
 }
@@ -2143,21 +2145,33 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn command_letters_digits_and_signs_reach_the_screen() {
+        assert_eq!(
+            received(&["cmd-f", "cmd-shift-k", "cmd-alt-1", "cmd-0", "ctrl-2", "cmd-,", "cmd-/"]),
+            [
+                [Received::Key("f", 24)],
+                [Received::Key("k", 25)],
+                [Received::Key("1", 28)],
+                [Received::Key("0", 24)],
+                [Received::Key("2", 2)],
+                [Received::Key(",", 24)],
+                [Received::Key("/", 24)]
+            ]
+        );
+        assert!(received(&["f", "shift-f", "1", ",", "alt-f", "ctrl-f", "cmd-."]).iter().all(Vec::is_empty));
+    }
+
     #[cfg(not(target_os = "macos"))]
     #[test]
-    fn control_letters_and_digits_reach_the_screen() {
+    fn control_letters_digits_and_signs_reach_the_screen() {
         assert_eq!(
-            received(&["ctrl-f", "ctrl-shift-j", "ctrl-0", "ctrl-9"]),
-            [[Received::Key("f", 18)], [Received::Key("j", 19)], [Received::Key("0", 18)], [Received::Key("9", 18)]]
+            received(&["ctrl-f", "ctrl-shift-j", "ctrl-0", "ctrl-9", "ctrl-,"]),
+            [[Received::Key("f", 18)], [Received::Key("j", 19)], [Received::Key("0", 18)], [Received::Key("9", 18)], [Received::Key(",", 18)]]
         );
         assert!(received(&["f", "shift-f", "1", "alt-f", "ctrl-alt-f", "ctrl-alt-2", "ctrl-."]).iter().all(Vec::is_empty));
         assert!(NAMED.iter().enumerate().all(|(at, name)| NAMED.iter().position(|n| n == name) == Some(at)));
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn command_letters_stay_with_the_window_on_macos() {
-        assert!(received(&["cmd-f", "ctrl-f", "cmd-1"]).iter().all(Vec::is_empty));
     }
 
     #[test]
