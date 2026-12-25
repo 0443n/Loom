@@ -221,7 +221,8 @@ extension Screen: LoomViewSurface {
     }
 
     var observesLiveScroll: Bool { hostingView?.observesLiveScroll == true }
-    func liveScrolled(_ e: Element, started: Bool) { hostingView?.liveScrolled(e, started: started) }
+    func liveScrolled(_ e: Element, started: Bool) { hostingView?.liveScrolled(e, started: started, gesture: liveScrollIsGesture) }
+    func isScrollTouched(_ element: Element) -> Bool { Self.touchedScroll === element }
     func isGliding(_ element: Element) -> Bool { glideOwner.map { $0.element === element && $0.time != nil } ?? false }
     func skipNextAppearances() { painter.transitions.quiet = true }
     func shownOpacity(of element: Element) -> Double { painter.animations.shownOpacity(of: element) ?? Look.opacity(element) }
@@ -1303,6 +1304,7 @@ final class DesktopStage: LoomWindowSystem {
     }
 
     func endScroll(_ phase: LoomEventPhase) -> Bool {
+        Screen.touchedScroll = nil
         guard scrolling else { return false }
         (scrolling, gesture) = (false, [])
         cancelRest()
