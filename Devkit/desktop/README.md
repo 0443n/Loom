@@ -282,6 +282,15 @@ When the first window can't open, `run` prints the reason and returns `false`. W
 
 While the program runs, every `LoomPresentedWindow` opens in a system window of its own: `makeKeyAndOrderFront` and `orderFront` show it, `orderOut` and `close` take it away, and `title`, `setFrame` and `toggleFullScreen` act on the open window. `minSize` counts from the next time the window is shown. One shown before `run` opens with the first window. The close button of the system asks `closeInterceptor`, and moves and full screen by the user come back to the window. A window that can't become the key window opens as a pop-up without a border and without the focus, and leaves with the window that had the keys when it opened. The other windows stay, and the program ends with the last of them. `ignoresMouseEvents` works on Linux and does nothing on Windows. On Wayland a program neither knows nor sets the place of a window: a pop-up opens at its place in the active window and doesn't move afterwards, and typed text goes to that window even after the pop-up has become the key window, while shortcuts such as Escape then reach neither of them.
 
+A program with no window and no display, such as the locked down helper of a Loom app, makes a `LoomHostPictures` instead. It installs the software painter and the fonts, runs the document one frame at a size and a scale you give and returns the picture of its first `LoomView` as premultiplied BGRA. Pointer, wheel, keys by name and typed text go in with the same methods as in a window. It opens no window, touches no file and uses no graphics card once it is made; make it before a program gives up its files, because the fonts are read then. A process has one at a time (a second one throws), it belongs to the thread that made it, and links, the cursor, the clipboard and drags of the document go nowhere. Only the first `LoomView` of the window is drawn. `type` puts text in as the keyboard does, character by character, into the field that has the keyboard, and `picture(scale:at:)` takes the clock of the frame, so a test can say what time it is for an animation.
+
+```swift
+let pictures = try LoomHostPictures(size: CGSize(width: 360, height: 520), title: "App")
+pictures.window.root.addSubview(view)           // a LoomView made after the line above
+pictures.pointer(.down, at: CGPoint(x: 10, y: 10))
+let image = pictures.picture(scale: 2)          // 720 x 1040 pixels
+```
+
 Copy the folder `zoneinfo` next to your program to give it newer time zone data than Foundation has. Create `LoomHostProgram` before you use a time zone: ICU reads the folder only once.
 
 On Windows the program needs a manifest that declares it DPI aware. Without one Windows stretches the finished window on a display above 100 %. Embed `windows/LoomDesktop.exe.manifest` or your own, here with its path in `manifest`, and give the main thread the 8 MB stack that LoomDesktop has. Without `/MANIFESTUAC:NO` Swift's linker merges its own `trustInfo` into the manifest in a form that Windows refuses, and the program doesn't start:
