@@ -12,6 +12,4 @@ extension LoomPhysicsPlugin {
     public var activeLetterSets: Int { activePortableLetterSets }
 
     public var letterBodies: Int { portableLetterBodies }
-
-    func endAllLetters() { endAllPortableLetters() }
 }

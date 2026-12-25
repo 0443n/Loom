@@ -10,6 +10,8 @@ public protocol LoomPhysicsHost: LoomFrameDriver {
     var pixelsPerPoint: CGFloat { get }
     var physicsTheme: LoomTheme { get }
     var usesPortableEffects: Bool { get }
+    var isPhysicsFocused: Bool { get }
+    var hasPhysicsWindow: Bool { get }
     func beginPhysicsLetters(_ element: Element) -> LoomPhysicsLetters?
     func physicsPoint(_ point: CGPoint, in container: Element) -> CGPoint?
     func shownPoint(_ point: CGPoint, of container: Element) -> CGPoint
@@ -29,6 +31,8 @@ extension LoomPhysicsHost {
     public var pixelsPerPoint: CGFloat { 2 }
     public var physicsTheme: LoomTheme { .light }
     public var usesPortableEffects: Bool { false }
+    public var isPhysicsFocused: Bool { true }
+    public var hasPhysicsWindow: Bool { false }
     public func beginPhysicsLetters(_ element: Element) -> LoomPhysicsLetters? { nil }
     public func physicsPictureChanged() {}
 }

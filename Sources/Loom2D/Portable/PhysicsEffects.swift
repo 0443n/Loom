@@ -67,17 +67,15 @@ struct PortableLetterSet {
 }
 
 extension LoomPhysicsSimulation {
-    var portableEffectsActive: Bool { host?.usesPortableEffects == true }
-
     public var activePortableLetterSets: Int { portableLetterSets.count }
 
     public var portableLetterBodies: Int { portableLetterSets.reduce(0) { $0 + $1.ids.count } }
 
-    public var portableParticleCount: Int { portableParticles?.count ?? 0 }
+    public var portableParticleCount: Int { particles?.count ?? 0 }
 
     public func particleSamples(in container: Element) -> [P2ParticleSample] {
         guard let target = worlds.first(where: { $0.container === container }),
-              let particles = target.portableParticles,
+              let particles = target.particles,
               particles.count > 0 else { return [] }
         var samples: [P2ParticleSample] = []
         samples.reserveCapacity(particles.count)
@@ -85,45 +83,46 @@ extension LoomPhysicsSimulation {
         return samples
     }
 
-    func emitPortableParticles(_ n: Int, colors: [UInt32] = [], _ make: (Int) -> (x: Float, y: Float, vx: Float, vy: Float)) {
-        guard let host else { return }
+    func emitParticles(_ n: Int, colors: [UInt32] = [], _ make: (Int) -> (x: Float, y: Float, vx: Float, vy: Float)) {
+        guard let host, canEmitParticles() else { return }
+        if host.effectBudget != nil, !admitRun() { return }
         let limit = Loom2D.particleLimit(trust: host.trust, budget: host.effectBudget)
         guard limit > 0 else { return }
         var room = n
         if host.effectBudget != nil {
-            let used = worlds.reduce(0) { $0 + $1.portableParticleCount }
+            let used = worlds.reduce(0) { $0 + ($1.particles?.count ?? 0) }
             room = min(n, max(0, limit - used))
         }
         guard room > 0 else { return }
-        let particles = portableParticles ?? P2Particles(limit: limit)
-        particles.spawn(room, colors: colors, random: { self.random() }, make)
-        stats.particles = particles.count
-        guard particles.count > 0 else {
-            portableParticles = nil
+        let p = particles ?? P2Particles(limit: limit)
+        p.spawn(room, colors: colors, random: { self.random() }, make)
+        stats.particles = p.count
+        guard p.count > 0 else {
+            particles = nil
             return
         }
-        portableParticles = particles
+        particles = p
+        didEmitParticles(p)
         startIfNeeded()
-        host.physicsPictureChanged()
     }
 
-    func stepPortableParticles(_ dt: Float) {
-        guard let particles = portableParticles else { return }
+    func stepParticles(_ dt: Float) {
+        guard let particles else { return }
         particles.step(dt, gravity: config.gravity, floor: config.bounds ? Float(containerSize.height) : nil)
         stats.particles = particles.count
-        if particles.count == 0 { portableParticles = nil }
-        host?.physicsPictureChanged()
+        didStepParticles(particles)
+        if particles.count == 0 { self.particles = nil }
     }
 
-    func releasePortableParticles() {
-        let had = (portableParticles?.count ?? 0) > 0
-        portableParticles?.clear()
-        portableParticles = nil
+    func releaseParticles() {
+        let had = (particles?.count ?? 0) > 0
+        particles?.clear()
+        particles = nil
         stats.particles = 0
-        if had { host?.physicsPictureChanged() }
+        didReleaseParticles(hadParticles: had)
     }
 
-    func performPortableConfetti(_ name: String, _ args: [Value]) -> Bool {
+    func performConfetti(_ name: String, _ args: [Value]) -> Bool {
         guard let host else { return false }
         switch name {
         case "p2d.burst":
@@ -131,13 +130,13 @@ extension LoomPhysicsSimulation {
             let n = P2Confetti.count(args, at: 2, fallback: P2Confetti.burstCount)
             let power = P2Confetti.burstPower(args)
             let colors = P2Confetti.palette(args.count > 4 ? args[4] : .null, theme: host.physicsTheme)
-            emitPortableParticles(n, colors: colors) { _ in
+            emitParticles(n, colors: colors) { _ in
                 P2Confetti.burst(x: x, y: y, power: power, random: { self.random() })
             }
         case "p2d.confetti":
             let n = P2Confetti.count(args, at: 0, fallback: P2Confetti.confettiCount)
             let w = Float(containerSize.width)
-            emitPortableParticles(n) { _ in
+            emitParticles(n) { _ in
                 P2Confetti.confetti(width: w, random: { self.random() })
             }
         default:

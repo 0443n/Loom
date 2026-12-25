@@ -27,6 +27,9 @@ extension LoomView: LoomPhysicsHost {
     }
 
     public var pixelsPerPoint: CGFloat { window?.backingScaleFactor ?? 2 }
+    public var physicsTheme: LoomTheme { theme }
+    public var isPhysicsFocused: Bool { LoomPhysicsPlugin.focused(self) }
+    public var hasPhysicsWindow: Bool { window != nil }
 
     public func beginPhysicsLetters(_ element: Element) -> LoomPhysicsLetters? { beginLetters(element) }
 
@@ -41,42 +44,14 @@ extension LoomPhysicsSimulation.JointRecord {
 }
 
 public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomViewPlugin {
-    enum ContinuousPause: String {
-        case idle, cpu, focus
-    }
-
-    struct ContinuousRun {
-        var active = false
-        var seenActions: UInt64 = 0
-        var idleSeconds: Double = 0
-        var windowSeconds: Double = 0
-        var windowMilliseconds: Double = 0
-        var overSeconds = 0
-        var paused: ContinuousPause?
-        var pausedActions: UInt64 = 0
-    }
-
-    struct BoundedRun {
-        var active = false
-        var seconds: Double = 0
-        var frames = 0
-        var steps = 0
-        var milliseconds: Double = 0
-        var slowFrames = 0
-    }
-
     weak var view: LoomView?
     private let layered: LoomGame2D
     override var game: LoomGame2D { layered }
     var stopChunkFrames: (() -> Void)?
-    var particles: P2Particles?
     var particleRenderer: P2ParticleRenderer?
     var movesHostedViews = false
-    var run = BoundedRun()
-    var live = ContinuousRun()
     var focusObservers: [NSObjectProtocol] = []
     @_spi(Benchmark) public var isFocused: (LoomView) -> Bool = LoomPhysicsPlugin.focused
-    var runGate = LoomUserActionGate(runsPerAction: 1)
     private var pausedAnimations = false
     let usesCamera: Bool
 
@@ -99,7 +74,6 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomViewPlugin {
         focusObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
-    var peers: [LoomPhysicsPlugin] { worlds.compactMap { $0 as? LoomPhysicsPlugin } }
     var secondaries: [LoomPhysicsPlugin] { followers.compactMap { $0 as? LoomPhysicsPlugin } }
 
     public var needs: LoomPluginNeeds { usesBodies || usesCamera ? [.transforms, .hitMapping] : [] }
@@ -121,36 +95,20 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomViewPlugin {
     override func detachExtras() {
         if config.pauseAnimations { view?.loomPauseAnimationsWhenHidden(in: nil) }
         endChunkFrames()
-        dropFocusObservers()
-        releaseParticles()
         for r in records { r.rope?.remove() }
         super.detachExtras()
     }
-
-    override var hasExtras: Bool { (particles?.count ?? 0) > 0 || super.hasExtras }
 
     override func containerLeft() {
         if config.pauseAnimations { view?.loomPauseAnimationsWhenHidden(in: nil) }
         if !game.sprites.isEmpty { startIfNeeded() }
     }
 
-    override func budgetChanged() {
-        run = BoundedRun()
-        live = ContinuousRun()
-    }
-
-    override func configurationChanges(to next: Config) {
-        guard next.continuous != config.continuous else { return }
-        stop()
-        live = ContinuousRun()
-        run = BoundedRun()
-    }
-
     override func containerFound(_ c: Element) {
         guard let view else { return }
         if pausedAnimations && !config.pauseAnimations { view.loomPauseAnimationsWhenHidden(in: nil) }
         pausedAnimations = config.pauseAnimations
-        if config.continuous, live.paused != nil, stopFrames == nil, !config.paused { startIfNeeded() }
+        super.containerFound(c)
         if config.pauseAnimations { view.loomPauseAnimationsWhenHidden(in: c.renderObject as? LoomPluginLayer) }
         movesHostedViews = view.pluginHasHostedViews(in: c)
     }
@@ -212,17 +170,6 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomViewPlugin {
         endChunkFrames()
     }
 
-
-    override func advanceExtras(_ elapsed: Double) -> [(String, [Value])] {
-        let events = super.advanceExtras(elapsed)
-        if let p = particles, p.count > 0 { stepParticles(p, Float(min(elapsed, 0.05))) }
-        return events
-    }
-
-    override func didRest(stopped: Bool) {
-        if stopped || (particles?.count ?? 0) == 0 && particleRenderer != nil { releaseParticles() }
-    }
-
     override func pressPoint(_ p: CGPoint) -> CGPoint? {
         guard let view, let l = container?.renderObject as? LoomPluginLayer else { return nil }
         let q = l.convert(p, from: view.contentLayer)
@@ -233,10 +180,6 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomViewPlugin {
     override func pointerWillPress() {
         guard let view else { return }
         if handlers.contains("key") || handlers.contains("keyUp") || drivesKeys, view.window?.firstResponder !== view { view.window?.makeFirstResponder(view) }
-    }
-
-    override func performExtra(_ name: String, _ args: [Value]) -> Bool {
-        super.performExtra(name, args) || performConfetti(name, args)
     }
 
     override func ropeDrawing(_ record: JointRecord) -> P2RopeDrawing? {
@@ -251,26 +194,39 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomViewPlugin {
         LoomLayerTransaction.commit()
     }
 
-    override func admitRun() -> Bool {
-        guard let view else { return false }
-        return admitRun(view)
+    override func isHostFocused() -> Bool { view.map(isFocused) ?? false }
+    override func hasHostWindow() -> Bool { view?.window != nil }
+
+    override func canEmitParticles() -> Bool { container?.renderObject is LoomPluginLayer }
+
+    override func didEmitParticles(_ particles: P2Particles) {
+        guard let host = container?.renderObject as? LoomPluginLayer else { return }
+        if particleRenderer == nil {
+            let r: P2ParticleRenderer = (Loom2D.forceLayerParticles ? nil : P2MetalParticleRenderer()) ?? P2LayerParticleRenderer()
+            particleRenderer = r
+            stats.metalParticles = r is P2MetalParticleRenderer
+        }
+        if let r = particleRenderer, r.layer.superlayer !== host {
+            LoomLayerTransaction.begin(animated: false)
+            r.layer.frame = host.bounds
+            host.addSublayer(r.layer)
+            LoomLayerTransaction.commit()
+        }
     }
 
-    override func admitsFrame() -> Bool {
-        guard let view else { return false }
-        if config.continuous { return live.active && live.paused == nil && isFocused(view) || admitContinuous(view, fromFrame: true) }
-        return view.effectBudget == nil || run.active && !runGate.isFresh(userActions) || admitRun(view)
+    override func didStepParticles(_ particles: P2Particles) {
+        guard let r = particleRenderer, let host = r.layer.superlayer else { return }
+        if r.layer.frame != host.bounds { r.layer.frame = host.bounds }
+        r.draw(particles, size: host.bounds.size, scale: host.contentsScale > 0 ? host.contentsScale : 2)
+        stats.drawableWaitMs = r.drawableWaitMs
     }
 
-    override func accountsFrame(_ ms: Double, dt: Double, steps: Int) -> Bool {
-        if config.continuous { return false }
-        guard let budget = view?.effectBudget else { return super.accountsFrame(ms, dt: dt, steps: steps) }
-        return accountRun(budget, dt: dt, steps: steps, ms: ms)
-    }
-
-    override func accountsHandlers(_ ms: () -> Double, dt: Double) -> Bool {
-        guard config.continuous, let game = view?.effectBudget?.continuous else { return false }
-        return accountContinuous(game, dt: dt, ms: ms())
+    override func didReleaseParticles(hadParticles: Bool) {
+        guard let r = particleRenderer else { return }
+        LoomLayerTransaction.begin(animated: false)
+        r.layer.removeFromSuperlayer()
+        LoomLayerTransaction.commit()
+        particleRenderer = nil
     }
 
     override func showBodies(moved: Bool, settling: Bool, alpha: Float) -> Int {
@@ -298,8 +254,6 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomViewPlugin {
         if movesHostedViews && (awake > 0 || settling) { view.pluginMovedLayers() }
         return awake + deformables.filter { !$0.body.sleeping }.count
     }
-
-    func clamp(_ v: Value?, _ fallback: Float, _ range: ClosedRange<Float>) -> Float { P2Spec.float(v, fallback, range) }
 
     public func transform(for element: Element) -> LoomPluginTransform? {
         if let t = transformHere(for: element) { return t }
@@ -342,85 +296,12 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomViewPlugin {
         return t
     }
 
-    var userActions: UInt64 { (view?.userActions ?? 0) &+ pointerActions }
-
-    func admitRun(_ view: LoomView) -> Bool {
-        guard view.effectBudget != nil else { return true }
-        if config.continuous { return admitContinuous(view, fromFrame: false) }
-        if run.active && !runGate.isFresh(userActions) { return true }
-        guard runGate.take(userActions) else {
-            stats.refusedRuns = runGate.refused
-            return false
-        }
-        run = BoundedRun(active: true)
-        stats.runs = runGate.granted
-        stats.runSeconds = 0
-        stats.frozen = false
-        return true
-    }
-
-    #if DEBUG
-    static let unoptimizedSlowdown: Double = 16
-    #else
-    static let unoptimizedSlowdown: Double = 1
-    #endif
-
-    func accountRun(_ budget: LoomEffectBudget, dt: Double, steps: Int, ms: Double) -> Bool {
-        let slowdown = LoomPhysicsPlugin.unoptimizedSlowdown
-        run.seconds += min(max(dt, 0), 0.25)
-        run.frames += 1
-        run.steps += steps
-        run.milliseconds += ms
-        run.slowFrames = ms > budget.frameMilliseconds * slowdown ? run.slowFrames + 1 : 0
-        stats.runSeconds = run.seconds
-        guard run.seconds >= budget.runSeconds || run.frames >= budget.runFrames || run.steps >= budget.runSteps
-                || run.milliseconds >= budget.runMilliseconds * slowdown || run.slowFrames >= budget.slowFramesToStop else { return false }
-        freezeRun()
-        return true
-    }
-
     static func focused(_ view: LoomView) -> Bool {
         guard LoomApplicationFocus.isActive, let window = view.window else { return false }
         return window.isKeyWindow
     }
 
-    func admitContinuous(_ view: LoomView, fromFrame: Bool) -> Bool {
-        observeFocus(view)
-        guard isFocused(view) || !fromFrame && view.window == nil else {
-            pauseContinuous(.focus)
-            return false
-        }
-        switch live.paused {
-        case .idle?, .cpu?:
-            guard userActions != live.pausedActions else { return false }
-        case .focus?, nil:
-            break
-        }
-        if live.paused != nil || !live.active {
-            let resumedFromFocus = live.paused == .focus
-            live = ContinuousRun(active: true, seenActions: userActions)
-            if !resumedFromFocus { stats.runs += 1 }
-            stats.pause = ""
-            stats.frozen = false
-        }
-        return true
-    }
-
-    func pauseContinuous(_ reason: ContinuousPause) {
-        guard live.paused == nil || reason != .focus else { return }
-        live.paused = reason
-        live.active = false
-        live.pausedActions = userActions
-        stats.pause = reason.rawValue
-        stats.frozen = reason != .focus
-        stop()
-        if reason != .focus {
-            endAllLetters()
-            releaseParticles()
-        }
-    }
-
-    func observeFocus(_ view: LoomView) {
+    override func observeHostFocus() {
         guard focusObservers.isEmpty else { return }
         let center = NotificationCenter.default
         let wake: (Notification) -> Void = { [weak self] _ in
@@ -435,124 +316,14 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomViewPlugin {
         for name in LoomApplicationFocus.lost { focusObservers.append(center.addObserver(forName: name, object: nil, queue: .main, using: sleep)) }
     }
 
-    func dropFocusObservers() {
+    override func dropHostFocusObservers() {
         focusObservers.forEach { NotificationCenter.default.removeObserver($0) }
         focusObservers.removeAll()
-    }
-
-    func accountContinuous(_ game: LoomContinuousBudget, dt: Double, ms: Double) -> Bool {
-        let slowdown = LoomPhysicsPlugin.unoptimizedSlowdown
-        let seconds = min(max(dt, 0), 0.25)
-        if userActions != live.seenActions {
-            live.seenActions = userActions
-            live.idleSeconds = 0
-        } else {
-            live.idleSeconds += seconds
-        }
-        live.windowSeconds += seconds
-        live.windowMilliseconds += ms
-        if live.windowSeconds >= 1 {
-            let perSecond = live.windowMilliseconds / live.windowSeconds
-            stats.cpuMillisecondsLastSecond = perSecond
-            live.overSeconds = perSecond > game.cpuMillisecondsPerSecond * slowdown ? live.overSeconds + 1 : 0
-            live.windowSeconds = 0
-            live.windowMilliseconds = 0
-        }
-        if live.overSeconds >= game.overBudgetSecondsToPause {
-            pauseContinuous(.cpu)
-            return true
-        }
-        if live.idleSeconds >= game.idleSeconds {
-            pauseContinuous(.idle)
-            return true
-        }
-        return false
-    }
-
-    func freezeRun() {
-        run.active = false
-        stats.frozen = true
-        endAllLetters()
-        stop()
-        releaseParticles()
-    }
-
-    // MARK: particles
-
-    func emit(_ n: Int, colors: [UInt32] = [], _ make: (Int) -> (x: Float, y: Float, vx: Float, vy: Float)) {
-        guard let view, let c = container, let host = c.renderObject as? LoomPluginLayer else { return }
-        if view.effectBudget != nil, !admitRun(view) { return }
-        let limit = Loom2D.particleLimit(trust: view.trust, budget: view.effectBudget)
-        var room = n
-        if view.effectBudget != nil, owner != nil || !followers.isEmpty {
-            let others = peers.reduce(0) { $0 + ($1 === self ? 0 : ($1.particles?.count ?? 0)) }
-            room = min(n, max(0, limit - others - (particles?.count ?? 0)))
-            guard room > 0 else { return }
-        }
-        let p = particles ?? P2Particles(limit: limit)
-        particles = p
-        if particleRenderer == nil {
-            let r: P2ParticleRenderer = (Loom2D.forceLayerParticles ? nil : P2MetalParticleRenderer()) ?? P2LayerParticleRenderer()
-            particleRenderer = r
-            stats.metalParticles = r is P2MetalParticleRenderer
-        }
-        if let r = particleRenderer, r.layer.superlayer !== host {
-            LoomLayerTransaction.begin(animated: false)
-            r.layer.frame = host.bounds
-            host.addSublayer(r.layer)
-            LoomLayerTransaction.commit()
-        }
-        p.spawn(room, colors: colors, random: { self.random() }, make)
-        stats.particles = p.count
-        startIfNeeded()
-    }
-
-    func pieceColors(_ value: Value) -> [UInt32] {
-        guard let view else { return [] }
-        return P2Confetti.palette(value, theme: view.theme)
-    }
-
-    func stepParticles(_ p: P2Particles, _ dt: Float) {
-        p.step(dt, gravity: config.gravity, floor: config.bounds ? Float(containerSize.height) : nil)
-        stats.particles = p.count
-        guard let r = particleRenderer, let host = r.layer.superlayer else { return }
-        if r.layer.frame != host.bounds { r.layer.frame = host.bounds }
-        r.draw(p, size: host.bounds.size, scale: host.contentsScale > 0 ? host.contentsScale : 2)
-        stats.drawableWaitMs = r.drawableWaitMs
-    }
-
-    func releaseParticles() {
-        particles?.clear()
-        stats.particles = 0
-        guard let r = particleRenderer else { return }
-        LoomLayerTransaction.begin(animated: false)
-        r.layer.removeFromSuperlayer()
-        LoomLayerTransaction.commit()
-        particleRenderer = nil
     }
 
     public func mouseDown(_ view: LoomView, at p: CGPoint, event: LoomInputEvent) -> Bool { pointerDown(at: p) }
     public func mouseDragged(_ view: LoomView, at p: CGPoint) -> Bool { pointerDragged(to: p) }
     public func mouseUp(_ view: LoomView, at p: CGPoint) -> Bool { pointerUp(at: p) }
-
-    func performConfetti(_ name: String, _ args: [Value]) -> Bool {
-        switch name {
-        case "p2d.burst":
-            guard let x = P2Confetti.point(args, at: 0), let y = P2Confetti.point(args, at: 1) else { return true }
-            let n = P2Confetti.count(args, at: 2, fallback: P2Confetti.burstCount)
-            let power = P2Confetti.burstPower(args)
-            emit(n, colors: pieceColors(args.count > 4 ? args[4] : .null)) { _ in
-                P2Confetti.burst(x: x, y: y, power: power, random: { self.random() })
-            }
-        case "p2d.confetti":
-            let n = P2Confetti.count(args, at: 0, fallback: P2Confetti.confettiCount)
-            let w = Float(containerSize.width)
-            emit(n) { _ in P2Confetti.confetti(width: w, random: { self.random() }) }
-        default:
-            return false
-        }
-        return true
-    }
 
     func drawRopes(alpha: Float) {
         for r in records {

@@ -624,7 +624,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         (nestedBefore, nested) = (nested, [:])
         #if !os(Android)
         if let physics = physicsSimulation {
-            let stamp = BodySyncStamp(changes: runtime.changeCount, moves: session.engine.moveCount, rows: session.rowGeneration, scale: scale)
+            let stamp = BodySyncStamp(changes: runtime.changeCount, moves: session.engine.moveCount, rows: session.rowGeneration, scale: scale,
+                                      isFocused: isPhysicsFocused, actions: runtime.userActions)
             if stamp != syncedBodies {
                 syncedBodies = stamp
                 physics.sync()

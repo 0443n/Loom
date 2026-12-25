@@ -1,6 +1,7 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
 @testable import Loom2D
+@testable import LoomUI
 import LoomCompiler
 import LoomCore
 import XCTest
@@ -598,6 +599,27 @@ final class PhysicsTests: XCTestCase {
             for _ in 0..<120 { physics.tick(1.0 / 60) }
         }
         XCTAssertEqual(try shot(broken("\(fragile)\n\(post)", dust), shatter), try shot(broken(post, dust), shatter))
+    }
+
+    func testAGameGoesOnWhenItsWindowComesBack() throws {
+        let view = LoomView(document: try LoomCompiler.compile("""
+        Physics(continuous: true, gravity: [0, 0], bounds: true) {
+            Circle().frame(width: 20, height: 20).offset(x: 40, y: 40).body(.dynamic, vx: 60).id("ball")
+        }.frame(width: 320, height: 480)
+        """), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(origin: .zero, size: size), trust: .user, rendersInitially: false)
+        view.effectBudget = .pluginGame
+        let screen = try XCTUnwrap(view.surface as? Screen)
+        var isKey = false
+        screen.painter.glass.keyWindow = { isKey }
+        screen.clock.uptime = { 0 }
+        view.updateNow()
+        run(screen, 0.1)
+        let physics = try XCTUnwrap(screen.physicsSimulation)
+        for shown in [false, true, false, true] {
+            isKey = shown
+            run(screen, 0.2)
+            XCTAssertEqual(physics.stats.running, shown)
+        }
     }
 
     func testADocumentWithoutPhysicsHasNoWorld() throws {

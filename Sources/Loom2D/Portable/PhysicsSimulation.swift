@@ -150,7 +150,40 @@ public class LoomPhysicsSimulation {
     var deformableAlpha: Float = 1
     var grabbedDeformable: (model: P2Deformable, offset: SIMD3<Float>)?
     var deformableSeen = Set<ObjectIdentifier>()
-    var portableParticles: P2Particles?
+    enum ContinuousPause: String {
+        case idle, cpu, focus
+    }
+
+    struct ContinuousRun {
+        var active = false
+        var seenActions: UInt64 = 0
+        var idleSeconds: Double = 0
+        var windowSeconds: Double = 0
+        var windowMilliseconds: Double = 0
+        var overSeconds = 0
+        var paused: ContinuousPause?
+        var pausedActions: UInt64 = 0
+    }
+
+    struct BoundedRun {
+        var active = false
+        var seconds: Double = 0
+        var frames = 0
+        var steps = 0
+        var milliseconds: Double = 0
+        var slowFrames = 0
+    }
+
+    #if DEBUG
+    static let unoptimizedSlowdown: Double = 16
+    #else
+    static let unoptimizedSlowdown: Double = 1
+    #endif
+
+    var particles: P2Particles?
+    var run = BoundedRun()
+    var live = ContinuousRun()
+    var runGate = LoomUserActionGate(runsPerAction: 1)
     var portableLetterHosts: [ObjectIdentifier: PortableLetterHost] = [:]
     var portableLetterSets: [PortableLetterSet] = []
     private var shownAlpha: Float = 1
@@ -201,13 +234,55 @@ public class LoomPhysicsSimulation {
         return made
     }
 
-    var hasExtras: Bool { deformablesAwake || (portableParticles?.count ?? 0) > 0 || !portableLetterSets.isEmpty }
+    var hasExtras: Bool { deformablesAwake || (particles?.count ?? 0) > 0 || !portableLetterSets.isEmpty }
     var extraBodies: Int { deformables.count + portableLetterBodies }
-    func admitRun() -> Bool { true }
-    func admitsFrame() -> Bool { true }
-    func budgetChanged() {}
-    func configurationChanges(to next: Config) {}
-    func containerFound(_ c: Element) {}
+    var userActions: UInt64 { (host?.runtime.userActions ?? 0) &+ pointerActions }
+    func isHostFocused() -> Bool { host?.isPhysicsFocused ?? false }
+    func hasHostWindow() -> Bool { host?.hasPhysicsWindow ?? false }
+    func observeHostFocus() {}
+    func dropHostFocusObservers() {}
+    func canEmitParticles() -> Bool { host?.usesPortableEffects == true }
+    func didEmitParticles(_ particles: P2Particles) { host?.physicsPictureChanged() }
+    func didStepParticles(_ particles: P2Particles) { host?.physicsPictureChanged() }
+    func didReleaseParticles(hadParticles: Bool) { if hadParticles { host?.physicsPictureChanged() } }
+
+    func admitRun() -> Bool {
+        guard let host else { return false }
+        guard host.effectBudget != nil else { return true }
+        if config.continuous { return admitContinuous(fromFrame: false) }
+        if run.active && !runGate.isFresh(userActions) { return true }
+        guard runGate.take(userActions) else {
+            stats.refusedRuns = runGate.refused
+            return false
+        }
+        run = BoundedRun(active: true)
+        stats.runs = runGate.granted
+        stats.runSeconds = 0
+        stats.frozen = false
+        return true
+    }
+
+    func admitsFrame() -> Bool {
+        guard let host else { return false }
+        if config.continuous { return live.active && live.paused == nil && isHostFocused() || admitContinuous(fromFrame: true) }
+        return host.effectBudget == nil || run.active && !runGate.isFresh(userActions) || admitRun()
+    }
+
+    func budgetChanged() {
+        run = BoundedRun()
+        live = ContinuousRun()
+    }
+
+    func configurationChanges(to next: Config) {
+        guard next.continuous != config.continuous else { return }
+        stop()
+        live = ContinuousRun()
+        run = BoundedRun()
+    }
+
+    func containerFound(_ c: Element) {
+        if config.continuous, live.paused != nil, stopFrames == nil, !config.paused { startIfNeeded() }
+    }
     func spriteDrawing() -> P2GameDrawing? { nil }
     func tilemapDrawing() -> P2GameDrawing? { nil }
     func showSprite(_ i: Int) {}
@@ -240,11 +315,13 @@ public class LoomPhysicsSimulation {
     func stopExtras() { endAllPortableLetters() }
     func releaseExtras() {
         removeDeformables()
-        releasePortableParticles()
+        releaseParticles()
     }
     func detachExtras() {
+        dropHostFocusObservers()
         endAllPortableLetters()
         removeDeformables()
+        releaseParticles()
     }
     func wakeExtras() {
         wakeDeformables()
@@ -253,12 +330,21 @@ public class LoomPhysicsSimulation {
     func advanceExtras(_ elapsed: Double) -> [(String, [Value])] {
         let deformation = stepDeformables(elapsed)
         deformableAlpha = deformation.alpha
-        if let particles = portableParticles, particles.count > 0 { stepPortableParticles(Float(min(elapsed, 0.05))) }
+        if let particles, particles.count > 0 { stepParticles(Float(min(elapsed, 0.05))) }
         return deformation.events
     }
-    func accountsFrame(_ ms: Double, dt: Double, steps: Int) -> Bool { overBudget(ms, trust: host?.trust ?? .untrusted) }
-    func accountsHandlers(_ ms: () -> Double, dt: Double) -> Bool { false }
-    func didRest(stopped: Bool) {}
+    func accountsFrame(_ ms: Double, dt: Double, steps: Int) -> Bool {
+        if config.continuous { return false }
+        guard let budget = host?.effectBudget else { return overBudget(ms, trust: host?.trust ?? .untrusted) }
+        return accountRun(budget, dt: dt, steps: steps, ms: ms)
+    }
+    func accountsHandlers(_ ms: () -> Double, dt: Double) -> Bool {
+        guard config.continuous, let game = host?.effectBudget?.continuous else { return false }
+        return accountContinuous(game, dt: dt, ms: ms())
+    }
+    func didRest(stopped: Bool) {
+        if stopped || (particles?.count ?? 0) == 0 { releaseParticles() }
+    }
     func contentPoint(_ q: CGPoint) -> CGPoint { cameraView?.content(q) ?? q }
     func pressPoint(_ p: CGPoint) -> CGPoint? {
         guard let c = container, let q = host?.physicsPoint(p, in: c), CGRect(origin: .zero, size: c.frame.size).contains(q) else { return nil }
@@ -276,7 +362,7 @@ public class LoomPhysicsSimulation {
     }
     func performExtra(_ name: String, _ args: [Value]) -> Bool {
         guard performDeformable(name, args) else {
-            return performGame(name, args) || portableEffectsActive && performPortableConfetti(name, args)
+            return performGame(name, args) || performConfetti(name, args)
         }
         startIfNeeded()
         return true
@@ -881,6 +967,93 @@ public class LoomPhysicsSimulation {
         lastTick = clock
         stats.ticks += 1
         host.handlePhysics("tick", [.double((elapsed * 1000).rounded() / 1000)])
+    }
+
+    func accountRun(_ budget: LoomEffectBudget, dt: Double, steps: Int, ms: Double) -> Bool {
+        let slowdown = Self.unoptimizedSlowdown
+        run.seconds += min(max(dt, 0), 0.25)
+        run.frames += 1
+        run.steps += steps
+        run.milliseconds += ms
+        run.slowFrames = ms > budget.frameMilliseconds * slowdown ? run.slowFrames + 1 : 0
+        stats.runSeconds = run.seconds
+        guard run.seconds >= budget.runSeconds || run.frames >= budget.runFrames || run.steps >= budget.runSteps
+                || run.milliseconds >= budget.runMilliseconds * slowdown || run.slowFrames >= budget.slowFramesToStop else { return false }
+        freezeRun()
+        return true
+    }
+
+    func admitContinuous(fromFrame: Bool) -> Bool {
+        observeHostFocus()
+        guard isHostFocused() || !fromFrame && !hasHostWindow() else {
+            pauseContinuous(.focus)
+            return false
+        }
+        switch live.paused {
+        case .idle?, .cpu?:
+            guard userActions != live.pausedActions else { return false }
+        case .focus?, nil:
+            break
+        }
+        if live.paused != nil || !live.active {
+            let resumedFromFocus = live.paused == .focus
+            live = ContinuousRun(active: true, seenActions: userActions)
+            if !resumedFromFocus { stats.runs += 1 }
+            stats.pause = ""
+            stats.frozen = false
+        }
+        return true
+    }
+
+    func pauseContinuous(_ reason: ContinuousPause) {
+        guard live.paused == nil || reason != .focus else { return }
+        live.paused = reason
+        live.active = false
+        live.pausedActions = userActions
+        stats.pause = reason.rawValue
+        stats.frozen = reason != .focus
+        stop()
+        if reason != .focus {
+            endAllPortableLetters()
+            releaseParticles()
+        }
+    }
+
+    func accountContinuous(_ game: LoomContinuousBudget, dt: Double, ms: Double) -> Bool {
+        let slowdown = Self.unoptimizedSlowdown
+        let seconds = min(max(dt, 0), 0.25)
+        if userActions != live.seenActions {
+            live.seenActions = userActions
+            live.idleSeconds = 0
+        } else {
+            live.idleSeconds += seconds
+        }
+        live.windowSeconds += seconds
+        live.windowMilliseconds += ms
+        if live.windowSeconds >= 1 {
+            let perSecond = live.windowMilliseconds / live.windowSeconds
+            stats.cpuMillisecondsLastSecond = perSecond
+            live.overSeconds = perSecond > game.cpuMillisecondsPerSecond * slowdown ? live.overSeconds + 1 : 0
+            live.windowSeconds = 0
+            live.windowMilliseconds = 0
+        }
+        if live.overSeconds >= game.overBudgetSecondsToPause {
+            pauseContinuous(.cpu)
+            return true
+        }
+        if live.idleSeconds >= game.idleSeconds {
+            pauseContinuous(.idle)
+            return true
+        }
+        return false
+    }
+
+    func freezeRun() {
+        run.active = false
+        stats.frozen = true
+        endAllPortableLetters()
+        stop()
+        releaseParticles()
     }
 
     func overBudget(_ ms: Double, trust: LoomTrust) -> Bool {

@@ -40,6 +40,8 @@ final class PhysicsEffectsTests: XCTestCase {
         let trust: LoomTrust
         var effectBudget: LoomEffectBudget?
         let usesPortableEffects = true
+        var isPhysicsFocused = true
+        var hasPhysicsWindow = true
         let physicsTheme = LoomTheme(colors: [
             "red": LoomColor.loomSRGB(red: 1, green: 0, blue: 0, alpha: 1),
             "blue": LoomColor.loomSRGB(red: 0, green: 0, blue: 1, alpha: 1),
@@ -211,4 +213,81 @@ final class PhysicsEffectsTests: XCTestCase {
         XCTAssertEqual(worlds.reduce(0) { $0 + $1.portableParticleCount }, 5)
     }
 
+    func testPortableBoundedRunFreezesReleasesParticlesAndResumesOnUserAction() throws {
+        let host = try Host("""
+        import p2d
+        on go() { }
+        Physics(gravity: [0, 300], hz: 240, substeps: 8) {
+            Rect().frame(width: 20, height: 20).offset(x: 100, y: 0).body(.dynamic).id("a")
+        }.frame(width: 400, height: 6000).id("world")
+        """, trust: .user, budget: .plugin)
+        let world = try XCTUnwrap(host.element(withId: "world"))
+        XCTAssertTrue(host.physics.stats.running)
+        XCTAssertEqual(host.physics.stats.runs, 1)
+        host.physics.perform("p2d.burst", [.double(100), .double(100), .double(10)])
+        XCTAssertEqual(host.physics.portableParticleCount, 10)
+        XCTAssertEqual(host.physics.particleSamples(in: world).count, 10)
+
+        host.run(2.2, fps: 30)
+        XCTAssertTrue(host.physics.stats.frozen)
+        XCTAssertFalse(host.physics.stats.running)
+        XCTAssertEqual(host.physics.portableParticleCount, 0)
+        XCTAssertTrue(host.physics.particleSamples(in: world).isEmpty)
+
+        host.physics.perform("p2d.burst", [.double(100), .double(100), .double(10)])
+        XCTAssertEqual(host.physics.portableParticleCount, 0)
+        XCTAssertGreaterThan(host.physics.stats.refusedRuns, 0)
+
+        XCTAssertTrue(host.runtime.handle("go", directInput: true))
+        host.physics.perform("p2d.burst", [.double(100), .double(100), .double(10)])
+        XCTAssertEqual(host.physics.portableParticleCount, 10)
+        XCTAssertTrue(host.physics.stats.running)
+        XCTAssertFalse(host.physics.stats.frozen)
+        XCTAssertEqual(host.physics.stats.runs, 2)
+
+        let changesBeforeDetach = host.pictureChanges
+        host.physics.detach()
+        XCTAssertEqual(host.physics.portableParticleCount, 0)
+        XCTAssertGreaterThan(host.pictureChanges, changesBeforeDetach)
+    }
+
+    func testPortableContinuousRunTracksFocusAndIdlePause() throws {
+        var budget = LoomEffectBudget.pluginGame
+        budget.continuous?.idleSeconds = 0.5
+        let host = try Host("""
+        import p2d
+        on go() { }
+        Physics(continuous: true, gravity: [0, 0], bounds: true) {
+            Rect().frame(width: 20, height: 20).offset(x: 40, y: 190).body(.dynamic, fixedRotation: true).id("cow")
+        }.frame(width: 400, height: 400)
+        """, trust: .user, budget: budget)
+        XCTAssertTrue(host.physics.config.continuous)
+        host.physics.perform("p2d.velocity", [.string("cow"), .int(20), .int(0)])
+        XCTAssertTrue(host.physics.stats.running)
+        host.run(0.2, fps: 30)
+        XCTAssertTrue(host.physics.stats.running)
+
+        host.isPhysicsFocused = false
+        host.physics.tick(1 / 30)
+        XCTAssertFalse(host.physics.stats.running)
+        XCTAssertEqual(host.physics.stats.pause, "focus")
+        XCTAssertFalse(host.physics.stats.frozen)
+
+        host.isPhysicsFocused = true
+        host.physics.perform("p2d.velocity", [.string("cow"), .int(20), .int(0)])
+        XCTAssertTrue(host.physics.stats.running)
+        XCTAssertEqual(host.physics.stats.pause, "")
+
+        host.run(0.6, fps: 30)
+        XCTAssertFalse(host.physics.stats.running)
+        XCTAssertEqual(host.physics.stats.pause, "idle")
+        XCTAssertTrue(host.physics.stats.frozen)
+
+        host.physics.perform("p2d.velocity", [.string("cow"), .int(20), .int(0)])
+        XCTAssertFalse(host.physics.stats.running)
+        XCTAssertTrue(host.runtime.handle("go", directInput: true))
+        host.physics.perform("p2d.velocity", [.string("cow"), .int(20), .int(0)])
+        XCTAssertTrue(host.physics.stats.running)
+        XCTAssertEqual(host.physics.stats.pause, "")
+    }
 }
