@@ -580,6 +580,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         checkReorder()
         if let e = focused, !LoomFocusTraversal.isVisible(e, in: runtime, forTab: false) { focused = nil }
         if let e = drag, !fieldIsVisible(e) || (e.style.disabled || isBusy(e)) && (e.kind == .colorPicker || e.kind == .stepSlider || SeekBar.hasKnob(e)) {
+            if e.kind == .colorPicker { ColorPicker.of(e).cancel() }
             (drag, painter.scrub) = (nil, nil)
         }
         followSteps(dragged: drag, at: time)
@@ -1950,7 +1951,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #endif
         if let e = drag, e.kind == .colorPicker {
             drag = nil
-            return change(e, .string(ColorPicker.of(e).hex))
+            if let hex = ColorPicker.of(e).release() { change(e, .string(hex)) }
+            return loom_host_redraw()
         }
         if let e = drag, e.kind == .stepSlider { releaseStep(e) }
         let selectsText = Self.textKeepsPress && (selectingText || selectionGrew)
@@ -3589,7 +3591,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if painter.hostMenu != nil { return }
         hideTooltips()
         if let entry = painter.timeEntry, let e = entry.element {
-            if !isBusy(e), let time = entry.type(text) { change(e, time) }
+            if let time = entry.type(text, busy: isBusy(e)) { change(e, time) }
             return
         }
         if painter.field == nil, let child = nested.values.first(where: \.editing) { return child.type(text) }
@@ -3904,7 +3906,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if name == "c", !editing, let screen = copyingScreen { return screen.copy(screen.painter.selection?.selected ?? "", ofSelection: true) }
         if name == "escape", painter.field?.edit.marked == nil, closeSwipes() { return }
         if let entry = painter.timeEntry {
-            if name == "escape" { focus(nil) } else if name == "tab" || entry.element.map(isBusy) != true { entry.key(name, back: extending) }
+            if case .leave = entry.key(name, back: extending, busy: entry.element.map(isBusy) == true) { focus(nil) }
             return
         }
         if let child = keyboardChild { return child.key(name, modifiers: modifiers) }
@@ -4152,7 +4154,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if action == .focus { return focus(e, field: index) }
         let entry = [painter.timeEntry, adjusted].compactMap { $0 }.first { $0.element === e } ?? TimeEntry(e, index: index, session: 0)
         adjusted = entry
-        if let time = entry.adjust(index, action, to: value) { change(e, time) }
+        if let time = entry.adjust(index, action, to: value, busy: isBusy(e)) { change(e, time) }
     }
 
     func step(_ e: Element, by direction: Int) {
