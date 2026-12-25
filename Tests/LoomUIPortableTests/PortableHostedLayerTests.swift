@@ -501,6 +501,23 @@ final class PortableHostedLayerTests: XCTestCase {
         XCTAssertEqual(try pixel(layer, 0, 0)[3], 255)
     }
 
+    func testOnlyTheMaskedCornersOfAFlattenedLayerAreRound() throws {
+        let layer = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 40, height: 40)), gradient = LoomEffects.gradientLayer(scale: 1)
+        layer.backgroundColor = red
+        gradient.frame = layer.frame
+        gradient.colors = [red, red]
+        for layer in [layer, gradient] {
+            layer.cornerRadius = 16
+            layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMaxYCorner]
+            XCTAssertEqual(try [(1, 1), (38, 1), (1, 38), (38, 38), (20, 20)].map { try pixel(layer, $0.0, $0.1)[3] }, [0, 255, 255, 0, 255])
+        }
+        layer.borderWidth = 4
+        layer.borderColor = blue
+        XCTAssertEqual(try pixel(layer, 38, 1), [0, 0, 255, 255])
+        let ring = try XCTUnwrap(LoomPixelGrid(try XCTUnwrap(layer.paintedBorder?.image))), last = ring.width - 1
+        XCTAssertEqual([ring.bytes(0, 0).w, ring.bytes(last, 0).w, ring.bytes(0, last).w, ring.bytes(last, last).w], [0, 255, 255, 0])
+    }
+
     func testAGradientRunsBetweenItsPoints() throws {
         let gradient = LoomEffects.gradientLayer(scale: 1)
         gradient.frame = CGRect(x: 0, y: 0, width: 100, height: 100)

@@ -248,7 +248,7 @@ enum LoomLayerRaster {
 
     private static func content(_ layer: SimpleLayer, into canvas: inout LoomLayerCanvas, _ transform: LoomTransform, depth: Int) {
         let bounds = ownBounds(layer), radius = layer.shownCornerRadius
-        let round = Round(bounds, radius: radius, transform)
+        let round = Round(bounds, radius: radius, corners: layer.maskedCorners, transform)
         if let fill = layer.shownBackground {
             let color = premultiplied(fill)
             paint(&canvas, bounds, transform) { _, point in color * round.coverage(point) }
@@ -278,7 +278,7 @@ enum LoomLayerRaster {
         }
         if layer.borderWidth > 0, let color = layer.borderColor {
             let ink = premultiplied(color), width = layer.borderWidth
-            let inner = Round(bounds.insetBy(dx: width, dy: width), radius: max(0, radius - width), transform)
+            let inner = Round(bounds.insetBy(dx: width, dy: width), radius: max(0, radius - width), corners: layer.maskedCorners, transform)
             paint(&canvas, bounds, transform) { _, point in ink * (round.coverage(point) * (1 - inner.coverage(point).x)) }
         }
     }
@@ -286,16 +286,20 @@ enum LoomLayerRaster {
     struct Round {
         private let rect: CGRect
         private let radius: CGFloat
+        private let corners: CACornerMask
         private let unit: CGFloat
 
-        init(_ rect: CGRect, radius: CGFloat, _ transform: LoomTransform) {
-            self.rect = rect
+        init(_ rect: CGRect, radius: CGFloat, corners: CACornerMask = .all, _ transform: LoomTransform) {
+            (self.rect, self.corners) = (rect, corners)
             self.radius = max(0, min(radius, min(rect.width, rect.height) / 2))
             unit = LoomLayerRaster.pixelsPerUnit(transform)
         }
 
         func coverage(_ point: CGPoint) -> Pixel {
             guard rect.width > 0, rect.height > 0 else { return .zero }
+            let corner: CACornerMask = point.y < rect.midY ? (point.x < rect.midX ? .layerMinXMinYCorner : .layerMaxXMinYCorner)
+                : (point.x < rect.midX ? .layerMinXMaxYCorner : .layerMaxXMaxYCorner)
+            let radius = corners.contains(corner) ? radius : 0
             let across = abs(point.x - rect.midX) - (rect.width / 2 - radius)
             let down = abs(point.y - rect.midY) - (rect.height / 2 - radius)
             let outside = hypot(max(across, 0), max(down, 0))
@@ -382,7 +386,7 @@ enum LoomLayerRaster {
         guard let scale = LoomLayerCanvas.scale(look.scale, fitting: look.size) else { return nil }
         let device = LoomTransform(scaleX: scale, y: scale), bounds = CGRect(origin: .zero, size: look.size)
         guard var canvas = LoomLayerCanvas(covering: box(bounds, device)) else { return nil }
-        draw(look, round: Round(bounds, radius: look.radius, device), into: &canvas, device)
+        draw(look, round: Round(bounds, radius: look.radius, corners: look.corners, device), into: &canvas, device)
         return canvas.image()
     }
 
@@ -612,8 +616,8 @@ enum LoomLayerRaster {
         guard let scale = LoomLayerCanvas.scale(look.scale, fitting: look.size) else { return nil }
         let device = LoomTransform(scaleX: scale, y: scale), bounds = CGRect(origin: .zero, size: look.size)
         guard var canvas = LoomLayerCanvas(covering: box(bounds, device)) else { return nil }
-        let ink = premultiplied(look.color), outer = Round(bounds, radius: look.radius, device)
-        let inner = Round(bounds.insetBy(dx: look.width, dy: look.width), radius: max(0, look.radius - look.width), device)
+        let ink = premultiplied(look.color), outer = Round(bounds, radius: look.radius, corners: look.corners, device)
+        let inner = Round(bounds.insetBy(dx: look.width, dy: look.width), radius: max(0, look.radius - look.width), corners: look.corners, device)
         paint(&canvas, bounds, device) { _, point in ink * (outer.coverage(point) * (1 - inner.coverage(point).x)) }
         return canvas.image()
     }
@@ -642,7 +646,7 @@ public extension SimpleLayer {
             ring = nil
             return nil
         }
-        let look = LoomBorderLook(size: runFrame.size, width: borderWidth, radius: shownCornerRadius, color: color, scale: Self.screenScale)
+        let look = LoomBorderLook(size: runFrame.size, width: borderWidth, radius: shownCornerRadius, corners: maskedCorners, color: color, scale: Self.screenScale)
         if ring?.look != look { ring = LoomLayerRaster.border(look).map { (look, $0) } }
         return ring.map { ($0.image, CGRect(origin: .zero, size: look.size)) }
     }
@@ -662,6 +666,7 @@ struct LoomBorderLook: Equatable {
     let size: CGSize
     let width: CGFloat
     let radius: CGFloat
+    let corners: CACornerMask
     let color: LoomColor
     let scale: CGFloat
 }

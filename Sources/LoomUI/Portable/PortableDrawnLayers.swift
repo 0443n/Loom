@@ -2,6 +2,7 @@
 import Foundation
 import LoomCore
 import LoomGeometry
+import LoomNavigation
 
 public final class LoomGradientLayer: SimpleLayer {
     public enum Kind { case axial, radial, conic }
@@ -13,6 +14,7 @@ public final class LoomGradientLayer: SimpleLayer {
         var start: CGPoint
         var end: CGPoint
         var radius: CGFloat
+        var corners: CACornerMask
         var size: CGSize
         var scale: CGFloat
     }
@@ -29,7 +31,7 @@ public final class LoomGradientLayer: SimpleLayer {
     var look: Look {
         let stops = runs?.pose.locations ?? locations?.map(\.doubleValue)
         let end = runs?.pose.endPoint ?? endPoint
-        return Look(type: type, colors: colors ?? [], locations: stops, start: startPoint, end: end, radius: shownCornerRadius, size: runFrame.size, scale: max(1, contentsScale))
+        return Look(type: type, colors: colors ?? [], locations: stops, start: startPoint, end: end, radius: shownCornerRadius, corners: maskedCorners, size: runFrame.size, scale: max(1, contentsScale))
     }
 
     override var drawnContent: (image: LoomPixelImage, frame: CGRect)? {
