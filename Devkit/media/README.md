@@ -23,10 +23,6 @@ A sticker frame that is asked for a second time at the same size is packed like 
 
 `decode_sound` returns a sound as interleaved stereo samples at 48 kHz. It is a Rust function without a C interface. The format comes from the bytes: WAV, Ogg with Vorbis, Opus or FLAC, MP3, AAC on its own (ADTS), AAC or ALAC in MP4, FLAC, CAF and AIFF. Plain WAV with one or two channels is read without FFmpeg, and another sample rate is converted with a windowed sinc filter (`resample.rs`): flat up to 20 kHz for 44.1 kHz files. The limit is three minutes.
 
-## Writing videos
-
-`VideoWriter` turns premultiplied RGBA pictures into an H.264 or HEVC file. It is a Rust type for Unix without a C interface. `open` writes two pictures to a temporary file and returns nothing if FFmpeg can't do that in 10 seconds or gives the file a wrong length. `add` takes a picture and its time in ticks of any timescale, `finish` the end of the last picture. The pictures go to FFmpeg as uncompressed Matroska through a socket, because raw video has no times of its own. The file has a timescale of 90,000 or more in which the ticks of the first picture are whole numbers, up to 1,000,000. Transparent parts become black, colors are BT.709. The times must grow, by at most 30 minutes per picture. `cancel` works from any thread. After it, after an error and when the writer is dropped early, FFmpeg has ended and the file is gone.
-
 ## Limits
 
 Each input can occupy up to 32 MiB. The canvas allows up to 8192 pixels per edge and 16,777,216 pixels total. A larger JPEG, up to 16,384 pixels per edge and 50,331,648 pixels, such as a 48-megapixel photo from a phone, is read at a half, a quarter or an eighth of its size, the largest that fits the canvas, and reports that size. It is refused before its pixels are allocated if the file has less than a byte for 256 pixels. A progressive one, or one with its channels in separate scans, keeps all coefficients in memory, two bytes for each stored sample. It is refused above 160 MiB of them, which lets 48 megapixels through with the usual 4:2:0 colors, but not with 4:4:4.
@@ -43,7 +39,7 @@ The FFmpeg process has a 10-second deadline, a 128 MiB single-allocation limit, 
 
 ## Build and verify
 
-Use a current stable Rust toolchain and FFmpeg 6.1 or newer with libvpx VP9, H.264, HEVC, dav1d, libx264, tee, rawvideo and framecrc. Some distributions ship FFmpeg without HEVC. Install FFmpeg with Homebrew on macOS or the distribution package on Linux. On Windows, the [setup action](../../.github/actions/setup-ffmpeg/action.yml) installs a checksum-pinned shared build. Keep ffmpeg.exe and its DLLs together. The sidecar checks beside the host executable and then PATH.
+Use a current stable Rust toolchain and FFmpeg with libvpx VP9, H.264, HEVC, dav1d, tee, rawvideo and framecrc. Some distributions ship FFmpeg without HEVC. Install FFmpeg with Homebrew on macOS or the distribution package on Linux. On Windows, the [setup action](../../.github/actions/setup-ffmpeg/action.yml) installs a checksum-pinned shared build. Keep ffmpeg.exe and its DLLs together. The sidecar checks beside the host executable and then PATH.
 
 Run these commands from Devkit/media.
 

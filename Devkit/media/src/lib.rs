@@ -15,13 +15,9 @@ mod still;
 mod video;
 mod vp8;
 mod webp;
-#[cfg(unix)]
-mod writer;
 
 pub use sound::{SOUND_RATE, decode_sound};
 pub use stickers::{STICKER_REST, loom_media_rest};
-#[cfg(unix)]
-pub use writer::{VideoFormat, VideoTime, VideoWriter};
 
 use colors::Colors;
 use flate2::read::GzDecoder;

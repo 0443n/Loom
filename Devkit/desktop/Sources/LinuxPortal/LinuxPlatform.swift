@@ -114,8 +114,6 @@ public final class LinuxPlatform: HostServices {
         return recording.roundMessages(makeWriter: openFilm) { HostFilmJoin.start(editing, $0, range: $1, to: $2, completion: $3) }
     }
 
-    public func makeVideoEncoder(_ configuration: PlatformVideoEncoderConfiguration) -> PlatformVideoEncoder? { HostVideoEncoder(configuration) }
-
     public static func copyThroughPasteboard() -> ((String) -> Bool)? {
         guard let board = Platform.current.pasteboard as? DesktopPasteboard else { return nil }
         return { board.copy($0) }
