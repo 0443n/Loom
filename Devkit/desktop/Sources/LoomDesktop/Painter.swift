@@ -188,7 +188,7 @@ final class Painter {
     let hoverColors: Bool
     let stateContent: Bool
     var fades = PressFades()
-    var poses: [String: CardMotion.Pose] = [:]
+    var poses: [String: Pose] = [:]
     var departures: [Card] = []
     var drift = CGPoint.zero
     var hostMenu: HostPanel?

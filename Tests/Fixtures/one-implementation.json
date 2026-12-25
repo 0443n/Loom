@@ -50,6 +50,10 @@
     "ZoneData.swift": "time zone data for Linux and Windows"
   },
   "drawing": {
+    "Clock.swift": "time of a drawn document",
+    "Environment.swift": "strings and sizes for a document",
+    "Failure.swift": "an error with its text",
+    "Pose.swift": "place and opacity of a moving part",
     "Affine.swift": "transforms",
     "Backdrop.swift": "backdrop blur",
     "Blend.swift": "blend modes",
