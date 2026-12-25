@@ -197,6 +197,8 @@ A `List` or `LazyGrid` creates rows half a viewport ahead and behind. `meta lazy
 
 `overlay.passesThroughNonInteractive = true` leaves clicks, hover, wheel, menus, pinches and dropped files to the screen below, except over the overlay's own controls. It is off by default. A wheel that the overlay doesn't use goes to the screen below even over a control. With `paintsBackground = false` the overlay does not cover the list with its background.
 
+`.scrollPath(...)` places a view for the scroll offset of its page as LoomUI does, on every frame and also at rest. Clicks, hover, menus, tooltips and accessibility frames follow the view. A document in a `LoomLayerHost` follows the first scroll view of the `LoomView` around it. So do the layers of a `LoomScrollPathContent` when the document that hosts it uses `.scrollPath`.
+
 Dragged files follow the Mac: the frame of a drop target with `.aboveNatives()` comes before the views hosted under it, then the front view whose document has drop targets. A hosted view without any lets files through to the document around it. With PlatformServices, `pasteboard` in `onDrop` names a board that holds the files while they are over the window and inside `onDrop`. On Linux and Windows it is emptied right after `onDrop`, so read it there.
 
 On Linux and Windows a picture or a text dragged from another program, such as a browser, arrives in the same way if the drag has no files. While it is over the window, `kinds` lists what is offered and `text` is empty. The content is read after the button is released, a picture up to 16 MB (a bitmap up to 64 MB) and a text up to 4 MB. The board holds the picture as the source sent it, as `public.png`, `public.jpeg` and so on. An address is never downloaded.
