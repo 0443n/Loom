@@ -686,6 +686,10 @@ Video is H.264 High without reordered frames, from 48 to 4096 pixels a side, wit
 
 `Platform.current.userVerification` installs `WindowsUserVerification`, and `Platform.current.biometricsAvailable` reads its current biometry availability. The Rust host reads availability from WinRT `UserConsentVerifier` and reads installed and enrolled biometric factors from the Windows Biometric Framework (`winbio.dll`). Verification prompts attach to the app's own foreground window through `IUserConsentVerifierInterop`, cancel through the underlying `IAsyncOperation`, and refuse to show over another program's window. All callbacks arrive on the main thread.
 
+## Creating passkeys on Windows
+
+`Platform.current.passkeys` installs `WindowsPasskeys`, and `register` opens the Windows passkey dialog (`webauthn.dll`) over the app's own foreground window. It never shows over another program's window. Cancelling answers the app at once and asks Windows to close the dialog. Windows 11 25H2 can leave it open until the person closes it, and the next request starts only after that. Signing in with a passkey is not connected yet, so `isAvailable` stays false. All callbacks arrive on the main thread.
+
 ## Windows notifications
 
 LoomDesktop installs `WindowsNotificationCenter` as `Platform.current.notifications`. The Rust host shows, lists and removes toasts through WinRT. `WindowsPlatform.install(app:name:)` writes the app ID and its display name to `HKCU\Software\Classes\AppUserModelId`, so a program without an installer can show toasts under its own name. Clicks, buttons and replies arrive on the main thread while the program runs, from the popup and from the notification center. Windows hides a popup that is replaced on screen and does not show an unchanged toast again, so the host removes the old toast before it shows the new one.

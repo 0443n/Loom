@@ -91,7 +91,7 @@ public final class WindowsPlatform: PlatformServicing {
     #else
     public var biometricsAvailable: Bool { base.biometricsAvailable }
     #endif
-    public var passkeys: PlatformPasskeys { base.passkeys }
+    public let passkeys: PlatformPasskeys
 
     init(_ owner: ClipboardOwner, notifications: PlatformNotifications? = nil, idle: (() -> TimeInterval)? = nil, tray: TrayOwner? = nil, appearance: WindowsAppearanceCenter? = nil, taskbar: Taskbar? = nil,
          secrets: PlatformSecrets? = nil, webViews: PlatformWebViews? = nil, keyboard: WindowsKeyboardLanguages? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: WindowsAssistiveSource? = nil,
@@ -142,6 +142,7 @@ public final class WindowsPlatform: PlatformServicing {
         sounds = feedback
         speech = WindowsSpeech(host: HostSpeech(), onMain: Self.onMain)
         userVerification = WindowsUserVerification(host: HostHello(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 }), onMain: Self.onMain)
+        passkeys = WindowsPasskeys(host: HostPasskeys(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 }), onMain: Self.onMain)
         cursor = HostCursor(over: feedback)
         #else
         workspace = base.workspace
@@ -160,6 +161,7 @@ public final class WindowsPlatform: PlatformServicing {
         speech = base.speech
         userVerification = base.userVerification
         processUsage = base.processUsage
+        passkeys = base.passkeys
         cursor = HostCursor(over: base.cursor)
         #endif
     }
