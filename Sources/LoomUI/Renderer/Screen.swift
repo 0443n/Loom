@@ -352,6 +352,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         child.sizedBy = self
         child.follow(scale: scale)
         child.session.engine.scale = CGFloat(scale)
+        child.session.engine.interfaceScale = session.engine.interfaceScale
         let result = child.session.size(maxWidth: offered.width)
         child.syncInputs()
         return result
@@ -480,6 +481,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         type.spoilers.time = time
         type.sweep()
         session.engine.scale = CGFloat(scale)
+        session.engine.interfaceScale = RenderWindows.current.interfaceScale
         painter.dustLimit = runtime.trust == .untrusted ? 300 : nil
         painter.trusted = runtime.trust == .app
         painter.replicaLimit = LoomReplicas.limit(runtime.trust)
@@ -792,6 +794,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         takeUpdates()
         keepElements()
         session.engine.scale = CGFloat(scale)
+        session.engine.interfaceScale = RenderWindows.current.interfaceScale
         let viewport = CGSize(width: room.width, height: shown ? size.height : room.height)
         let root = layout(in: viewport)
         let (list, changed) = session.insetTopLists(by: inset) { window($0).apply(.zero).y < 1 }

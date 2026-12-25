@@ -387,6 +387,7 @@ void loom_host_float_window(uint32_t id);
 void loom_host_takes_mouse(bool takes);
 void loom_host_reframe_window(uint32_t id, LoomWindowPlace place);
 void loom_host_limit_window(uint32_t id, float width, float height);
+void loom_host_scale_window(uint32_t id, float scale);
 void loom_host_cover_title_bar(uint32_t id, float x, float y);
 void loom_host_move_window(uint32_t clicks);
 float loom_host_frame_inset(const char *_Nonnull title, uint32_t color);
