@@ -2768,6 +2768,17 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(images.size("packed"), CGSize(width: 24, height: 24))
     }
 
+    func testAPictureOfAnIconFitsItsViewBox() throws {
+        func pixels(_ attributes: String, _ side: Int) throws -> [UInt8]? {
+            let vector = try LoomSVG.compile("<svg xmlns=\"http://www.w3.org/2000/svg\" \(attributes)><path d=\"M\(side) 0h\(side)v\(side)h-\(side)z\"/></svg>").vector
+            return vector.pixels(width: 8, height: 4, current: Ink(0, 0, 0))
+        }
+        let plain = try XCTUnwrap(try pixels("width=\"4\" height=\"2\" viewBox=\"0 0 4 2\"", 2))
+        XCTAssertEqual(plain.filter { $0 == 255 }.count, 16)
+        XCTAssertEqual(try pixels("width=\"4\" height=\"2\" viewBox=\"0 0 40 20\"", 20), plain)
+        XCTAssertEqual(try pixels("width=\"4\" height=\"2\" viewBox=\"0 0 2 1\"", 1), plain)
+    }
+
     func testAnIconTheAppTintsItselfIsRasterizedForTheTheme() throws {
         let vector = try LoomSVG.compile("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"2\" viewBox=\"0 0 4 2\"><path d=\"M0 0h2v2H0z\" fill=\"#ffffff\"/></svg>").vector
         var theme = LoomTheme.light
