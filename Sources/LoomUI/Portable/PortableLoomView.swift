@@ -21,6 +21,7 @@ public protocol LoomViewSurface: AnyObject {
     var dragThreshold: CGFloat { get set }
     func wear(_ theme: LoomTheme)
     func report(to view: LoomRuntimeDelegate)
+    func completed(_ libraries: LoomLibraries) -> LoomLibraries
     func focusInput(_ element: Element) -> Bool
     func showInputCaptureHint()
     func releasePointerLock()
@@ -232,6 +233,7 @@ public extension LoomViewSurface {
     func setSecretText(_ text: String?, for name: String) {}
     func segmentFrames(of element: Element) -> [CGRect] { [] }
     func report(to view: LoomRuntimeDelegate) { session.runtime.delegate = view }
+    func completed(_ libraries: LoomLibraries) -> LoomLibraries { libraries }
     var holdsSwipedRow: Bool { false }
     var isReordering: Bool { false }
     var allowsSwipe: ((CGFloat) -> Bool)? {
@@ -879,7 +881,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     public func install(libraries: LoomLibraries) {
-        runtime.libraries = libraries
+        runtime.libraries = surface.completed(libraries)
         updateNow()
     }
 
@@ -891,6 +893,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         guard next != runtime.document else {
             let focused = focusedControl
             contextEnvironment.refresh(context)
+            runtime.adopt(libraries: surface.completed(context.libraries))
             recycleControls()
             runtime.refreshEnvironment()
             runtime.invalidateAllLayout()

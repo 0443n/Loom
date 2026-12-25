@@ -247,6 +247,8 @@ extension Screen: LoomViewSurface {
         }
     }
 
+    func completed(_ libraries: LoomLibraries) -> LoomLibraries { installed(in: clock.install(in: libraries, for: document)) }
+
     var holdsSwipedRow: Bool { painter.swipes.open != nil }
     var isReordering: Bool { painter.reorder?.drag.isActive == true }
     var allowsSwipe: ((CGFloat) -> Bool)? {

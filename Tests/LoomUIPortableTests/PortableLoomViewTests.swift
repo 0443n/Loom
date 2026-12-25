@@ -852,6 +852,35 @@ final class PortableLoomViewTests: XCTestCase {
         XCTAssertEqual(view.element(id: "title")?.style.text, "Changed!")
     }
 
+    func testAContextWithNewFunctionsGivesThemToTheRunningDocument() throws {
+        var subscriptions = 0
+        func libraries(_ implements: Bool) -> LoomLibraries {
+            let libraries = LoomLibraries([LoomLibrary(name: "probe", summary: "Test probe.", functions: [
+                LoomFunction("feed", kind: .source, access: .app, summary: "Counts subscriptions.")
+            ])])
+            guard implements else { return libraries }
+            libraries.implementSource("probe.feed") { _, _, push in
+                subscriptions += 1
+                push(.string("fed"))
+                return {}
+            }
+            return libraries
+        }
+        let source = "import probe\nstate text = \"hungry\" from probe.feed()\nText(text).id(\"title\")"
+        var context = LoomUIContext(theme: .light, localize: { $0 })
+        context.libraries = libraries(false)
+        view.update(context: context, document: try LoomCompiler.compile(source, libraries: context.libraries, trust: .app))
+        let original = surface
+        XCTAssertEqual(view.element(id: "title")?.style.text, "hungry")
+        for _ in 0..<2 {
+            context.libraries = libraries(true)
+            view.update(context: context)
+            XCTAssertEqual(view.element(id: "title")?.style.text, "fed")
+            XCTAssertEqual(subscriptions, 1)
+        }
+        XCTAssertTrue(surface === original)
+    }
+
     func testLanguageRefreshUpdatesFormattingLocaleAndTimeZone() throws {
         let document = try LoomCompiler.compile("""
         VStack {

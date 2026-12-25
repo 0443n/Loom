@@ -393,16 +393,20 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         themeListeners.notify()
     }
 
-    private func open() -> LoomLayoutSession {
-        #if !os(Android)
-        if LoomPhysicsSimulation.applies(to: document) { Loom2D.registerFunctions() }
-        #endif
-        let images = images, clock = clock
-        let state = rightToLeft ? state.merging(["env.rtl": .bool(true)]) { $1 } : state
+    func installed(in libraries: LoomLibraries) -> LoomLibraries {
         var installed = overlayEffects.install(in: scrollActions.install(in: libraries, for: document), for: document)
         #if !os(Android)
         if let scenes { installed = scenes.install(in: installed) }
         #endif
+        return installed
+    }
+
+    private func open() -> LoomLayoutSession {
+        #if !os(Android)
+        if LoomPhysicsSimulation.applies(to: document) { Loom2D.registerFunctions() }
+        #endif
+        let images = images, clock = clock, installed = installed(in: libraries)
+        let state = rightToLeft ? state.merging(["env.rtl": .bool(true)]) { $1 } : state
         func makeSession() -> LoomLayoutSession {
             LoomLayoutSession(document: document, state: SystemDisplay.settings.seeded(state, for: document), measurer: type, environment: environment, libraries: probe?.libraries(installed) ?? installed, trust: trust, maximumElements: maximumElements, visibleRowsOnly: true,
                               imageSizes: { images.size($0) })

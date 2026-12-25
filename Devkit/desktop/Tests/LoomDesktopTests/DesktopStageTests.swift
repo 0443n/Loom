@@ -3693,6 +3693,37 @@ final class DesktopStageTests: XCTestCase {
         }
     }
 
+    func testAHostedDocumentStillScrollsAndPlaysEffectsWithNewLibraries() throws {
+        let source = """
+        import effects
+        import scroll
+        on down() { scroll.toOffset("list", 120, false) }
+        on up() { scroll.toOffset("list", 0, false) }
+        on burst() { effects.play("burst", "row", ["size": 20]) }
+        ScrollView { VStack(spacing: 0) { Rect().frame(width: 40, height: 40).id("row"); Rect().frame(width: 40, height: 400) } }.frame(width: 100, height: 100).id("list")
+        """
+        let context = LoomUIContext(theme: .light, localize: { $0 })
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context, frame: CGRect(x: 0, y: 0, width: 100, height: 100), trust: .app)
+        try show(view)
+        let screen = try XCTUnwrap(view.surface as? Screen), list = try XCTUnwrap(view.element(id: "list"))
+        screen.painter.art = { _, _, _ in true }
+        func run(_ name: String) {
+            XCTAssertTrue(view.handle(name))
+            draw()
+        }
+        run("burst")
+        let changes: [() -> Void] = [{ view.install(libraries: LoomLibraries().merged(with: .standard)) }, { view.update(context: context) }]
+        for (count, change) in changes.enumerated() {
+            change()
+            run("down")
+            XCTAssertEqual(list.scrollOffset.y, 120)
+            run("up")
+            XCTAssertEqual(list.scrollOffset.y, 0)
+            run("burst")
+            XCTAssertEqual(screen.overlayEffects.count, count + 2, "the effects that play go on")
+        }
+    }
+
     func testAHostedDocumentGetsPicturesFromItsHostOnce() throws {
         let pictures = Pictures()
         let view = LoomView(document: try LoomCompiler.compile("Rect().frame(width: 40, height: 40)"), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 40, height: 40), images: pictures, trust: .app)
