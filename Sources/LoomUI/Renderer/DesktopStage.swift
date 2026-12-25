@@ -680,7 +680,7 @@ public final class DesktopStage: LoomWindowSystem {
         let deltaX: CGFloat = 0, deltaY: CGFloat = 0
         var scrollingDeltaX: CGFloat = 0, scrollingDeltaY: CGFloat = 0
         var hasPreciseScrollingDeltas = true
-        let isDirectionInvertedFromDevice = true
+        var isDirectionInvertedFromDevice: Bool { hasPreciseScrollingDeltas }
         var magnification: CGFloat = 0
         var rotation: Float = 0
         var keyCode: UInt16 = 0
@@ -1823,11 +1823,23 @@ public final class DesktopStage: LoomWindowSystem {
         return LoomPortableInput.shared.offer(event) || (window.focusTarget as? LoomView)?.pluginTakesKey(event, down: false) == true || window.send(event)
     }
 
-    public func offersWheel(_ p: CGPoint, dx: Double, dy: Double) -> Bool {
-        guard offersInput else { return false }
+    public func offersWheel(_ p: CGPoint, dx: Double, dy: Double, modifiers: UInt32 = 0) -> Bool {
+        offersInput && LoomPortableInput.shared.offer(notch(p, dx: dx, dy: dy, modifiers: modifiers))
+    }
+
+    public func turnsPicture(at p: CGPoint, dx: Double, dy: Double, modifiers: UInt32) -> Bool {
+        guard RenderWindows.current.screen === screen, !screen.showsMenu, let hit = window.root.hitTest(p),
+              let picture = sequence(first: hit, next: \.superview).lazy.compactMap({ $0 as? LoomMagnifyView }).first else { return false }
+        guard modifiers & 16 != 0 else { return picture.takesNotch(wheel([], p, dx: dx, dy: dy)) }
+        let turn = notch(p, dx: dx, dy: dy, modifiers: modifiers)
+        turn.scrollingDeltaY = min(1, max(-1, turn.scrollingDeltaY / Screen.wheelNotchLines))
+        return picture.takesNotch(turn)
+    }
+
+    private func notch(_ p: CGPoint, dx: Double, dy: Double, modifiers: UInt32) -> Input {
         let event = wheel([], p, dx: dx / Screen.wheelLineHeight, dy: dy / Screen.wheelLineHeight)
-        event.hasPreciseScrollingDeltas = false
-        return LoomPortableInput.shared.offer(event)
+        (event.eventModifiers, event.hasPreciseScrollingDeltas) = (Screen.flags(modifiers), false)
+        return event
     }
 
     public func offersPinch(_ kind: LoomEventKind, _ p: CGPoint, by amount: Double, _ phase: Screen.Pinch) -> Bool {
@@ -2030,7 +2042,7 @@ public final class DesktopStage: LoomWindowSystem {
         }
     }
 
-    public func takesScroll(_ p: CGPoint, dx: Double, dy: Double) -> Bool {
+    public func takesScroll(_ p: CGPoint, dx: Double, dy: Double, modifiers: UInt32 = 0) -> Bool {
         guard !screen.showsMenu else { return false }
         let began = !scrolling
         scrolling = true
@@ -2039,6 +2051,7 @@ public final class DesktopStage: LoomWindowSystem {
         gesture = began ? .began : .changed
         if began { offered = [] }
         let step = wheel(gesture, p, dx: dx, dy: dy)
+        step.eventModifiers = Screen.flags(modifiers)
         self.step = step
         if !began, !window.router.isSwiping, screen.followsWheel(at: p) { return window.announce(step) }
         step.onReach = { [weak self] in self?.note($0) }
@@ -2118,7 +2131,8 @@ public final class DesktopStage {
     public func menuTakesText(_: UInt32, _: String) -> Bool { false }
     public func forgetOfferedKey() {}
     public func offersKeyUp(_: String) -> Bool { false }
-    public func offersWheel(_: CGPoint, dx _: Double, dy _: Double) -> Bool { false }
+    public func offersWheel(_: CGPoint, dx _: Double, dy _: Double, modifiers _: UInt32 = 0) -> Bool { false }
+    public func turnsPicture(at _: CGPoint, dx _: Double, dy _: Double, modifiers _: UInt32) -> Bool { false }
     public func offersPinch(_: LoomEventKind, _: CGPoint, by _: Double, _: Screen.Pinch) -> Bool { false }
     public func takesMouse(_: UInt32, _: CGPoint, button _: UInt32, clicks _: UInt32 = 1, modifiers _: UInt32 = 0) -> Bool { false }
     public func handling(_: UInt32, _: CGPoint, button _: UInt32, clicks _: UInt32, modifiers _: UInt32, _ body: () -> Void) { body() }
@@ -2136,7 +2150,7 @@ public final class DesktopStage {
     public func openFocusedMenu() -> Bool { false }
     public var takesTyping: Bool { false }
     public func yieldTyping(to _: Screen, selected _: String?) {}
-    public func takesScroll(_: CGPoint, dx _: Double, dy _: Double) -> Bool { false }
+    public func takesScroll(_: CGPoint, dx _: Double, dy _: Double, modifiers _: UInt32 = 0) -> Bool { false }
     public func endScroll(_: LoomEventPhase) -> Bool { false }
 }
 #endif
