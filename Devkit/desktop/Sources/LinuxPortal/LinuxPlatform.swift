@@ -19,6 +19,7 @@ public final class LinuxPlatform: HostServices {
     public let filePreviews: PlatformFilePreviews?
     public let input: PlatformInput
     public let mediaControls: PlatformMediaControls
+    public let screenSharing: PlatformScreenSharing?
     private let fallbackSearchIndex: PlatformSearchIndex
     private let searchLock = NSLock()
     private var search: GnomeSearchProvider?
@@ -45,7 +46,7 @@ public final class LinuxPlatform: HostServices {
     public let fonts: PlatformFonts = LinuxFonts()
     public var biometricsAvailable: Bool { fprintVerification?.biometry.isAvailable ?? base.biometricsAvailable }
 
-    init(portal: (PortalBus & PortalWorkspaceBus & PortalLocationBus & PortalInhibitBus & PortalCameraBus & PortalAppearanceBus & PortalMemoryBus & PortalNetworkBus & PortalProxyBus)?, notifications: DesktopNotificationBus?, monitors: LinuxDisplaySource?, idle: LinuxIdleTime, media: HostMediaBus? = nil, status: StatusNotifierBus? = nil, launcher: LinuxLauncherBadge? = nil, sounds: HostSounds? = nil, secrets: SecretServiceBus? = nil, keyboard: HostKeyboard? = nil, previewer: LinuxPreviewerBus? = nil, clipboard: DesktopClipboardBus? = nil, control: HostWindowControl = HostWindowControl(), fprint: FprintBus? = nil, session: DesktopSessionBus? = nil, web: HostWebViews? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: HostAssistive? = nil, devices: LinuxCaptureDevices = LinuxCaptureDevices(microphone: HostMicrophone.bus), camera: LinuxCameraHost? = nil, permissions: PlatformCapturePermissions? = nil, address: @escaping () -> Data? = HostAddress.current) {
+    init(portal: (PortalBus & PortalWorkspaceBus & PortalLocationBus & PortalInhibitBus & PortalCameraBus & PortalAppearanceBus & PortalMemoryBus & PortalNetworkBus & PortalProxyBus)?, notifications: DesktopNotificationBus?, monitors: LinuxDisplaySource?, idle: LinuxIdleTime, media: HostMediaBus? = nil, status: StatusNotifierBus? = nil, launcher: LinuxLauncherBadge? = nil, sounds: HostSounds? = nil, secrets: SecretServiceBus? = nil, keyboard: HostKeyboard? = nil, previewer: LinuxPreviewerBus? = nil, clipboard: DesktopClipboardBus? = nil, control: HostWindowControl = HostWindowControl(), fprint: FprintBus? = nil, session: DesktopSessionBus? = nil, web: HostWebViews? = nil, shortcuts: DesktopShortcutMonitor? = nil, assistive: HostAssistive? = nil, screenCast: PortalScreenCastBus? = nil, environment: [String: String] = ProcessInfo.processInfo.environment, devices: LinuxCaptureDevices = LinuxCaptureDevices(microphone: HostMicrophone.bus), camera: LinuxCameraHost? = nil, permissions: PlatformCapturePermissions? = nil, address: @escaping () -> Data? = HostAddress.current) {
         base = Platform.current
         self.web = web
         fprintVerification = fprint.map { FprintUserVerification(bus: $0, deliver: HostMainQueue.async) }
@@ -67,6 +68,7 @@ public final class LinuxPlatform: HostServices {
         screens = monitors?.makeScreens() ?? base.screens
         input = HostInput(base: base.input, idle: { idle.current }, languages: keyboard?.languages ?? { nil }, shortcuts: shortcuts)
         mediaControls = media?.makeControls() ?? base.mediaControls
+        screenSharing = base.screenSharing ?? screenCast.flatMap { LinuxWaylandScreenSharing.isWaylandSession(environment) ? LinuxWaylandScreenSharing(bus: $0) : nil }
         fallbackSearchIndex = (base as? LinuxPlatform)?.fallbackSearchIndex ?? base.searchIndex
         memoryPressure = HostMemoryPressure(LinuxMemoryPressure(bus: portal))
         let appearance = portal.map { PortalAppearance(bus: $0) }
@@ -166,7 +168,7 @@ public final class LinuxPlatform: HostServices {
         LinuxPlatform.idle = idle
         loom_input_observe { LinuxPlatform.idle?.inputReceived() }
         let platform = LinuxPlatform(portal: portal, notifications: notifications, monitors: monitors, idle: idle, media: media, status: status, launcher: launcher, sounds: HostSounds(), secrets: secrets, keyboard: keyboard, previewer: previewer, clipboard: clipboard, fprint: fprint, session: LinuxSessionBus(host: HostSessionBus.shared), web: HostWebViews.installed(), shortcuts: globalShortcuts(),
-                                     assistive: HostAssistive(announce: { _, text in HostMainQueue.async { speak(text) } }),
+                                     assistive: HostAssistive(announce: { _, text in HostMainQueue.async { speak(text) } }), screenCast: portal,
                                      permissions: capturePermissions(portal: portal, base: Platform.current.capturePermissions))
         platform.search = HostSearchBus.install(searchProvider)
         Platform.install(platform)
