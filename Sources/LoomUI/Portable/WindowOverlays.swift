@@ -48,9 +48,6 @@ public final class LoomWindowOverlay {
 }
 
 extension LoomView {
-    @discardableResult public func releaseNative(id: String) -> LoomPlatformView? { element(id: id).flatMap(releaseNative(for:)) }
-    @discardableResult public func releaseNativeControl(id: String) -> LoomNativeControl? { element(id: id).flatMap(releaseNativeControl(for:)) }
-
     @discardableResult
     public func presentWindowOverlay(_ document: Document, initialState: [String: Value] = [:], images: LoomImageSource? = nil,
                                      media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil,

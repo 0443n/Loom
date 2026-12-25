@@ -421,7 +421,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     var mountedEmoji: [ObjectIdentifier: LoomMountedEmoji] = [:]
     var emojiTurn = 0
     weak var documentLayer: SimpleLayer?
-    var fitDocumentSize: (() -> CGSize?)?
     private(set) var slots: LoomNativeSlotRegistry?
     private var mountedHierarchy = (0, 0)
     private(set) var mounted: [Element] = []
@@ -817,7 +816,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var paintsDocument: Bool { runtime.root.hasChildren || !runtime.root.kind.isTransparent }
     private var imageSourceChanged = false
     private var measuredImageScale: CGFloat?
-    private var imageScale: CGFloat? { images == nil ? nil : theme.imageScale ?? documentLayer?.contentsScale ?? window?.backingScaleFactor }
+    private var imageScale: CGFloat? { images == nil ? nil : theme.imageScale ?? window?.backingScaleFactor }
     private var awaitsLayout: Bool { runtime.hasPendingChanges || !committed || needsLayout || measuredImageScale != imageScale || themeScaleChanged }
     public var hasPendingUpdate: Bool { awaitsLayout || runtime.hasPendingLazyRowRemovals }
 
@@ -843,10 +842,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         surface.session.moveCurve = nil
         _ = surface.session.layout(in: frame.size)
         let flushed = surface.session.lastUpdate, motion = surface.session.askedMotion
-        if let fitted = fitDocumentSize?(), fitted != frame.size {
-            frame.size = fitted
-            layoutEngine.layout(runtime.root, in: fitted)
-        }
         if applyScrollInsets() { _ = surface.session.layout(in: frame.size) }
         if placeHeldRows() { _ = surface.session.layout(in: frame.size) }
         settleLayout()

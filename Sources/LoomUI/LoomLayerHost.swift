@@ -7,57 +7,105 @@ extension LoomLayerHost: LoomHitWalkHost {
     static func inHitShape(_ e: Element, _ p: CGPoint) -> Bool { LoomView.inHitShape(e, p) }
 }
 
-final class LoomLayerHostState {
-    let runtime: LoomRuntime
+public final class LoomLayerHost: LoomRuntimeDelegate {
+    public let layer: LoomLayerHostRootLayer
+    public private(set) var runtime: LoomRuntime
+    public var textSystem: TextSystem { pipeline.textSystem }
+    public var layoutEngine: LayoutEngine { pipeline.layoutEngine }
+    public var onEmit: ((String, [Value]) -> Void)?
+    public var onUpdate: (() -> Void)?
+    public var onIntrinsicSizeChange: ((CGSize) -> Void)?
+    public var intrinsicSize: CGSize { cycle.intrinsicSize }
+    public private(set) var renderPasses = 0
+    public var structuralAnimation: Double = 0
+
     let pipeline: LoomPipeline
     let content = LoomPlaneLayer.make()
-    var renderPasses = 0
-    weak var mediaVisibilityView: LoomHost?
-    var appliedTheme: LoomTheme
-    var requestedTheme: LoomTheme
-    var tokens: LoomDocumentTokenState
-    var cycle = LoomHostedDocumentCycle()
+    weak var foregroundSlot: LoomLayerHostSlot?
+    weak var contentSlot: LoomLayerHostSlot?
+    var renderer: Renderer { pipeline.renderer }
+    private var appliedTheme: LoomTheme
+    private var requestedTheme: LoomTheme
+    private var tokens: LoomDocumentTokenState
+    private var cycle = LoomHostedDocumentCycle()
+    private var committed: Bool { cycle.isCommitted }
 
-    init(document: Document, context: LoomUIContext?, theme: LoomTheme, environment: LoomEnvironment?, libraries: LoomLibraries,
-         initialState: [String: Value], size: CGSize, images: LoomImageSource?, layers: LoomHostedLayerFactory?, trust: LoomTrust,
-         scale: CGFloat?, hostTextRegistry: LoomHostText?) {
+    public init(document: Document, theme: LoomTheme = .light, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:],
+                size: CGSize = .zero, libraries: LoomLibraries = .standard, images: LoomImageSource? = nil, layers: LoomHostedLayerFactory? = nil,
+                trust: LoomTrust = .untrusted, scale: CGFloat? = nil, startsSources: Bool = true, rendersInitially: Bool = true,
+                hostTextRegistry: LoomHostText? = nil) {
+        let root = LoomLayerHostRootLayer()
+        layer = root
         requestedTheme = theme
         tokens = LoomDocumentTokenState(document: document, initialState: initialState)
-        let resolvedTheme = theme.applyingDocumentTokens(document.meta, state: tokens.value)
-        appliedTheme = resolvedTheme
-        pipeline = LoomPipeline(document: document, theme: resolvedTheme, renderer: Renderer(theme: resolvedTheme, root: content), trust: trust, images: images, hostedLayers: layers,
-                                hostTextRegistry: hostTextRegistry, fractionalFrames: false, scale: scale ?? LoomMainScreen.scale ?? 2, pagers: false)
+        let theme = theme.applyingDocumentTokens(document.meta, state: tokens.value)
+        appliedTheme = theme
+        let pipeline = LoomPipeline(document: document, theme: theme, renderer: Renderer(theme: theme, root: content), trust: trust, images: images, hostedLayers: layers,
+                                    hostTextRegistry: hostTextRegistry, fractionalFrames: false, scale: scale ?? LoomMainScreen.scale ?? 2,
+                                    pagers: false)
+        self.pipeline = pipeline
         runtime = LoomRuntime(document: document, environment: environment, initialState: LoomAccessibilityDisplay.seeded(initialState, for: document), lazy: false, libraries: libraries, trust: trust,
                               imageSizes: { [weak textSystem = pipeline.textSystem] name in textSystem?.naturalImageSize(name) })
         pipeline.renderer.pagers = runtime.hasPagers
         LoomAccessibilityDisplay.adopt(runtime)
         if let environment = environment as? ContextEnvironment {
-            environment.theme = resolvedTheme
+            environment.theme = theme
             environment.textSystem = pipeline.textSystem
         }
         _ = LoomView.installScrollLibrary
+        root.host = self
+        root.anchorPoint = .zero
+        root.bounds = CGRect(origin: .zero, size: size)
+        root.contentsScale = pipeline.scale
+        Renderer.prepareContentLayer(content)
+        content.contentsScale = pipeline.scale
+        root.addSublayer(content)
+        renderer.onInlineMedia = { [weak self] in self?.syncPlayback() }
+        renderer.onMediaPlaybackEvent = { [weak self] element, event in
+            guard let self, let action = element.style.onChange else { return }
+            self.runtime.perform(action: action, on: element, arguments: [event])
+        }
+        runtime.delegate = self
+        renderer.loadShaders(of: document) { [weak self] in self?.rebuild() }
+        if startsSources { runtime.activateSources() }
+        if rendersInitially { update(force: true) }
     }
-}
 
-extension LoomLayerHost: LoomRuntimeDelegate {
-    public var runtime: LoomRuntime { state.runtime }
-    public var textSystem: TextSystem { state.pipeline.textSystem }
-    public var layoutEngine: LayoutEngine { state.pipeline.layoutEngine }
-    public var intrinsicSize: CGSize { state.cycle.intrinsicSize }
-    public var renderPasses: Int { state.renderPasses }
-    public var hasPendingUpdate: Bool { state.cycle.isScheduled || runtime.hasPendingChanges }
+    public convenience init(document: Document, context: LoomUIContext, initialState: [String: Value] = [:], size: CGSize = .zero,
+                            images: LoomImageSource? = nil, layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .untrusted, scale: CGFloat? = nil,
+                            startsSources: Bool = true, rendersInitially: Bool = true, hostTextRegistry: LoomHostText? = nil) {
+        self.init(document: document, theme: context.theme, environment: ContextEnvironment(context), initialState: initialState, size: size,
+                  libraries: context.libraries, images: images, layers: layers, trust: trust, scale: scale, startsSources: startsSources,
+                  rendersInitially: rendersInitially, hostTextRegistry: hostTextRegistry)
+    }
 
-    var pipeline: LoomPipeline { state.pipeline }
-    var content: CALayer { state.content }
-    var renderer: Renderer { state.pipeline.renderer }
-    var needsFittingUpdate: Bool { runtime.hasPendingChanges }
-    private var committed: Bool { state.cycle.isCommitted }
-    private var hosted: LoomHostedDocument<LoomLayerHost> { LoomHostedDocument(runtime: runtime, host: self) }
+    deinit {
+        let runtime = runtime
+        let content = content
+        let teardown = {
+            runtime.delegate = nil
+            runtime.stopSources()
+            runtime.cancelScheduledActions()
+            content.removeFromSuperlayer()
+        }
+        if Thread.isMainThread { teardown() } else { DispatchQueue.main.async(execute: teardown) }
+    }
 
-    func configureForeground(_ plane: CALayer) {
-        renderer.raisedClipsToRoot = false
-        renderer.raisedHost = { [weak plane] in plane }
-        rebuild()
+    public var size: CGSize {
+        get { layer.bounds.size }
+        set {
+            guard layer.bounds.size != newValue else { return }
+            LoomLayerTransaction.still { layer.bounds = CGRect(origin: .zero, size: newValue) }
+            refresh()
+        }
+    }
+
+    public var sizesToFit = false {
+        didSet { if sizesToFit != oldValue { refresh() } }
+    }
+
+    public var fittingWidth: CGFloat? {
+        didSet { if fittingWidth != oldValue { refresh() } }
     }
 
     public var scale: CGFloat {
@@ -72,8 +120,12 @@ extension LoomLayerHost: LoomRuntimeDelegate {
     }
 
     public var theme: LoomTheme {
-        get { state.requestedTheme }
+        get { requestedTheme }
         set { applyTheme(newValue) }
+    }
+
+    public var backgroundToken: String? {
+        didSet { content.backgroundColor = backgroundToken.flatMap { appliedTheme.colorOrNil(.token($0)) } }
     }
 
     public var images: LoomImageSource? {
@@ -95,69 +147,88 @@ extension LoomLayerHost: LoomRuntimeDelegate {
         }
     }
 
-    public var mediaVisibilityView: LoomHost? {
-        get { state.mediaVisibilityView }
-        set {
-            guard newValue !== state.mediaVisibilityView else { return }
-            state.mediaVisibilityView = newValue
-            renderer.mediaVisibilityView = newValue
+    public weak var mediaVisibilityView: LoomHost? {
+        didSet {
+            guard mediaVisibilityView !== oldValue else { return }
+            renderer.mediaVisibilityView = mediaVisibilityView
             renderer.rehostMedia(under: content)
         }
     }
 
-    func attach(document: Document, scale: CGFloat?) {
-        layer.contentsScale = pipeline.scale
-        Renderer.prepareContentLayer(content)
-        content.contentsScale = pipeline.scale
-        layer.addSublayer(content)
-        renderer.onInlineMedia = { [weak self] in self?.syncPlaysMedia() }
-        renderer.onMediaPlaybackEvent = { [weak self] element, event in
-            guard let self, let action = element.style.onChange else { return }
-            self.runtime.perform(action: action, on: element, arguments: [event])
-        }
-        runtime.delegate = self
-        renderer.loadShaders(of: document) { [weak self] in self?.rebuild() }
+    public var playsMedia = false {
+        didSet { if playsMedia != oldValue { syncPlayback() } }
     }
 
-    func teardown() {
-        let runtime = state.runtime
-        let content = state.content
-        let stop = {
-            runtime.delegate = nil
-            runtime.stopSources()
-            runtime.cancelScheduledActions()
-            content.removeFromSuperlayer()
-        }
-        if Thread.isMainThread { stop() } else { DispatchQueue.main.async(execute: stop) }
+    public var hasPendingUpdate: Bool { cycle.isScheduled || runtime.hasPendingChanges }
+
+    public func startSources() { runtime.activateSources() }
+
+    public func publish(_ name: String, _ value: Value) { runtime.publish(name, value) }
+
+    public func set(_ name: String, _ value: Value) { runtime.set(name, value) }
+
+    public func value(of name: String) -> Value? { runtime.value(of: name) }
+
+    @discardableResult
+    public func handle(_ name: String, _ arguments: [Value] = []) -> Bool {
+        runtime.handle(name, arguments)
     }
 
-    func applyBackgroundToken() { content.backgroundColor = backgroundToken.flatMap { state.appliedTheme.colorOrNil(.token($0)) } }
-    func sizeDidChange() { refresh() }
-    func syncStructuralAnimation() {}
     public func updateNow() { update(force: !committed) }
+
+    public func fittingSize(for proposal: CGSize = CGSize(width: CGFloat.infinity, height: .infinity)) -> CGSize {
+        if runtime.hasPendingChanges { updateNow() }
+        return measure(proposal)
+    }
+
+    private var hosted: LoomHostedDocument<LoomLayerHost> { LoomHostedDocument(runtime: runtime, host: self) }
+
     public func element(id: String) -> Element? { hosted.element(id: id) }
+
     public func frame(of element: Element) -> CGRect { hosted.frame(of: element) }
-    public func element(at point: CGPoint, where match: (Element) -> Bool = { _ in true }) -> Element? { hosted.hit(point, where: match)?.element }
+
+    public func element(at point: CGPoint, where match: (Element) -> Bool = { _ in true }) -> Element? {
+        hosted.hit(point, where: match)?.element
+    }
+
     public func takesClick(at point: CGPoint) -> Bool { hosted.takesClick(at: point) }
-    @discardableResult public func click(at point: CGPoint) -> Bool { hosted.click(at: point) }
-    public func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) { onEmit?(name, args) }
+
+    @discardableResult
+    public func click(at point: CGPoint) -> Bool { hosted.click(at: point) }
+
+    public func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) {
+        onEmit?(name, args)
+    }
+
     public func loomRuntimeWillScheduleActions(_ runtime: LoomRuntime) {}
-    public func loomRuntimeNeedsFlush(_ runtime: LoomRuntime) { if state.cycle.schedule() { updateLater() } }
+
+    public func loomRuntimeNeedsFlush(_ runtime: LoomRuntime) {
+        if cycle.schedule() { updateLater() }
+    }
 
     private func updateLater() {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.state.cycle.isScheduled else { return }
+            guard let self, self.cycle.isScheduled else { return }
             self.update(force: false)
         }
     }
 
     func rootLayerDidLayout() {
-        guard state.cycle.needsUpdate(for: layer.bounds.size, sizesToFit: sizesToFit) else { return }
+        guard cycle.needsUpdate(for: layer.bounds.size, sizesToFit: sizesToFit) else { return }
         update(force: false)
     }
 
-    func refresh() { if committed { update(force: false) } }
-    private func refreshImageSizes() { if runtime.readsImageSizes { runtime.refreshEnvironment() } }
+    private func measure(_ proposal: CGSize) -> CGSize {
+        LoomHostedDocumentCycle.fitted(layoutEngine.size(runtime.root, proposal))
+    }
+
+    private func refresh() {
+        if committed { update(force: false) }
+    }
+
+    private func refreshImageSizes() {
+        if runtime.readsImageSizes { runtime.refreshEnvironment() }
+    }
 
     func rebuild() {
         guard committed else { return }
@@ -168,15 +239,15 @@ extension LoomLayerHost: LoomRuntimeDelegate {
     }
 
     private func applyTheme(_ requested: LoomTheme) {
-        state.requestedTheme = requested
-        state.tokens.read(from: runtime)
-        let next = requested.applyingDocumentTokens(runtime.document.meta, state: state.tokens.value)
-        let old = state.appliedTheme
+        requestedTheme = requested
+        tokens.read(from: runtime)
+        let next = requested.applyingDocumentTokens(runtime.document.meta, state: tokens.value)
+        let old = appliedTheme
         if let environment = runtime.environment as? ContextEnvironment {
             environment.theme = next
             if !next.sameFonts(old) { runtime.refreshEnvironment() }
         }
-        state.appliedTheme = next
+        appliedTheme = next
         defer { refreshImageSizes() }
         content.backgroundColor = backgroundToken.flatMap { next.colorOrNil(.token($0)) }
         guard committed else {
@@ -195,7 +266,7 @@ extension LoomLayerHost: LoomRuntimeDelegate {
         }
     }
 
-    func syncPlaysMedia() {
+    private func syncPlayback() {
         renderer.layerHostShown = playsMedia
         renderer.updateHostedVisibility()
         guard renderer.hasPlayableMedia else { return }
@@ -204,13 +275,13 @@ extension LoomLayerHost: LoomRuntimeDelegate {
     }
 
     func update(force requestedForce: Bool) {
-        guard !state.cycle.isUpdating else { return }
-        if state.tokens.isStale(in: runtime) { applyTheme(state.requestedTheme) }
-        let force = state.cycle.begin(force: requestedForce)
-        defer { state.cycle.end() }
+        guard !cycle.isUpdating else { return }
+        if tokens.isStale(in: runtime) { applyTheme(requestedTheme) }
+        let force = cycle.begin(force: requestedForce)
+        defer { cycle.end() }
         let result = runtime.flush()
-        let measures = state.cycle.measures(width: fittingWidth, changed: force || result.needsLayout)
-        let measured = measures ? LoomHostedDocumentCycle.fitted(layoutEngine.size(runtime.root, CGSize(width: fittingWidth ?? .infinity, height: .infinity))) : intrinsicSize
+        let measures = cycle.measures(width: fittingWidth, changed: force || result.needsLayout)
+        let measured = measures ? measure(CGSize(width: fittingWidth ?? .infinity, height: .infinity)) : intrinsicSize
         let size: CGSize
         if sizesToFit {
             size = measured
@@ -220,8 +291,8 @@ extension LoomLayerHost: LoomRuntimeDelegate {
         } else {
             size = layer.bounds.size
         }
-        let pass = state.cycle.pass(force: force, needsLayout: result.needsLayout, removes: !result.removed.isEmpty, size: size, contentFrame: content.frame,
-                                    animation: result.animation, structuralAnimation: structuralAnimation)
+        let pass = cycle.pass(force: force, needsLayout: result.needsLayout, removes: !result.removed.isEmpty, size: size, contentFrame: content.frame,
+                              animation: result.animation, structuralAnimation: structuralAnimation)
         if pass.laysOut {
             layoutEngine.layout(runtime.root, in: size)
             runtime.endInsertions()
@@ -229,13 +300,13 @@ extension LoomLayerHost: LoomRuntimeDelegate {
         if pass.renders || !renderer.renderMotion(result.changed, root: runtime.root, moved: nil) {
             renderer.render(runtime.root, removed: result.removed, animation: pass.animation, explicit: pass.isExplicit,
                             flushCurve: force ? nil : result.animationCurve, rootFrame: pass.resized ? CGRect(origin: .zero, size: size) : nil)
-            state.renderPasses += 1
+            renderPasses += 1
         }
         if !renderer.raised.isEmpty { renderer.syncRaised(animation: pass.animation) }
         foregroundSlot?.align()
-        if renderer.hasPlayableMedia { syncPlaysMedia() }
-        let changedIntrinsic = state.cycle.commit(measured: measured)
-        if state.cycle.isScheduled { updateLater() }
+        if renderer.hasPlayableMedia { syncPlayback() }
+        let changedIntrinsic = cycle.commit(measured: measured)
+        if cycle.isScheduled { updateLater() }
         if changedIntrinsic { onIntrinsicSizeChange?(measured) }
         contentSlot?.onScrollPathsChange?()
         onUpdate?()
