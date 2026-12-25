@@ -673,7 +673,7 @@ public final class DesktopStage: LoomWindowSystem {
         var eventMomentum: LoomEventPhase = []
         var eventModifiers: LoomModifierFlags = []
         var rawScrollDelta: (x: Double, y: Double, count: Int) = (0, 0, 0)
-        let timestamp = LoomHostMotion.now()
+        var timestamp = LoomHostMotion.now()
         let locationInWindow: CGPoint
         let eventNumber = 0
         var clickCount = 0
@@ -1236,7 +1236,7 @@ public final class DesktopStage: LoomWindowSystem {
             if let leaving = picture.leaving { drawn[Self.leaving(id)] = leaving }
             return shown.frame
         }
-        let reachable = LoomDocumentModal.accessibilityChildren(of: window.root)
+        let reachable = LoomMenuWindow.accessibilityChildren(of: window.root) ?? LoomDocumentModal.accessibilityChildren(of: window.root)
         func part(_ item: Placed) -> LayerPart {
             let frame = paint(item) ?? .zero, leaving = drawn[Self.leaving(item.id)]
             return LayerPart(picture: drawn[item.id]?.id, leaving: leaving?.id, arrival: leaving == nil ? 1 : item.fade?.progress ?? 1, fill: Ink(item.fill), tint: item.picture?.tint.flatMap(Ink.init), shape: item.clip,
@@ -1735,6 +1735,16 @@ public final class DesktopStage: LoomWindowSystem {
 
     public func holder(of id: String) -> Screen? { embeddedScreens.last { $0.hasElement(id) } }
 
+    public func view(of screen: Screen) -> LoomView? {
+        sequence(first: screen, next: \.enclosing).lazy.compactMap { screen in self.order.last { $0.surface as? Screen === screen } }.first
+    }
+
+    public func pointerEvent(at p: CGPoint, like event: LoomInputEvent?) -> LoomInputEvent {
+        let made = Input(.primaryDown, in: window, at: p)
+        if let event { made.timestamp = event.timestamp }
+        return made
+    }
+
     public func isOccluded(_: LoomViewWindow) -> Bool? { host.flatMap { $0.isOccluded ? true : nil } }
     public func perform(in _: LoomViewWindow, _ work: () -> Void) { if let host { host.perform(work) } else { work() } }
     public func visibleScreenFrame(of _: LoomViewWindow) -> CGRect? { nil }
@@ -1804,6 +1814,8 @@ public final class DesktopStage: LoomWindowSystem {
     public func offersLetter(_ name: String, modifiers: UInt32) -> Bool {
         offersKey(name, modifiers: modifiers) || menuHearsText && takesKey(name, modifiers: modifiers)
     }
+
+    public func menuTakesKey(_ name: String, modifiers: UInt32) -> Bool { menuHearsText && takesKey(name, modifiers: modifiers) }
 
     public func menuTakesText(_ kind: UInt32, _ text: String) -> Bool {
         guard menuHearsText else { return false }
@@ -2128,6 +2140,7 @@ public final class DesktopStage {
     public func takesKey(_: String, modifiers _: UInt32) -> Bool { false }
     public func offersKey(_: String, modifiers _: UInt32) -> Bool { false }
     public func offersLetter(_: String, modifiers _: UInt32) -> Bool { false }
+    public func menuTakesKey(_: String, modifiers _: UInt32) -> Bool { false }
     public func menuTakesText(_: UInt32, _: String) -> Bool { false }
     public func forgetOfferedKey() {}
     public func offersKeyUp(_: String) -> Bool { false }

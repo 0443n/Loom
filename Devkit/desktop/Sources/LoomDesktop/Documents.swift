@@ -45,7 +45,8 @@ final class Documents {
 
     var top: OpenedDocument? { layers.last }
     var reader: OpenedDocument? { layers.last(where: \.hasKeys) ?? layers.first }
-    var showsMenu: Bool { stage.screen.showsMenu }
+    var menu: DocumentMenu?
+    var showsMenu: Bool { stage.screen.showsMenu || menu?.isShown == true }
     private var popover: DocumentPopover? { layers.last as? DocumentPopover }
 
     private static func kind(of document: Screen) -> Kind {
@@ -115,6 +116,7 @@ final class Documents {
         let covered = layers
         if kind != .popover || next.meta("acceptsFocus")?.isTruthy == true { layers.forEach { $0.release(except: next) } }
         try open(next, as: kind, at: origin, animated: asPage, goesBack: asPage)
+        menu?.close()
         for screen in [stage.screen] + covered.flatMap(\.screens) {
             screen.makeWay()
             screen.exit()
@@ -151,10 +153,14 @@ final class Documents {
         for popover in popovers { popover.leave(animated: true) }
     }
 
-    private func makeWay() { for screen in [stage.screen] + layers.flatMap(\.screens) { screen.makeWay() } }
+    private func makeWay() {
+        menu?.close()
+        for screen in [stage.screen] + layers.flatMap(\.screens) { screen.makeWay() }
+    }
 
     private func forget(_ closed: [OpenedDocument]) {
         layers.removeAll { layer in closed.contains { $0 === layer } }
+        menu?.close()
         stage.screen.makeWay()
         for layer in closed.reversed() {
             for screen in layer.screens { screen.makeWay() }
@@ -180,6 +186,7 @@ final class Documents {
     }
 
     func end() {
+        menu?.close()
         for layer in layers.reversed() {
             for screen in layer.screens { screen.makeWay() }
             layer.stop()

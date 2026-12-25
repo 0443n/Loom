@@ -1,11 +1,12 @@
 import Foundation
 
 package struct LoomMenuSizing {
+    package static let screenMargin: CGFloat = 200
     package let scrolls: Bool
     package let size: CGSize
 
     package init(natural: CGSize, minWidth: CGFloat, maxHeight: CGFloat, screenHeight: CGFloat, entries: [LoomMenuEntry]) {
-        let limit = entries.reduce(min(maxHeight, screenHeight - 200)) { limit, entry in
+        let limit = entries.reduce(min(maxHeight, screenHeight - Self.screenMargin)) { limit, entry in
             guard let cap = entry.menuHeightLimit, cap > 0 else { return limit }
             return min(limit, cap)
         }
@@ -75,6 +76,8 @@ public enum LoomMenuSubtree {
 
     package struct Update {
         package var dismissFrom: Int?
+        package var child: Int?
+        package var selected: Int?
         package var gainedSelected: Int?
         package var gainedHovered: Int?
         package var clearSelection = false
@@ -83,17 +86,20 @@ public enum LoomMenuSubtree {
 
     package static func update(entries: [LoomMenuEntry], previous: [LoomMenuEntry], index: Int, childRow: Int?, selected: Int?, hovered: Int?) -> Update {
         if entries.isEmpty, index > 0 { return Update(dismissFrom: index) }
-        var plan = Update()
-        if let row = childRow, row >= entries.count || !entries[row].opensSubmenu(titled: previous[row].title, from: previous[row].source) {
+        func moved(_ row: Int?) -> Int? {
+            row.flatMap { row in previous.indices.contains(row) && previous[row].id != .null ? entries.firstIndex { $0.id == previous[row].id } : row }
+        }
+        var plan = Update(child: moved(childRow), selected: moved(selected))
+        if let row = childRow, plan.child.map({ $0 >= entries.count || !entries[$0].opensSubmenu(titled: previous[row].title, from: previous[row].source) }) != false {
             plan.dismissFrom = index + 1
         }
         func gained(_ row: Int?) -> Int? {
             guard let row, row < entries.count, entries[row].hasSubmenu, entries[row].enabled else { return nil }
             return row < previous.count && previous[row].hasSubmenu ? nil : row
         }
-        plan.gainedSelected = gained(selected)
+        plan.gainedSelected = plan.selected == selected ? gained(selected) : nil
         plan.gainedHovered = gained(hovered)
-        if let selected { plan.clearSelection = selected >= entries.count || !entries[selected].selectable }
+        if selected != nil { plan.clearSelection = plan.selected.map { $0 >= entries.count || !entries[$0].selectable } ?? true }
         if let hovered { plan.clearHover = hovered >= entries.count }
         return plan
     }
@@ -113,10 +119,6 @@ public enum LoomMenuSubtree {
         guard current != row else { return nil }
         guard let row, handlesHover, entries.indices.contains(row), entries[row].hovers, entries[row].selectable, entries[row].enabled else { return .cancel }
         return .schedule(row)
-    }
-
-    public static func shouldLoadMore(overflow: Double, scroll: Double, threshold: Double, rowCount: Int, loadedCount: Int?) -> Bool {
-        overflow > 0 && overflow - scroll <= threshold && loadedCount != rowCount
     }
 
     package static func dismiss(from index: Int, count: Int, parentSelection: @autoclosure () -> Int?, parentRow: @autoclosure () -> Int?) -> Bool? {

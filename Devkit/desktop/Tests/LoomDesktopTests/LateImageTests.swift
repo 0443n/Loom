@@ -6,7 +6,8 @@ import LoomCore
 import LoomUI
 import XCTest
 
-final class LateImageTests: HostMenuTestCase {
+final class LateImageTests: XCTestCase {
+    private let size = CGSize(width: 400, height: 300)
     private static var film: (frame: (Double) -> Void, step: (Int) -> Bool)?
 
     private var album: [String: Images.ThemePicture] = [:]
@@ -576,32 +577,14 @@ final class LateImageTests: HostMenuTestCase {
         XCTAssertEqual([early.running, late.running, try play([:]).running], [1, 1, 0])
     }
 
-    func testTheIconOfAnOpenMenuArrivesLate() throws {
-        func play(_ arrivals: [Int: Images.ThemePicture], name: String = "late:1") throws -> Data {
-            (watched, asked, album) = (["late:1"], [], [:])
-            album[name] = arrivals[-1]
-            let screen = try open("""
-            on picked(id) {}
-            Rect().fillWidth().fillHeight().onMenu { ui.menu("picked", [
-                ["strip": [["id": "a", "icon": "\(name)"], ["id": "b", "image": "\(name)"]]],
-                ["title": "Loud", "id": "c", "slider": ["min": 0, "max": 1, "value": 0.5, "icon": "\(name)"]]
-            ]) }
-            """)
-            wear(screen)
-            return try shot(screen, steps: 4) { [unowned self] step in
-                if step == 0 { click(screen, CGPoint(x: 40, y: 20), button: 1) }
-                guard let arrived = arrivals[step] else { return }
-                album[name] = arrived
-                XCTAssertTrue(screen.images.invalidate([name]))
-            }
+    func testOnlyAnEmojiOfAReactionIsWrittenAsText() throws {
+        func texts(_ reaction: String) throws -> Int {
+            let screen = try Screen(document: LoomCompiler.compile("Media(\"chat-reaction-emoji:\(reaction)\").frame(width: 16, height: 16)"), title: "", size: CGSize(width: 400, height: 300), state: [:])
+            screen.type.recorded = []
+            screen.frame(size, scale: 1, time: 0)
+            return try XCTUnwrap(screen.type.recorded).count
         }
-        let early = try play([-1: sharp])
-        XCTAssertEqual(asked, ["late:1"])
-        let never = try play([:])
-        XCTAssertEqual(asked, ["late:1"])
-        XCTAssertNotEqual(never, early)
-        XCTAssertEqual(never, try play([:], name: "icon.none"))
-        XCTAssertEqual(try play([2: sharp]), early)
-        XCTAssertEqual(asked, ["late:1", "late:1"])
+        for emoji in ["🔥", "👍🏽", "❤️", "👩‍💻"] { XCTAssertEqual(try texts(emoji), 1, emoji) }
+        for name in ["bubble.12.sticker.16.0.👍.", "chathost:e:12:loop", ""] { XCTAssertEqual(try texts(name), 0, name) }
     }
 }

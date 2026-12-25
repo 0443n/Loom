@@ -68,10 +68,6 @@ extension Screen {
     public func exit(at point: CGPoint? = nil, whileScrolling: Bool = false) {
         stopInput(at: point, whileScrolling: whileScrolling)
         hover(nil, leavingAt: point)
-        if let menu = hostMenu {
-            menu.leave()
-            loom_host_redraw()
-        }
     }
 
     private func stopInput(at point: CGPoint?, whileScrolling: Bool) {

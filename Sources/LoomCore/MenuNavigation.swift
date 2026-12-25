@@ -7,6 +7,7 @@ public struct LoomMenuEntry {
     public var key: String
     public var submenu: [LoomMenuEntry]
     public var data: Value
+    public var id = Value.null
     public var menuHeightLimit: CGFloat?
     public var hovers: Bool
     public var source: AnyObject?

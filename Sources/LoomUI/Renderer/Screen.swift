@@ -73,7 +73,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var hostPinch: ((LoomEventKind, CGPoint, Double, Pinch) -> Void)?
     private(set) var pressedAt = CGPoint.zero
     public var menuPoint = CGPoint.zero
-    private(set) var menuButton: CGRect?
+    public private(set) var menuButton: CGRect?
     public static var isWindowActive: () -> Bool = { RenderWindows.current.isActive }
     #if LOOM_PORTABLE
     public static var speller: LoomSpellingChecker?
@@ -188,6 +188,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private let loadMore = LoomLoadMoreTracker()
     private var unrevealed: Element?
     private(set) weak var focused: Element?
+    private weak var spoken: Element?
+    public func speak(_ element: Element?) { spoken = element }
     private var wantedFocus: (id: String, selectAll: Bool)?
     var wantedShakes: [String: WantedShake] = [:]
     private weak var leaving: Field?
@@ -2496,12 +2498,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         } else {
             wheelPath = WheelPath()
         }
-        if let menu = painter.hostMenu {
-            menu.scroll(p, dy: dy)
-            loom_host_redraw()
-            return true
-        }
-        if top.painter.menu != nil { return true }
+        if painter.hostMenu != nil || top.painter.menu != nil { return true }
         if precise, pullEdge(p, dx: dx, dy: dy) { return false }
         if painter.swipes.tracks, swipe(p, dx: dx, dy: dy, precise: precise) { return true }
         var topHit: (element: Element, local: CGPoint)?
@@ -3484,13 +3481,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func edit(_ sent: UInt32, session asked: UInt32, range: Range<Int>?, text: String, selected: Range<Int>?) {
         let isRepeat = sent == Self.repeatedText, kind = isRepeat ? 0 : sent
         let session = asked == 0 && kind == 0 ? heldSession ?? 0 : asked
-        if painter.hostMenu != nil, [0, 1, 4].contains(kind), (owner(session) ?? self).painter.field?.edit.marked == nil {
-            if kind == 0, !text.isEmpty {
-                painter.hostMenu?.type(text)
-                loom_host_redraw()
-            }
-            return
-        }
+        if painter.hostMenu != nil, [0, 1, 4].contains(kind), (owner(session) ?? self).painter.field?.edit.marked == nil { return }
         if let owner = owner(session), owner !== self { return owner.edit(kind, session: session, range: range, text: text, selected: selected) }
         if kind == 0, painter.timeEntry?.session == session { return type(text) }
         if kind == 0, text.count == 1, typeIntoGame(text.lowercased(), isRepeat: isRepeat) { return loom_host_redraw() }
@@ -3856,7 +3847,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func key(_ name: String, modifiers: UInt32, window: (() -> Bool)? = nil) {
         hideTooltips()
         if let menu = painter.hostMenu {
-            if name == "space" { menu.type(" ") } else { menu.press(LoomMenuKeyPress(key: Self.documented[name], modifiers: Self.flags(modifiers), isRepeat: modifiers & 32 != 0)) }
+            menu.press(LoomMenuKeyPress(key: Self.documented[name], modifiers: Self.flags(modifiers), isRepeat: modifiers & 32 != 0))
             return loom_host_redraw()
         }
         if painter.menu == nil, openMenu != nil { return top.key(name, modifiers: modifiers) }
@@ -3996,7 +3987,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func accessNodes(readsSensitive: Bool = loom_access_screen_reader(), in area: CGRect? = nil, isEmbedded: Bool = false) -> [Access.Node] {
         if let screen = menuScreen, let nodes = screen.painter.hostMenu?.accessNodes(for: screen) ?? screen.painter.menu?.accessNodes(for: screen) { return nodes }
-        let current = focused ?? painter.field?.element ?? painter.timeEntry?.element, shown = placement.bounds(CGRect(origin: .zero, size: size))
+        let current = focused ?? painter.field?.element ?? painter.timeEntry?.element ?? spoken, shown = placement.bounds(CGRect(origin: .zero, size: size))
         let mark = isEmbedded ? hostMark(in: area?.intersection(shown) ?? shown) : nil
         if isAccessibilityHidden, let mark { return [mark] }
         var nodes = Access(screen: self, type: type, field: painter.field, timeEntry: painter.timeEntry, focus: current, texts: painter.texts, strings: environment.strings, readsSensitive: readsSensitive,

@@ -264,7 +264,7 @@ final class CardTests: DocumentsCase {
         try tap("text")
         let box = try place("box")
         move(to: CGPoint(x: box.midX, y: box.midY))
-        XCTAssertEqual(page?.showMenu([.record(["title": .string("One")])]) { _ in self.notes.append("closed") }, true)
+        XCTAssertNotNil(DocumentMenu.show([.string("One")], from: try XCTUnwrap(page), .init(picked: { _ in self.notes.append("closed") })))
         XCTAssertEqual([page?.holdsKeyboard, page?.runtime.value(of: "inside")?.isTruthy, page?.send("go")], [true, true, true])
         draw()
         XCTAssertNotNil(Desktop.card)
@@ -569,20 +569,20 @@ final class CardTests: DocumentsCase {
 
     func testAMenuInAPopoverComesFirst() throws {
         let frame = try openPopover("meta acceptsFocus = true"), outside = CGPoint(x: frame.midX, y: frame.maxY + 60)
-        func showMenu() { XCTAssertEqual(top?.showMenu([.record(["title": .string("One")])]) { _ in self.notes.append("closed") }, true) }
-        showMenu()
+        func showMenu() throws { XCTAssertNotNil(DocumentMenu.show([.string("One")], from: try XCTUnwrap(top), .init(picked: { _ in self.notes.append("closed") }))) }
+        try showMenu()
         move(to: outside)
         draw(after: 1)
         XCTAssertNotNil(Desktop.card)
         try press("escape")
-        showMenu()
+        try showMenu()
         click(outside)
         XCTAssertEqual(notes, ["closed", "closed"])
         XCTAssertNotNil(Desktop.card)
         try tap("own")
         let popover = top
         XCTAssertEqual(popover?.holdsKeyboard, true)
-        showMenu()
+        try showMenu()
         XCTAssertTrue(Desktop.close())
         XCTAssertEqual(notes, ["closed", "closed", "closed"])
         XCTAssertEqual(popover?.holdsKeyboard, false)
@@ -723,8 +723,9 @@ final class CardTests: DocumentsCase {
         try tap("own")
         var values: [Double] = []
         let row = Value.record(["title": .string("Speed"), "slider": .record(["max": .int(2), "value": .int(1)])])
-        XCTAssertEqual(top?.showMenu([row], slide: { _, _, value, _ in values.append(value) }) { _ in }, true)
-        let window = try XCTUnwrap(Desktop.screen), slider = try XCTUnwrap(window.accessNodes().first)
+        XCTAssertNotNil(DocumentMenu.show([row], from: try XCTUnwrap(top), .init(picked: { _ in }, slid: { _, _, value, _ in values.append(value) })))
+        draw()
+        let window = try XCTUnwrap(Desktop.screen), slider = try XCTUnwrap(window.accessNodes().first { $0.role == .slider })
         window.described = [Screen.Described(id: slider.id, part: slider.part): slider]
         window.perform(slider.id, part: slider.part, action: Access.Action.edit.rawValue, value: 1.5, text: "")
         XCTAssertEqual(values, [1.5])
@@ -760,12 +761,12 @@ final class CardTests: DocumentsCase {
         }
         let done = "on done() { emit(\"close\") }\n", opens = "Rect().frame(height: 60).onTap { emit(\"open\", \"next\") }.id(\"next\")"
         try write("next", "meta presentation = \"modal\"\nRect().frame(height: 80)")
-        func showMenu() { XCTAssertEqual(top?.showMenu([.record(["title": .string("One")])]) { _ in self.notes.append("\(Desktop.layers.count)") }, true) }
+        func showMenu() throws { XCTAssertNotNil(DocumentMenu.show([.string("One")], from: try XCTUnwrap(top), .init(picked: { _ in self.notes.append("\(Desktop.layers.count)") }))) }
         _ = try openModal(opens)
-        showMenu()
+        try showMenu()
         try Desktop.show(Screen(Options([path("next")])), from: XCTUnwrap(top))
         draw()
-        showMenu()
+        try showMenu()
         XCTAssertTrue(Desktop.close())
         XCTAssertEqual(notes, ["3", "2"])
         _ = try openModal("Rect().frame(height: 60).onHover { if !hovering { emit(\"close\") } }.onTap { emit(\"open\", \"next\") }.id(\"next\")")

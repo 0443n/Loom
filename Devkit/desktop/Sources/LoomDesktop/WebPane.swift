@@ -18,7 +18,7 @@ import LoomSignalBridge
 final class WebPane: LoomHostView, HostWebPane, PlacedPane, LoomFocusObserver {
     weak var page: HostWebPage?
     private var windowID: UInt32 = 0
-    private weak var list: HostMenu?
+    private weak var list: DocumentMenu?
 
     func place(_ frame: CGRect, clip: CGRect, in window: UInt32) {
         windowID = window
@@ -90,12 +90,13 @@ extension WebPane {
         let rows = options.enumerated().map { index, option in
             Value.record(["id": .int(index), "title": .string(option.title), "enabled": .bool(option.isEnabled), "header": .bool(option.isHeader), "checked": .bool(option.isChecked)])
         }
-        guard window != nil, let screen = Desktop.windows[windowID]?.stage?.screen,
-              screen.showMenu(rows, covering: convert(area, to: nil), picked: { chosen($0?.asInt) }) else { return chosen(nil) }
-        list = screen.hostMenu
+        list = Desktop.windows[windowID]?.documents.flatMap { documents in
+            window.flatMap { _ in DocumentMenu.show(rows, from: documents.stage.screen, over: self, at: DocumentMenu.Place(covering: convert(area, to: nil)), DocumentMenu.Answers(picked: { chosen($0?.asInt) })) }
+        }
+        if list == nil { chosen(nil) }
     }
 
-    func withdrawOptions() { list?.finish(nil) }
+    func withdrawOptions() { list?.close() }
 }
 
 extension WebPane: PaintedPane {

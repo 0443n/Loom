@@ -133,6 +133,7 @@ func mouse(_ kind: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
     if kind == 1 { Desktop.window.stopGlide() }
     var p = CGPoint(x: Double(x), y: Double(y))
     if kind == 5 {
+        Desktop.documents?.menu?.close()
         Desktop.documents?.leavePopovers(at: p)
         for open in [Desktop.screen].compactMap({ $0 }) + (Desktop.stage?.embeddedScreens ?? []) where open.showsMenu {
             open.down(p, button: 0, clicks: 1, modifiers: 0)
@@ -190,6 +191,7 @@ func key(_ kind: UInt32, _ code: UInt32, _ modifiers: UInt32) {
         let name = Screen.keys[Int(code)]
         defer { Desktop.stage?.forgetOfferedKey() }
         if PointerLock.takesKey(name, modifiers: modifiers) { return }
+        if Desktop.stage?.menuTakesKey(name, modifiers: modifiers) == true { return }
         if name == "menu" {
             if modifiers & 32 == 0, Desktop.stage?.openFocusedMenu() != true { Desktop.screen?.openFocusedMenu() }
             return

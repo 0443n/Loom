@@ -1,5 +1,4 @@
 import Foundation
-import LoomGeometry
 
 public struct LoomMenuSlider: Equatable {
     public let min: Double
@@ -28,42 +27,6 @@ public struct LoomMenuSlider: Equatable {
         let onChange = fields["onChange"]?.asString.flatMap { $0.isEmpty ? nil : $0 }
         return LoomMenuSlider(min: low, max: high, value: current, mid: mid, icon: icon, iconOff: off.isEmpty ? icon : off, onChange: onChange)
     }
-
-    public func clamped(_ v: Double) -> Double { Swift.min(max, Swift.max(min, v)) }
-
-    public func snapped(_ raw: Double) -> Double {
-        var v = clamped(raw)
-        let m = middle
-        if abs(v - m) < 0.08 { v = m }
-        if v <= min + 0.08 { v = min }
-        if v >= max - 0.08 { v = max }
-        return clamped(v)
-    }
-
-    public func fraction(_ v: Double) -> Double { (clamped(v) - min) / (max - min) }
-    public func spoken(_ v: Double) -> String { isSpeed ? Self.formatTenths(v, suffix: "x") : Value.double((v * 100).rounded()).text + "%" }
-    public func stepped(from current: Double, increment: Bool) -> Double { clamped(current + (increment ? 1 : -1) * (max - min) / 20) }
-
-    public func track(in rowFrame: CGRect, inset: Double, side: Double, rightToLeft: Bool) -> CGRect {
-        let leading = isSpeed ? inset + side + 28 : inset + 38
-        let trailing = isSpeed ? inset + side + 44 : inset + 11
-        let width = Swift.max(1, Double(rowFrame.width) - leading - trailing)
-        let x = Double(LoomMenuPlacement.horizontal(CGFloat(leading), width: CGFloat(width), in: rowFrame, rightToLeft: rightToLeft))
-        return CGRect(x: x, y: Double(rowFrame.minY), width: width, height: Double(rowFrame.height))
-    }
-
-    public func value(at x: CGFloat, in track: CGRect, rightToLeft: Bool) -> Double {
-        let raw = Double((x - track.minX) / track.width)
-        let frac = Swift.min(1, Swift.max(0, rightToLeft ? 1 - raw : raw))
-        return snapped(min + frac * (max - min))
-    }
-
-    public static func presetMatches(_ preset: Double, live: Double) -> Bool { (live * 10).rounded() == (preset * 10).rounded() }
-
-    public static func formatTenths(_ v: Double, suffix: String) -> String {
-        let tenths = Int(Swift.max(-1e9, Swift.min(1e9, v * 10)).rounded()), sign = tenths < 0 ? "-" : "", mag = abs(tenths)
-        return "\(sign)\(mag / 10).\(mag % 10)\(suffix)"
-    }
 }
 
 public struct LoomMenuTile: Equatable {
@@ -79,8 +42,6 @@ public struct LoomMenuTile: Equatable {
         (self.id, self.label, self.source, self.kind, self.size) = (id, label, source, kind, size)
     }
 
-    public var cell: Double { size + 8 }
-
     public static func parseStrip(_ value: Value?) -> [LoomMenuTile] {
         guard let list = value?.asList else { return [] }
         let sources: [(String, Kind)] = [("media", .media), ("image", .image), ("icon", .icon)]
@@ -95,28 +56,6 @@ public struct LoomMenuTile: Equatable {
             let size = fields["size"]?.asFiniteDouble.flatMap { $0 > 0 ? $0 : nil } ?? 26
             return LoomMenuTile(id: id, label: fields["label"]?.text ?? "", source: found.1, kind: found.0, size: size)
         }
-    }
-
-    public static func stripSize(of tiles: [LoomMenuTile]) -> CGSize {
-        let width = 12 + tiles.reduce(0) { $0 + $1.cell } + Double(Swift.max(0, tiles.count - 1)) * 2
-        let height = tiles.reduce(0) { Swift.max($0, $1.cell) } + 2
-        return CGSize(width: width, height: height)
-    }
-
-    public static func rects(for tiles: [LoomMenuTile], in rowFrame: CGRect, rightToLeft: Bool) -> [CGRect] {
-        guard !tiles.isEmpty else { return [] }
-        var cursor = 6.0
-        return tiles.map { tile in
-            let side = tile.cell
-            let x = Double(LoomMenuPlacement.horizontal(CGFloat(cursor), width: CGFloat(side), in: rowFrame, rightToLeft: rightToLeft))
-            cursor += side + 2
-            return CGRect(x: x, y: Double(rowFrame.midY) - side / 2, width: side, height: side)
-        }
-    }
-
-    public static func hit(at point: CGPoint, in tiles: [LoomMenuTile], rowFrame: CGRect, rightToLeft: Bool) -> Int? {
-        guard rowFrame.contains(point) else { return nil }
-        return rects(for: tiles, in: rowFrame, rightToLeft: rightToLeft).firstIndex { $0.contains(point) }
     }
 }
 

@@ -200,7 +200,7 @@ public final class Images {
         return note.art
     }
 
-    func holds(_ name: String) -> Bool {
+    public func holds(_ name: String) -> Bool {
         if hostHandles(name) { return true }
         if let known = arts[name] { return known != nil }
         if notes[name] != nil || isWatched(name) { return art(name) != nil }
@@ -212,7 +212,7 @@ public final class Images {
         return notes[name].map { $0.art == nil } ?? false
     }
 
-    func awaits(_ name: String) -> Bool { notes[name]?.isAwaited == true }
+    public func awaits(_ name: String) -> Bool { notes[name]?.isAwaited == true }
 
     private func note(_ name: String) -> Note? {
         guard let note = notes[name] else { return nil }

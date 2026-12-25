@@ -56,6 +56,7 @@ public protocol LoomViewSurface: AnyObject {
     func wantShakeWhole(_ id: String, silent: Bool)
     func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool
     func opensMenu(at point: CGPoint) -> Bool?
+    func speak(_ element: Element?)
     func bindSecretField(_ name: String, _ field: LoomSecretField)
     func search(in element: Element) -> LoomSurfaceSearch?
     func setSearchText(_ text: String, in element: Element)
@@ -182,6 +183,7 @@ public extension LoomViewSurface {
     }
     var measuresText: Bool { true }
     func opensMenu(at point: CGPoint) -> Bool? { nil }
+    func speak(_ element: Element?) {}
     func focusInput(_ element: Element, selectAll: Bool) -> Bool { false }
     func leaveInput(_ element: Element) {}
     func showInputCaptureHint() {}

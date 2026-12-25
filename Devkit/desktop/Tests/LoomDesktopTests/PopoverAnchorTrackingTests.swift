@@ -56,7 +56,7 @@ final class PopoverAnchorTrackingTests: DocumentsCase {
         XCTAssertEqual(Desktop.card?.box, initialFrame.offsetBy(dx: -10, dy: 0))
 
         var menuDismissals: [Value?] = []
-        XCTAssertTrue(try XCTUnwrap(popover).showMenu([.record(["title": .string("Action")])]) { menuDismissals.append($0) })
+        XCTAssertNotNil(DocumentMenu.show([.string("Action")], from: try XCTUnwrap(popover), .init(picked: { menuDismissals.append($0) })))
         XCTAssertTrue(menuDismissals.isEmpty)
 
         shift(to: 52)

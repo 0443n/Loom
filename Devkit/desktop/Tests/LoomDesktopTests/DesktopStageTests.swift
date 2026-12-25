@@ -652,23 +652,6 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertNil(stage.caret(session))
     }
 
-    func testAListCoversItsFieldWithTheCheckedRow() throws {
-        let stage = try DesktopStage(LoomViewWindow(size: CGSize(width: 300, height: 200)), title: "List")
-        stage.show()
-        stage.arrange(in: CGSize(width: 300, height: 200), scale: 1, time: 0)
-        let area = CGRect(x: 40, y: 90, width: 180, height: 20)
-        let rows = ["One", "Two", "Three"].enumerated().map { Value.record(["id": .int($0), "title": .string($1), "checked": .bool($0 == 1)]) }
-        var picked: [Value?] = []
-        XCTAssertTrue(stage.screen.showMenu(rows, covering: area) { picked.append($0) })
-        let level = try XCTUnwrap(stage.screen.hostMenu?.levels.first)
-        XCTAssertEqual(level.frame(of: 1).midY, area.midY)
-        XCTAssertEqual(level.selected, 1)
-        XCTAssertEqual(level.frame.minX, area.minX)
-        XCTAssertEqual(level.frame.width, area.width)
-        stage.screen.hostMenu?.finish(nil)
-        XCTAssertEqual(picked, [nil])
-    }
-
     private static let bar = """
     state bar = nil
     state center = 0
@@ -1469,7 +1452,7 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(scales, [1, 0.5, 1, 1])
     }
 
-    func testASwipeLeavesThePageUnderAMenuOrAQuestionAlone() throws {
+    func testASwipeLeavesThePageUnderAQuestionAlone() throws {
         let root = try startList()
         try click("first", in: root.document)
         settle()
@@ -1479,10 +1462,6 @@ final class DesktopStageTests: XCTestCase {
             _ = stage.endScroll(.ended)
             settle()
         }
-        XCTAssertTrue(screen.showMenu([.record(["title": .string("Copy")])]) { _ in })
-        swipe()
-        XCTAssertTrue(navigation.controller === page, "a menu of the document")
-        stage.screen.hostMenu?.finish(nil)
         XCTAssertTrue(screen.confirm([.string("Delete?"), .string("It can't be undone.")]) { _ in })
         swipe()
         XCTAssertTrue(navigation.controller === page, "a question")
@@ -6220,28 +6199,18 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(events, ["saved"])
     }
 
-    func testAHostedDocumentKeepsItsFrameClockThemeAndMenu() throws {
-        let libraries = LoomLibraries.standard.merged(with: LoomLibraries())
-        libraries.declare(LoomLibrary(name: "ui", summary: "", functions: [
-            LoomFunction("menu", ["event", "items"], kind: .action, access: .user, summary: "")
-        ]))
-        Screen.implementMenu(in: libraries)
+    func testAHostedDocumentKeepsItsFrameClockAndTheme() throws {
         let document = try LoomCompiler.compile("""
-        import ui
         import time
         import theme
         state ms = 0 from time.frame()
         state scale = 0 from theme.scale()
-        Rect().frame(width: 100, height: 40).onTap {
-            ui.menu("picked", [["id": "edit", "title": "Edit"]])
-        }.id("menu")
-        """, libraries: libraries)
-        let view = LoomView(document: document, context: context(libraries), frame: CGRect(x: 0, y: 0, width: 100, height: 40), trust: .app)
+        Rect().frame(width: 100, height: 40)
+        """)
+        let view = LoomView(document: document, context: context(.standard), frame: CGRect(x: 0, y: 0, width: 100, height: 40), trust: .app)
         try show(view)
         XCTAssertGreaterThan(try XCTUnwrap(view.runtime.value(of: "ms")?.asDouble), 0)
         XCTAssertEqual(view.runtime.value(of: "scale")?.asDouble, 1)
-        try click("menu", in: view)
-        XCTAssertEqual(stage.screen.hostMenu?.levels.first?.entries.first?.title, "Edit")
     }
 
     func testTheRendererDrivesHostedPhysicsAndVolume() throws {

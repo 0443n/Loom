@@ -422,6 +422,7 @@ public final class LoomMenuWindow: NSPanel {
 package struct LoomMenuScreen {
     package let visibleFrame: CGRect
     package let scale: CGFloat
+    package var menuHeight: CGFloat { visibleFrame.height }
 
     init(_ screen: NSScreen) {
         visibleFrame = screen.visibleFrame

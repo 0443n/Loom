@@ -9,21 +9,11 @@ protocol HostPanel: AnyObject {
     func move(_ p: CGPoint)
     func press(_ p: CGPoint) -> Bool
     func release(_ p: CGPoint)
-    func scroll(_ p: CGPoint, dy: Double)
-    func type(_ text: String)
     func press(_ press: LoomMenuKeyPress)
     func fit(in size: CGSize)
     func finish(_ value: Value?)
     func paint(with painter: Painter, over root: Element, on canvas: Canvas)
     func accessNodes(for screen: Screen) -> [Access.Node]
-}
-
-extension HostMenu: HostPanel {
-    var staysInBackground: Bool { false }
-
-    func fit(in size: CGSize) { finish(nil) }
-
-    func paint(with painter: Painter, over root: Element, on canvas: Canvas) { painter.paint(self, over: root, on: canvas) }
 }
 
 final class ConfirmDialog: HostPanel {
@@ -125,10 +115,6 @@ final class ConfirmDialog: HostPanel {
         pressed = nil
         if button(at: p) == choice { finish(.bool(choice)) }
     }
-
-    func scroll(_ p: CGPoint, dy: Double) {}
-
-    func type(_ text: String) {}
 
     func press(_ press: LoomMenuKeyPress) {
         switch press.key {

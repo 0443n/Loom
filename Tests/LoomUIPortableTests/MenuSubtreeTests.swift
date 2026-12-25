@@ -118,4 +118,21 @@ final class MenuSubtreeTests: XCTestCase {
         XCTAssertEqual(move(nil, selected: 1, child: 1), .init(leavesSubmenu: true))
         XCTAssertEqual(move(nil, selected: 1), .init())
     }
+
+    func testAnUpdateFollowsRowsWithAnId() {
+        func rows(_ ids: String...) -> [LoomMenuEntry] {
+            ids.map {
+                var row = LoomMenuEntry(title: $0, submenu: [LoomMenuEntry(title: "Leaf")])
+                row.id = .string($0)
+                return row
+            }
+        }
+        let plan = LoomMenuSubtree.update(entries: rows("c", "a", "b"), previous: rows("a", "b"), index: 0, childRow: 1, selected: 1, hovered: nil)
+        XCTAssertEqual([plan.child, plan.selected], [2, 2])
+        XCTAssertNil(plan.dismissFrom)
+        XCTAssertFalse(plan.clearSelection)
+        let gone = LoomMenuSubtree.update(entries: rows("a"), previous: rows("a", "b"), index: 0, childRow: 1, selected: 1, hovered: nil)
+        XCTAssertEqual(gone.dismissFrom, 1)
+        XCTAssertTrue(gone.clearSelection)
+    }
 }

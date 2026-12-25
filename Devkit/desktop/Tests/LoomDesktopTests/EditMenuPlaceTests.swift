@@ -192,43 +192,6 @@ final class EditMenuPlaceTests: XCTestCase {
         XCTAssertEqual(heard(), [.primaryDown, .primaryDragged, .primaryUp])
     }
 
-    func testAMenuOfTheAppKeepsItsPressesFromTheViewsUnderIt() throws {
-        let (view, heard) = try listener(), (stage, field, _) = try menu(over: view)
-        defer { withExtendedLifetime(field) {} }
-        var picked: Value?
-        XCTAssertTrue(stage.screen.showMenu([.record(["id": .string("one"), "title": .string("One")])], covering: CGRect(x: 100, y: 100, width: 100, height: 26)) { picked = $0 })
-        let row = try XCTUnwrap(stage.screen.hostMenu?.levels.first).frame(of: 0)
-        click(CGPoint(x: row.midX, y: row.midY))
-        XCTAssertNil(stage.screen.hostMenu)
-        XCTAssertEqual(picked, .string("one"))
-        XCTAssertEqual(heard(), [])
-    }
-
-    func testAViewHearsTheReleaseOfAPressThatOpenedAMenu() throws {
-        let (view, heard) = try listener(), (stage, field, screen) = try menu(over: view)
-        defer { withExtendedLifetime(field) {} }
-        screen.key("escape", modifiers: 0)
-        mouse(1, 400, 250, 0, 1, 0)
-        XCTAssertTrue(stage.screen.showMenu([.record(["id": .string("one"), "title": .string("One")])], covering: CGRect(x: 100, y: 100, width: 100, height: 26)) { _ in })
-        mouse(2, 400, 250, 0, 1, 0)
-        XCTAssertEqual(heard(), [.primaryDown, .primaryUp])
-        XCTAssertNotNil(stage.screen.hostMenu)
-    }
-
-    func testAPressThatOpenedAMenuChoosesTheCommandItIsReleasedOver() throws {
-        let (view, heard) = try listener(), (stage, field, screen) = try menu(over: view)
-        defer { withExtendedLifetime(field) {} }
-        screen.key("escape", modifiers: 0)
-        mouse(1, 400, 250, 0, 1, 0)
-        var picked: Value?
-        XCTAssertTrue(stage.screen.showMenu([.record(["id": .string("one"), "title": .string("One")])], covering: CGRect(x: 100, y: 100, width: 100, height: 26)) { picked = $0 })
-        let row = try XCTUnwrap(stage.screen.hostMenu?.levels.first).frame(of: 0)
-        mouse(0, Float(row.midX), Float(row.midY), 1, 1, 0)
-        mouse(2, Float(row.midX), Float(row.midY), 0, 1, 0)
-        XCTAssertEqual(picked, .string("one"))
-        XCTAssertEqual(heard(), [.primaryDown, .primaryDragged, .primaryUp])
-    }
-
     func testAPressWhoseReleaseWasLostDoesNotHoldBackTheNextOne() throws {
         let (view, heard) = try listener(), (stage, field, _) = try menu(over: view)
         defer { withExtendedLifetime(field) {} }

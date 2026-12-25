@@ -2,6 +2,7 @@
 import Foundation
 import LoomCompiler
 import LoomCore
+import LoomGeometry
 @testable import LoomNavigation
 @testable import LoomUI
 import XCTest
@@ -60,7 +61,7 @@ final class PortableMenuTests: XCTestCase {
     }
 
     private func open(_ entries: [LoomMenuEntry], at point: CGPoint = CGPoint(x: 40, y: 50), _ backdrop: LoomMenuPanel.Backdrop = .veil, by mode: LoomMenuPresenter.AppearMode = .click,
-                      under top: LoomHostView? = nil, of source: String = PortableMenuTests.source, width: Int = 160) throws -> LoomMenuPresenter {
+                      under top: LoomHostView? = nil, of source: String = PortableMenuTests.source, width: Int = 160, _ prepare: (LoomMenuPresenter) -> Void = { _ in }) throws -> LoomMenuPresenter {
         let document = try LoomCompiler.compile(source.replacingOccurrences(of: "160", with: "\(width)"))
         let menu = LoomMenuPresenter(entries: entries, style: .init(backdrop: backdrop, dark: false, fill: .white), appearMode: mode) { items in
             LoomView(document: document, context: LoomUIContext(theme: .light, localize: { $0 }), initialState: ["items": items], trust: .app, rendersInitially: false)
@@ -68,6 +69,7 @@ final class PortableMenuTests: XCTestCase {
         menu.onPick = { [weak self] in self?.picked.append($0) }
         menu.onClose = { [weak self] in self?.closed += 1 }
         menu.topPanel = top.map { LoomMenuPresenter.TopPanel(view: $0) }
+        prepare(menu)
         _ = window.send(HostEvent(.moved, in: window, at: point))
         menu.show(event: HostEvent(.secondaryDown, in: window, at: point), from: owner)
         held.append(menu)
@@ -98,6 +100,45 @@ final class PortableMenuTests: XCTestCase {
         XCTAssertEqual(picked, [[1]])
         XCTAssertEqual(closed, 1)
         XCTAssertFalse(key(125), "a closed menu takes no keys")
+    }
+
+    func testUnderATitleBarAMenuOpensAndHearsThePointerWhereItIs() throws {
+        window.root.frame.origin.y = 30
+        let menu = try open(three, at: CGPoint(x: 40, y: 80)), panel = menu.levels[0].surface.panel
+        XCTAssertEqual(panel.convert(CGPoint.zero, to: window.root).y, 50, accuracy: 0.5)
+        _ = window.send(HostEvent(.moved, in: window, at: CGPoint(x: 100, y: 80 + 14)))
+        XCTAssertEqual(menu.levels[0].hovered, 0)
+        _ = window.send(HostEvent(.moved, in: window, at: CGPoint(x: 100, y: 80 + 70)))
+        XCTAssertEqual(menu.levels[0].hovered, 2)
+    }
+
+    func testTheSelectionFollowsItsRowThroughAnUpdate() throws {
+        let source = NSObject()
+        func rows(_ ids: String...) -> [LoomMenuEntry] {
+            ids.map {
+                var row = LoomMenuEntry(title: $0)
+                row.id = .string($0)
+                return row
+            }
+        }
+        let menu = try open(rows("a", "b")) { $0.rootSource = source; $0.firstRow = 1 }
+        XCTAssertEqual(menu.levels[0].selected, 1)
+        menu.update(source: source, entries: rows("new", "a", "b"))
+        XCTAssertEqual(menu.levels[0].selected, 2)
+        XCTAssertEqual(menu.levels[0].content.runtime.value(of: "selected"), .int(2))
+        menu.update(source: source, entries: rows("new", "a"))
+        XCTAssertNil(menu.levels[0].selected)
+    }
+
+    func testAMenuThatStaysAtItsTriggerIsOnlyPushedInsideTheWindow() throws {
+        let menu = try open(three, at: CGPoint(x: 590, y: 395)) { $0.staysAtTrigger = true }
+        XCTAssertEqual(shown(menu).maxX, 600 - LoomMenuPlacement.margin, accuracy: 0.5)
+        XCTAssertEqual(shown(menu).maxY, 400 - LoomMenuPlacement.margin, accuracy: 0.5)
+    }
+
+    func testALongMenuUsesTheHeightOfTheWindow() throws {
+        let menu = try open((0 ..< 40).map { LoomMenuEntry(title: "\($0)") })
+        XCTAssertEqual(shown(menu).height, 400 - 2 * LoomMenuPlacement.inset, accuracy: 0.5)
     }
 
     func testEscapeAndAClickOutsideClose() throws {

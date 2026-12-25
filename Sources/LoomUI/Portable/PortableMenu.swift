@@ -149,8 +149,10 @@ extension LoomHostView {
 }
 
 public final class LoomMenuWindow: NSObject, LoomHostWindow {
+    private final class Overlay: LoomHostView {}
+
     private weak var parent: LoomViewWindow?
-    private let overlay = LoomHostView(frame: .zero)
+    private let overlay = Overlay(frame: .zero)
     private weak var topPanel: LoomHostView?
     private weak var hovered: LoomMenuPanel?
     private var isLeaving = false
@@ -172,14 +174,17 @@ public final class LoomMenuWindow: NSObject, LoomHostWindow {
     public func convertPoint(fromScreen point: CGPoint) -> CGPoint { parent?.convertPoint(fromScreen: point) ?? point }
     public func makeKeyAndOrderFront(_ sender: Any?) { parent?.makeKeyAndOrderFront(sender) }
 
-    func convertToScreen(_ rect: CGRect) -> CGRect { LoomMenuScreen.flipped(CGRect(origin: convertPoint(toScreen: rect.origin), size: rect.size)) }
+    private var corner: CGPoint { parent?.root.frame.origin ?? .zero }
+    func convertToScreen(_ rect: CGRect) -> CGRect { LoomMenuScreen.flipped(CGRect(origin: convertPoint(toScreen: CGPoint(x: rect.minX + corner.x, y: rect.minY + corner.y)), size: rect.size)) }
 
     func convertFromScreen(_ rect: CGRect) -> CGRect {
         let shown = LoomMenuScreen.flipped(rect)
-        return CGRect(origin: convertPoint(fromScreen: shown.origin), size: shown.size)
+        let origin = convertPoint(fromScreen: shown.origin)
+        return CGRect(origin: CGPoint(x: origin.x - corner.x, y: origin.y - corner.y), size: shown.size)
     }
 
     package func show(asMain: Bool) { parent?.root.addSubview(overlay) }
+    package static func accessibilityChildren(of root: LoomHostView) -> [LoomHostView]? { root.subviews.last { $0 is Overlay && $0.userInteractionEnabled }.map { [$0] } }
     package func add(_ surface: LoomMenuSurface) { overlay.addSubview(surface.view) }
     package func fit() {}
 
@@ -226,7 +231,7 @@ public final class LoomMenuWindow: NSObject, LoomHostWindow {
 
     private func hit(_ event: LoomInputEvent) -> LoomHostView? {
         guard event.eventWindow === parent, overlay.superview != nil else { return nil }
-        return overlay.hitTest(event.locationInWindow)
+        return overlay.hitTest(CGPoint(x: event.locationInWindow.x - corner.x, y: event.locationInWindow.y - corner.y))
     }
 
     package func takes(_ event: LoomInputEvent) -> Bool { hit(event) != nil }
@@ -245,6 +250,7 @@ public final class LoomMenuWindow: NSObject, LoomHostWindow {
 package struct LoomMenuScreen {
     package let visibleFrame: CGRect
     package let scale: CGFloat
+    package var menuHeight: CGFloat { visibleFrame.height + LoomMenuSizing.screenMargin - 2 * LoomMenuPlacement.inset }
 
     package static var main: LoomMenuScreen? { nil }
     package static var pointer: CGPoint { flipped(LoomPortableInput.shared.pointer) }

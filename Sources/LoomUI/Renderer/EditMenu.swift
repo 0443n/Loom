@@ -3,6 +3,8 @@ import LoomCore
 import LoomGeometry
 
 struct EditMenu {
+    final class Panel: Sendable {}
+
     typealias Command = LoomEditCommand
 
     struct Misspelling {
@@ -23,7 +25,7 @@ struct EditMenu {
     static let spellingHeight = Double(Command.editing.count + 2) * row + gap * 4 + inset * 2
     static let corner = 8.0
 
-    let panel = HostMenu.Panel()
+    let panel = Panel()
     let enabled: Set<Command>
     let frame: CGRect
     let anchor: CGPoint
@@ -108,6 +110,12 @@ struct EditMenu {
 }
 
 extension Painter {
+    func paintMenuPanel(_ frame: CGRect, radius: Double, drop: Double, palette: Palette, on canvas: Canvas) {
+        let radii = Radii(radius).clamped(frame.size)
+        canvas.shadow(frame, radius: radii.tl, dx: 0, dy: drop, blur: 14, Ink(0, 0, 0, 0.24))
+        canvas.fill(frame, radii, palette.ink(.token("card"), "card").opaque(1), border: 0.5, borderInk: palette.ink(.token("separator"), "separator"))
+    }
+
     func editMenus(on canvas: Canvas) {
         closingMenu?.close(at: time)
         menu?.open(at: time)
@@ -142,4 +150,46 @@ extension Painter {
             canvas.text(line, x: Double(frame.minX) + EditMenu.side, y: Double(frame.midY - line.size.height / 2), width: room, align: menu.rightToLeft ? .end : .start)
         }
     }
+}
+
+extension Screen {
+    var top: Screen { enclosing?.top ?? self }
+
+    public func anchorRect(id: String) -> CGRect? {
+        func find(_ e: Element) -> Element? {
+            if e.style.hidden { return nil }
+            if e.style.id == id { return e }
+            for c in e.children where e.hostsChosenAlternative(c) {
+                if let hit = find(c) { return hit }
+            }
+            return nil
+        }
+        guard let target = find(runtime.root) else { return nil }
+        return layer(target).then(placement).bounds(CGRect(origin: .zero, size: target.layerFrame.size))
+    }
+
+    func closeStaleMenu() {
+        let active = Screen.isWindowActive(), left = wasActive && !active
+        wasActive = active
+        if left {
+            closeEditMenus()
+            cancelTabs()
+        }
+        if let menu = painter.menu, menu.owner.map(contains) != true { closeEditMenus() }
+        guard let menu = painter.hostMenu, left && !menu.staysInBackground || menu.opener.map(contains) != true else { return }
+        menu.finish(nil)
+    }
+
+    private func cancelTabs() {
+        if painter.tabs?.cancel(self) == true { loom_host_redraw() }
+        nestedScreens.forEach { $0.cancelTabs() }
+    }
+
+    func closeEditMenus() {
+        guard painter.menu != nil else { return }
+        painter.menu = nil
+        loom_host_redraw()
+    }
+
+    private func contains(_ screen: Screen) -> Bool { screen === self || nestedScreens.contains { $0.contains(screen) } }
 }

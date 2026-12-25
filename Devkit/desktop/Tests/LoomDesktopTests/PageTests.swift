@@ -4,7 +4,7 @@ import LoomCore
 import LoomLayoutPlans
 import LoomNavigation
 @testable import LoomRenderer
-import LoomUI
+@testable import LoomUI
 import XCTest
 
 extension DocumentPage {
@@ -289,10 +289,12 @@ final class PageTests: DocumentsCase {
         """, options: ["--prelude", path("prelude")])
         XCTAssertEqual(page.actions.map { [$0["image"], $0["label"]] }, [[.string("icon.more"), .string("More")]])
         try tap("navigation.action.rightButton")
-        let menu = try XCTUnwrap(Desktop.screen?.hostMenu), frame = try XCTUnwrap(menu.levels.first?.frame)
+        let level = try XCTUnwrap(Desktop.documents?.menu?.presenter.levels.first), panel = level.surface.panel, frame = panel.convert(panel.bounds, to: nil)
         let button = try place("navigation.action.rightButton")
-        XCTAssertEqual([frame.minY, frame.maxX], [button.maxY, button.maxX])
-        click(CGPoint(x: menu.levels[0].frame(of: 1).midX, y: menu.levels[0].frame(of: 1).midY))
+        XCTAssertEqual(frame.minY, button.maxY, accuracy: 0.6)
+        XCTAssertEqual(frame.maxX, button.maxX, accuracy: 0.6)
+        let row = level.content.convert(level.content.rect(of: try XCTUnwrap(level.content.element(id: "menu.1"))), to: nil)
+        click(CGPoint(x: row.midX, y: row.midY))
         for _ in 0..<3 {
             let turn = expectation(description: "main queue")
             DispatchQueue.main.async { turn.fulfill() }

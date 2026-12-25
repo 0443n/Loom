@@ -1,6 +1,6 @@
 {
   "rule": "The rules, state and timing of a control are written once for every platform, in LoomCore or LoomUI (docs/architecture.md, One implementation, thin shells). A new file needs a line in Tests/Fixtures/one-implementation.json. In LoomDesktop: under shell with its reason; pages, cards and popovers are the hosts of LoomUI. In Sources/LoomUI/Renderer: under drawing with its reason, or under controls when it only draws a control or passes its input on.",
-  "mostLinesOfScreen": 4246,
+  "mostLinesOfScreen": 4227,
   "shell": {
     "Android.swift": "the Android activity",
     "Bench.swift": "--bench",
@@ -10,6 +10,7 @@
     "DocumentAudio.swift": "sound output of the host",
     "DocumentBar.swift": "the navigation bar from the meta lines of a document",
     "DocumentCard.swift": "a document in LoomDocumentModal",
+    "DocumentMenu.swift": "ui.menu in LoomMenuPresenter: the values, the look and the place",
     "DocumentPage.swift": "a document as a page of LoomNavigationHost",
     "DocumentPopover.swift": "a document in a popover",
     "Documents.swift": "opens documents in the hosts of LoomUI",
@@ -164,7 +165,6 @@
     "Glide.swift",
     "HeldKeys.swift",
     "HostedPointer.swift",
-    "HostMenu.swift",
     "KeyboardFocus.swift",
     "KeyEntry.swift",
     "LetterKeyframes.swift",
