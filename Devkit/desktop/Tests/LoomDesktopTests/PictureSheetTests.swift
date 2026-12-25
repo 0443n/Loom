@@ -46,4 +46,13 @@ final class PictureSheetTests: XCTestCase {
         XCTAssertEqual(hidden[30][34], 0)
         XCTAssertGreaterThan(hidden[16][16], 200)
     }
+
+    func testAMissingPictureIsEmptyInsideAnApp() throws {
+        let size = CGSize(width: 30, height: 30)
+        for body in ["Media(\"title:topic:\")", "Image(\"title:topic:\")", "Media(\"avatar:Ann Lee\")"] {
+            let source = body + ".frame(width: 30, height: 30)"
+            XCTAssertGreaterThan(try alpha(source, size)[15][15], 0, body)
+            XCTAssertEqual(try alpha(source, size) { $0.images.host = { _, _ in nil } }[15][15], 0, body)
+        }
+    }
 }

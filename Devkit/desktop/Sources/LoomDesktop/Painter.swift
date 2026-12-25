@@ -2137,7 +2137,7 @@ final class Painter {
 
     private func placeholder(_ name: String, _ c: Canvas, _ rect: CGRect, _ radii: Radii, stays: Bool = false) {
         if !stays { spoil() }
-        guard !isFixture else { return }
+        guard !isFixture, images.host == nil else { return }
         switch stand(name) {
         case .empty: break
         case .track: c.fill(rect, radii, palette.ink(.token("track"), "track").faded(0.6))
