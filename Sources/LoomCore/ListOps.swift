@@ -226,7 +226,7 @@ enum ListKeyExtractor: Hashable {
             case .slot, .host, .apply, .each:
                 return false
             case let .call(fn, _):
-                if fn.requiresEnvironment || fn == .plural || fn == .random { return false }
+                if !fn.dependsOnlyOnArguments { return false }
             default:
                 break
             }
