@@ -321,7 +321,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onHostPrimaryPointer: ((LoomInputEvent, CGPoint) -> Bool)?
     public var onHostSecondaryPointer: ((LoomInputEvent, CGPoint) -> Bool)?
     public var onHostScrollWheel: ((LoomInputEvent) -> Bool)?
-    public var onUnconsumedScrollWheel: ((LoomInputEvent) -> Bool)?
     public var onHostMagnify: ((LoomInputEvent) -> Bool)?
     public weak var documentTextInput: LoomDocumentTextInput?
     var interactionViews: [String: LoomHostView] = [:]
@@ -336,6 +335,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public static var allowsPressScaling = true
     public var scrollElasticity = LoomScrollElasticity.automatic
     public var shouldScroll: ((LoomInputEvent) -> Bool)?
+    public var onUnconsumedScrollWheel: ((LoomInputEvent) -> Bool)?
     public var onScroll: ((Element) -> Void)? { didSet { followScroll() } }
     private var scrollFollower: Int?
     private var scrollInsets: (top: CGFloat, bottom: CGFloat)?
@@ -476,7 +476,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     public override func scrollWheel(with event: LoomInputEvent) {
-        if !takesHostEvent(event), onUnconsumedScrollWheel?(event) != true { super.scrollWheel(with: event) }
+        if !takesHostEvent(event), !takesUnconsumedWheel(event) { super.scrollWheel(with: event) }
     }
 
     public override func magnify(with event: LoomInputEvent) {

@@ -156,6 +156,23 @@ public extension LoomView {
         return holdsHorizontalSwipe(revealIsOpen: false, scrollsTitles: nil, edgeZone: edgeZone) { hosted.hit(local, where: $0).map { ($0.element, $0.local) } }
     }
 
+    func takesUnconsumedWheel(_ event: LoomInputEvent) -> Bool {
+        guard let onUnconsumedScrollWheel, shouldScroll?(event) != false, !holdsWheel(event) else { return false }
+        return onUnconsumedScrollWheel(event)
+    }
+
+    private func holdsWheel(_ event: LoomInputEvent) -> Bool {
+        let bounces = event.hasPreciseScrollingDeltas && !event.eventPhase.isEmpty && scrollElasticity != .none
+        let isHorizontal = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+        return hosted.hit(convert(event.locationInWindow, from: nil)) { element in
+            switch element.kind {
+            case .scroll: element.contentSize.height > element.frame.height || (bounces && element.style.elastic != .none)
+            case .hscroll: !element.isPager && element.contentSize.width > element.frame.width && (isHorizontal || !element.style.stripWheel)
+            default: false
+            }
+        } != nil
+    }
+
     internal func dropScrolling() {
         scrolling.held = []
         scrolling.ids.reset()

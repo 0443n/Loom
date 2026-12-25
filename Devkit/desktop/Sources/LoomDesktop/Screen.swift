@@ -157,6 +157,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var windowScroll: (() -> Void)?
     var liveScrollRests = false
     var glideStarted: (Element) -> Void = { _ in }
+    var hostWheel: ((CGPoint, HostWheel) -> Bool)?
     var pageSwipes: [ObjectIdentifier: PageSwipe] = [:]
     var slides: [ObjectIdentifier: Slide] = [:]
     var elasticEdge: ElasticEdge?
@@ -2630,7 +2631,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var passed: [Screen] = []
         while let child = child(p, stoppingAt: { Self.interactive($0) || Self.draggable($0) || Self.scrollable($0) || $0 === handler?.element }, under: passed),
               swallower == nil || child.hostElement.map({ painter.below(swallower, $0) }) == true {
-            if child.scroll(child.local(p), dx: dx, dy: dy, precise: precise, modifiers: modifiers) {
+            if child.scroll(child.local(p), dx: dx, dy: dy, precise: precise, modifiers: modifiers) || child.passesToHost(child.local(p), HostWheel(dx: dx, dy: dy, precise: precise)) {
                 glideOwner = GlideOwner(screen: child)
                 return true
             }
