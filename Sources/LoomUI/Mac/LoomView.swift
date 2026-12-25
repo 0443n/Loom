@@ -1158,7 +1158,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             runtime.actionTimerClock = retired.actionTimerClock
             if playbackActive { runtime.activateSources() }
             syncShaderLibrary()
-            if !plugins.isEmpty || !LoomPlugins.factories.isEmpty || runtime.document.hasRowPins { attachPlugins() }
+            if !plugins.isEmpty || !LoomPlugins.factories.isEmpty || runtime.document.hasRowPins || runtime.document.hasScrollPaths { attachPlugins() }
         }
     }
 
@@ -1318,7 +1318,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let margin = margins.list { lazyMargin = margin }
         if let margin = margins.grid { lazyGridMargin = margin }
         syncShaderLibrary()
-        if !LoomPlugins.factories.isEmpty || runtime.document.hasRowPins { attachPlugins() }
+        if !LoomPlugins.factories.isEmpty || runtime.document.hasRowPins || runtime.document.hasScrollPaths { attachPlugins() }
         if native?.usesFrameTimers == true {
             runtime.actionTimerClock = { [weak self] _, interval, fire in
                 if self?.keepsTimers == true { return nil }
