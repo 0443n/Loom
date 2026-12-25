@@ -22,7 +22,10 @@ extension LoomSections.Host {
         content.slide(from: CGPoint(x: from.x - origin.x, y: from.y - origin.y), spring, completion: completion)
     }
 
-    func preservePositionAnimation(from previous: LoomHostView?, to content: LoomHostView, placement: SectionPages.Placement) {}
+    func preservePositionAnimation(from previous: LoomHostView?, to content: LoomHostView, placement: SectionPages.Placement) {
+        guard let previous, LoomSectionsPlan.shouldPreserveRunningAnimation(isDetached: placement == .detached, hasRunningAnimation: previous.isSliding) else { return }
+        content.takeSlide(from: previous)
+    }
 }
 
 extension LoomSections {
