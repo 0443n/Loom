@@ -5,7 +5,7 @@ import LoomGeometry
 extension ElementStyle {
     var desktopBackdrop: Value {
         let value = backdrop
-        if case let .record(fields) = value, fields["material"]?.asString == "variableBlur" { return .null }
+        if case let .record(fields) = value, fields["material"]?.asString == "variableBlur" || displacesBackdrop { return .null }
         return value
     }
 }
@@ -99,7 +99,7 @@ final class Look {
         let blending = s.blend
         blend = blending.isEmpty ? nil : Blend(blending)
         cuts = Blend.cuts(blending) && !s.hidden && !s.maskContent
-        skipped = s.hidden || s.maskContent || cuts
+        skipped = s.hidden || s.maskContent || cuts || e.parent?.style.displacesBackdrop == true
         groups = s.glassGroup >= 0
         isGame = s.game != .null
         draws = isGame || Self.draws(e.kind)

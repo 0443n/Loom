@@ -170,6 +170,12 @@ class LoomLayer: LoomMotionLayer {
     final var colorCurve: LoomCurve? { didSet { hasColorCurve = colorCurve != nil } }
     final var pixelSteps = false
     final var zIndexed = false
+    final var isDisplacementMap = false {
+        didSet {
+            name = isDisplacementMap ? LoomBackdropDisplacement.mapName : nil
+            zPosition = isDisplacementMap ? -1 : 0
+        }
+    }
     final private(set) var hasKeyframes = false
     final var keyframes: LoomKeyframes? { didSet { hasKeyframes = keyframes != nil } }
     final var sampledTrack: LoomSampledTrack?

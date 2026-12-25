@@ -800,6 +800,7 @@ final class Renderer {
         }
         l.removeAllAnimations()
         l.mayMove = false
+        if l.isDisplacementMap { l.isDisplacementMap = false }
         if l.modelZPosition != 0 { l.zPosition = 0 }
         if !CATransform3DIsIdentity(l.transform) { l.transform = CATransform3DIdentity }
         l.pressTransform = nil
@@ -2073,7 +2074,7 @@ final class Renderer {
     }
 
     private func applyZIndex(_ s: ElementStyle, _ l: LoomLayer) {
-        let z = CGFloat(s.zIndex)
+        let z = l.isDisplacementMap ? -1 : CGFloat(s.zIndex)
         l.zIndexed = z != 0
         if l.modelZPosition != z { l.zPosition = z }
     }
@@ -2862,6 +2863,7 @@ final class Renderer {
     private func attach(_ l: LoomLayer, _ e: Element, to host: CALayer) {
         observeBlendingGlassChange(e, structureChanged: true)
         if !e.style.blend.isEmpty { LoomSurfaceValues.blendThrough(host) }
+        if (host as? LoomLayer)?.surface?.displacement != nil { l.isDisplacementMap = true }
         if initial {
             host.addSublayer(l)
             return

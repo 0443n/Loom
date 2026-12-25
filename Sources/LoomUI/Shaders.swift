@@ -1204,7 +1204,7 @@ final class LoomShaderState {
     }
 
     func snapshotFrame() -> CALayer? {
-        guard let owner, let metalLayer, !metalLayer.isHidden, metalLayer.superlayer === owner else { return nil }
+        guard let owner, !owner.isDisplacementMap, let metalLayer, !metalLayer.isHidden, metalLayer.superlayer === owner else { return nil }
         let layer = LoomShaderStillLayer()
         layer.anchorPoint = .zero
         layer.contentsGravity = .resize
