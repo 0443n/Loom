@@ -1708,6 +1708,22 @@ final class AnimationTests: XCTestCase {
         XCTAssertEqual(try top("box", stage), 0)
     }
 
+    func testAReturningComponentStartsInPlaceAndMovesInTheNextUpdate() throws {
+        let back = "Rect().frame(width: 40, height: 20).id(\"back\")"
+        for body in [back, "if parts > 0 { \(back) }", "for part in range(parts) key part { \(back) }", "let part = parts\n\(back)"] {
+            let stage = try listStage(1, "state on = false\nstate gone = false\nstate parts = 1\ncomponent Card() { \(body) }\nZStack(alignment: .topLeading) { VStack(spacing: 0) { if on { Rect().frame(width: 40, height: 20) }; Card().hidden(gone) } }.fillWidth().fillHeight()")
+            stage.draw(1, ["gone": .bool(true)])
+            XCTAssertNil(stage.draw(3), body)
+            stage.draw(4, ["gone": .bool(false), "on": .bool(true)])
+            XCTAssertEqual(try top("back", stage), 20, body)
+            XCTAssertNil(stage.draw(6), body)
+            stage.draw(7, ["on": .bool(false)])
+            XCTAssertEqual(try top("back", stage), 20, body)
+            XCTAssertNil(stage.draw(9), body)
+            XCTAssertEqual(try top("back", stage), 0, body)
+        }
+    }
+
     func testAStructuralUpdateDuringAnotherOneGoesOnFromWhatIsShown() throws {
         let stage = try listStage()
         stage.draw(1, ["items": numbers([9, 1, 2, 3])])

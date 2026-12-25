@@ -770,6 +770,82 @@ final class RowReplayTests: XCTestCase {
         }
     }
 
+    private func sections(_ source: String, _ rows: Value, steps: Int, listed: Bool, _ act: @escaping (Screen, Int) -> Void) throws -> (picture: Data, listed: Int) {
+        let size = CGSize(width: 200, height: 220)
+        let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: ["rows": rows])
+        var time = 0.0
+        screen.painter.reusesChildren = listed
+        screen.clock.uptime = { time }
+        let picture = try picture(Film(size: size, scale: 1, frame: { screen.frame(size, scale: $0, time: time) }, step: { step in
+            guard step < steps else { return false }
+            time = Double(step + 1) / 60
+            act(screen, step)
+            return true
+        }))
+        return (picture, screen.painter.listed)
+    }
+
+    private func sectionRows(_ count: Int, _ isHead: (Int) -> Bool) -> Value {
+        .list((0..<count).map { .record(["id": .int($0), "head": .bool(isHead($0))]) })
+    }
+
+    func testAListWithAPinnedHeaderGoesThroughItsRowsOnce() throws {
+        let row = "if row.head { Rect().fill(\"red\").frame(width: 150, height: 24).sticky() } else { Rect().fill(\"accent\").frame(width: 190, height: 30) }"
+        let source = "state rows = []\nScrollView { List(spacing: 2) { for row in rows key row.id { \(row) } } }.fillWidth().fillHeight()"
+        func scroll(_ screen: Screen, _ step: Int) { screen.scroll(CGPoint(x: 100, y: 100), dx: 0, dy: -17, precise: true) }
+        for steps in [1, 6, 9] {
+            let earlier = try sections(source, sectionRows(60) { $0 % 6 == 0 }, steps: steps, listed: true, scroll)
+            let listed = try sections(source, sectionRows(60) { $0 % 6 == 0 }, steps: steps + 1, listed: true, scroll)
+            let walked = try sections(source, sectionRows(60) { $0 % 6 == 0 }, steps: steps + 1, listed: false, scroll)
+            XCTAssertEqual(listed.listed - earlier.listed, 2)
+            XCTAssertEqual(walked.listed, 0)
+            XCTAssertEqual(listed.picture, walked.picture)
+            XCTAssertNotEqual(listed.picture, earlier.picture)
+        }
+    }
+
+    func testListedRowsWithPinnedHeadersLookLikeWalkedOnes() throws {
+        var state: UInt64 = 0xFACADE
+        func random(_ limit: Int) -> Int {
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            return Int(state % UInt64(limit))
+        }
+        let head = "HStack { Text(\"head \\(row.id)\").font(size: 11) }.frame(width: 90, height: 26).background(row.id % 2 == 0 ? \"red\" : \"accent\").opacity(0.7).margin(bottom: -8)"
+        let body = "HStack { Text(\"row \\(row.id)\").font(size: 11) }.frame(width: 80, height: 34).background(row.id % 2 == 0 ? \"surface\" : \"highlight\").margin(top: -5)"
+        let kinds = [
+            "if row.head { \(head).sticky() } else { \(body) }",
+            "if row.head { \(head).sticky() }\n\(body)",
+            "\(body)\nif row.head { if wide { \(head).sticky() } else { \(head).sticky(\"fixed\") } }",
+            "if row.head { \(head).sticky()\n\(head).sticky(wide)\n\(body) } else { \(body).zIndex(wide ? row.id % 3 : 0) }",
+            "if row.head { \(head).sticky() }\n\(body).zIndex(row.id % 4 == 1 ? 1 : 0)",
+            "if row.head { \(head).sticky().hidden(wide) } else { for part in [1, 2] key part { \(body) } }",
+            "let shown = row.head && !wide\nif shown { \(head).sticky() } else { \(body).hidden(wide && row.id % 4 == 1) }",
+        ]
+        var pictures: Set<Data> = []
+        for index in 0..<98 {
+            let list = ["List(spacing: 0)", "LazyGrid(columns: 2, spacing: 0)"][index / kinds.count % 2], every = 3 + random(6)
+            let tail = ["", "Rect().fill(\"accent\").frame(width: 60, height: 500)", "for row in rows key row.id { \(kinds[random(kinds.count)]) }"][index / 14 % 3]
+            let source = "state rows = []\nstate wide = false\nScrollView { \(list) { if wide { Text(\"above\") }\nfor row in rows key row.id { \(kinds[index % kinds.count]) }\n\(tail) } }.fillWidth().fillHeight()"
+            let changes = (0..<4 + random(8)).map { _ in (what: random(8), much: random(160)) }
+            func act(_ screen: Screen, _ step: Int) {
+                let (what, much) = changes[step]
+                switch what {
+                case 0: screen.change(0) { $0.set("wide", .bool(much % 2 == 0)) }
+                case 1: screen.change(0) { $0.set("rows", self.sectionRows(30 + much % 9) { $0 % every == much % 3 }) }
+                case 2: screen.move(CGPoint(x: 40, y: Double(much)), held: false)
+                default: screen.scroll(CGPoint(x: 100, y: 100), dx: 0, dy: Double(what == 3 ? much : -much), precise: true)
+                }
+            }
+            let shown = try [true, false].map { try sections(source, sectionRows(40) { $0 % every == 0 }, steps: changes.count, listed: $0, act) }
+            XCTAssertEqual(shown[0].picture, shown[1].picture, "\(source) \(changes)")
+            XCTAssertGreaterThan(shown[0].listed, 0)
+            pictures.insert(shown[0].picture)
+        }
+        XCTAssertGreaterThan(pictures.count, 80)
+    }
+
     func testOverlappingRowsOfALazyListKeepTheirOrder() throws {
         let source = """
         state rows = []

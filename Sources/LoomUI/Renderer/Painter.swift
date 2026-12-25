@@ -351,7 +351,7 @@ public final class Painter {
             isCalm = false
             again(1.0 / 60)
         }
-        skipsContainers = reusesChildren && !holdsContent && !pinsHeaders && transitions.isEmpty && rowMoves.isEmpty && reorder == nil && tabs?.isEmpty != false && bodies == nil && confetti == nil && externalGlassPresses.isEmpty
+        skipsContainers = reusesChildren && !holdsContent && transitions.isEmpty && rowMoves.isEmpty && reorder == nil && tabs?.isEmpty != false && bodies == nil && confetti == nil && externalGlassPresses.isEmpty
         startRows()
         turnedSparks = TurnedSparks()
         mediaPlayers.begin(at: time, inActiveWindow: glass.keyWindow())
@@ -861,12 +861,16 @@ public final class Painter {
     }
 
     private func drawOnce(_ e: Element, _ canvas: Canvas, _ visible: Area) {
-        if skipsContainers, showsPlainly(e), !mayHoldCut(e), !lights.lie(in: e) {
+        if skipsContainers, !raises(e), headers.mayPin(in: e) || showsAll(e) && !(pinsHeaders && e.kind.isTransparent), !mayHoldCut(e), !lights.lie(in: e) {
             listed += 1
-            let isListed = isListing
+            let isListed = isListing, pinned = pins(in: e)
+            let moved = Set(pinned.flatMap(\.views).flatMap { $0.kind.isTransparent ? $0.layoutChildren : [$0] }.map(ObjectIdentifier.init))
             var parent = e, isInLoop = false
-            defer { isListing = isListed }
-            for child in e.layoutChildren {
+            defer {
+                isListing = isListed
+                drawPinned(pinned, canvas, visible)
+            }
+            for child in e.layoutChildren where !moved.contains(ObjectIdentifier(child)) {
                 let look = look(child)
                 guard !look.skipped else { continue }
                 if replays, let own = child.parent, own !== parent { (parent, isInLoop) = (own, isLooped(own, in: e)) }
@@ -898,9 +902,7 @@ public final class Painter {
             if e === reorder.loop { return drawRows(reorder, canvas, visible) }
         }
         defer {
-            for pin in pins(in: e) {
-                for view in pin.views { draw(view, look(view), pin.canvas(canvas, slid: animations.scrolled.slide.y), visible) }
-            }
+            drawPinned(pins(in: e), canvas, visible)
             if raisedTabs == nil, let tab = tabs?.pickup, tab.layoutParent === e { draw(tab, look(tab), canvas, visible, raised: true) }
         }
         defer { drawLeaving(transitions.leaving(lastIn: e), of: e, canvas, visible) }
@@ -932,6 +934,12 @@ public final class Painter {
         guard !grouped else { return }
         rewind(to: start)
         paint(cutting: false)
+    }
+
+    private func drawPinned(_ pins: [PinnedRow], _ canvas: Canvas, _ visible: Area) {
+        for pin in pins {
+            for view in pin.views { draw(view, look(view), pin.canvas(canvas, slid: animations.scrolled.slide.y), visible) }
+        }
     }
 
     private func holdsCut(_ e: Element) -> Bool {
