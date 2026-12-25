@@ -1745,6 +1745,22 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertTrue(screen.offers("key", [.string("enter")]))
     }
 
+    func testALetterTypedWithoutAFieldIsAKeyOfTheWindow() throws {
+        try show(LoomView(document: try LoomCompiler.compile("Rect()"), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app))
+        var heard: [String] = []
+        let monitor = LoomPortableInput.shared.monitor([.keyDown]) { event in
+            heard.append("\(event.keyCode) \(event.characters ?? "") \(event.eventModifiers.contains(.shift)) \(event.isARepeat)")
+            return event.characters != "h"
+        }
+        XCTAssertTrue(stage.takesText(0, session: 0, text: "g"))
+        XCTAssertTrue(stage.takesText(9, session: 0, text: "G"))
+        XCTAssertFalse(stage.takesText(0, session: 0, text: "h"))
+        XCTAssertFalse(stage.takesText(0, session: 0, text: "🙂"))
+        XCTAssertFalse(stage.takesText(1, session: 0, text: "g"))
+        XCTAssertEqual(heard, ["5 g false false", "5 G true true", "4 h false false"])
+        monitor.cancel()
+    }
+
     func testAHostGivesItsViewTooltipsWhileItKeepsThem() throws {
         let view = LoomView(document: try LoomCompiler.compile("Rect()"), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app)
         try show(view)

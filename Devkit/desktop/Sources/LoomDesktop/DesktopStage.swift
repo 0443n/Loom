@@ -1206,6 +1206,7 @@ final class DesktopStage: LoomWindowSystem {
         let event = Input(kind, in: window, at: window.mouseLocationOutsideOfEventStream)
         event.keyCode = code
         if name.count == 1 { event.characters = modifiers & 1 != 0 ? name.uppercased() : name }
+        event.isARepeat = modifiers & 32 != 0
         event.eventModifiers = Screen.flags(name == "tab" ? modifiers & ~16 : modifiers)
         return event
     }
@@ -1214,7 +1215,6 @@ final class DesktopStage: LoomWindowSystem {
 
     func offersKey(_ name: String, modifiers: UInt32) -> Bool {
         guard modifiers & 30 == 0, offersInput, let event = key(.keyDown, name, modifiers: modifiers) else { return false }
-        event.isARepeat = modifiers & 32 != 0
         offeredKey = event
         return LoomPortableInput.shared.offer(event)
     }
@@ -1313,6 +1313,10 @@ final class DesktopStage: LoomWindowSystem {
 
     func takesText(_ kind: UInt32, session asked: UInt32, range: Range<Int>? = nil, text: String, selected: Range<Int>? = nil) -> Bool {
         if let edited = edited(asked) { return edit(edited.input, kind, range: range, text: text, selected: selected) }
+        if asked == 0, kind == 0 || kind == 9, text.count == 1, screen.painter.menu == nil, screen.painter.hostMenu == nil {
+            let name = text.lowercased()
+            return takesKey(name, modifiers: (name == text ? 0 : 1) | (kind == 9 ? 32 : 0))
+        }
         guard asked != 0, asked == session, let (pane, shown) = typing else { return false }
         switch kind {
         case 1: pane.edit(.compose(text))
