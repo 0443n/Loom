@@ -56,7 +56,6 @@ public extension LoomView {
     static var busyLoadingText: String { get { LoomBusyTexts.loading } set { LoomBusyTexts.loading = newValue } }
     static var busyDoneText: String { get { LoomBusyTexts.done } set { LoomBusyTexts.done = newValue } }
     static var isReplacingAppearance: Bool { LoomAppearance.isChanging }
-    static func protectOpeningPress(in window: LoomHostWindow?) { LoomOpeningPress.current(in: window)?.protect() }
     func announceLayoutChange(focusingFirst: Bool = false) { postLayoutChange() }
     func adoptBacking(of window: LoomViewWindow?) {}
 

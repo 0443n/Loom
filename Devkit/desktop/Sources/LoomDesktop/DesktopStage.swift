@@ -1677,7 +1677,8 @@ final class DesktopStage: LoomWindowSystem {
         case 2 where menuPresses.remove(button) != nil: return false
         default: break
         }
-        if kind == 1 || !window.isPressingText, paneTakesMouse(kind, p, button: button, clicks: clicks, modifiers: modifiers) { return true }
+        let isHeld = window.isPressingText || LoomView.holdsOpeningPress && button == (kind == 0 ? 1 : 0)
+        if kind == 1 || !isHeld, paneTakesMouse(kind, p, button: button, clicks: clicks, modifiers: modifiers) { return true }
         if kind == 1, window.focusTarget is PlacedPane { window.makeFirstResponder(nil) }
         return window.send(input(kind, p, button: button, clicks: clicks, modifiers: modifiers)) && kind < 3 && !showsMenu
     }
@@ -1705,6 +1706,7 @@ final class DesktopStage: LoomWindowSystem {
     }
 
     func settlePress() {
+        LoomView.cancelOpeningPress()
         if window.isPressingText { _ = window.send(Input(.primaryUp, in: window, at: window.mouseLocationOutsideOfEventStream)) }
     }
 

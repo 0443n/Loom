@@ -33,6 +33,8 @@ public protocol LoomViewSurface: AnyObject {
     func passEvent()
     func conceal(_ element: Element, _ hidden: Bool)
     func press(_ element: Element, _ pressed: Bool)
+    func openingPressDidPresent()
+    func openingPressDidFinish(at point: CGPoint?)
     func dragFiles(_ paths: [String]) -> Bool
     var measuresMedia: LoomNativeControlMeasure? { get set }
     var measuresControls: LoomNativeControlMeasure? { get set }
@@ -182,6 +184,8 @@ public extension LoomViewSurface {
     func passEvent() {}
     func conceal(_ element: Element, _ hidden: Bool) {}
     func press(_ element: Element, _ pressed: Bool) {}
+    func openingPressDidPresent() {}
+    func openingPressDidFinish(at point: CGPoint?) {}
     func dragFiles(_ paths: [String]) -> Bool { false }
     var measuresMedia: LoomNativeControlMeasure? {
         get { nil }
@@ -975,8 +979,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private func handledEvent(_ kinds: Set<LoomEventKind>) -> LoomInputEvent? {
         LoomPortableInput.shared.currentEvent.flatMap { kinds.contains($0.eventKind) ? $0 : nil }
     }
-
-    public var pressTapEvent: LoomInputEvent? { nil }
 
     public func secretField(_ name: String) -> LoomSecretField {
         if let field = secretFields[name] { return field }
