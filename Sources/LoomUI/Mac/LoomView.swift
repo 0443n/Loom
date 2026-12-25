@@ -1892,7 +1892,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         var removed = result.removed
         let movedRows = Set(result.lazyRowMoves.compactMap { $0.row.map(ObjectIdentifier.init) })
         var listMoves = LoomNotedListMoves()
-        if animatesEnteringListMoves || tracksListMoveRows || listMoveBackdrop != nil { listMoves.note(result.lazyRowMoves, isDrawn: hasRowProjection) }
+        if animatesEnteringListMoves || tracksListMoveRows { listMoves.note(result.lazyRowMoves, isDrawn: hasRowProjection) }
         layoutEngine.rowsResized = false
         let scope = LoomUpdateScope(isForced: force, isResized: contentResized, insetsChanged: insetsChanged)
         let resizesRootAlone = scope.onlyResizes && committed && !requestedForce && !renderer.rescaling && result.isEmpty
@@ -2004,7 +2004,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if animation > 0 {
             if tracksListMoveRows { fadeInListMoves(crossfades, duration: animation) }
             if !crossfadesListMoves {
-                if animatesEnteringListMoves, !fadesOffscreenListMoves { animateEnteringListMoves(listMoves.entrances(in: runtime), duration: animation) }
+                if !fadesOffscreenListMoves { animateEnteringListMoves(listMoves.entrances(in: runtime), duration: animation) }
                 if liftsMoves {
                     listMoves.note(result.lazyRowMoves)
                     liftListMoves(listMoves.rows(in: runtime))

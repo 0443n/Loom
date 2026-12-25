@@ -1194,7 +1194,8 @@ final class Renderer {
     }
 
     private func leave(_ l: LoomLayer, _ exit: LoomExit?, masks: RetiringMasks) {
-        let shown = l.animationKeys() == nil ? l.modelOpacity : l.displayed.opacity, fade: CAAnimation
+        var shown: Float { l.animationKeys() == nil ? l.modelOpacity : l.displayed.opacity }
+        let fade: CAAnimation
         switch exit {
         case let .transition(side, owner)?:
             return self.exit(l, side: side, owner: owner, masks: masks)
