@@ -608,6 +608,65 @@ final class CardTests: DocumentsCase {
         }
     }
 
+    func testTheFirstFieldOfAModalTakesTheKeyboard() throws {
+        let field = "TextField(\"Text\", text: $text).id(\"field\")"
+        for (views, focused, typed) in [
+            ("CodeField(count: 5, code: $text).id(\"code\")\n" + field, "code", "12345"),
+            ("SearchField(\"Find\", text: $text).id(\"search\")\n" + field, "search", "12345"),
+            ("TextField(\"Off\", text: $other).id(\"off\").disabled(true)\n" + field, "field", "12345"),
+            ("if false { TextField(\"Gone\", text: $other).id(\"gone\") }\nTextField(\"Hidden\", text: $other).id(\"hidden\").hidden(true)\n" + field, "field", "12345"),
+            ("TextField(\"Off\", text: $other).id(\"off\").disabled(true)", "", ""),
+            ("Text(\"No field\")", "", ""),
+        ] {
+            _ = try openModal("state text = \"\"\nstate other = \"\"\nVStack { \(views)\nText(focusedField) }")
+            XCTAssertEqual(top?.runtime.value(of: "$focusedField"), .string(focused), views)
+            Desktop.screen?.type("12345")
+            draw()
+            XCTAssertEqual(["text", "other"].map { top?.runtime.value(of: $0) }, [.string(typed), .string("")], views)
+        }
+    }
+
+    func testAModalCanOpenWithoutTheFocus() throws {
+        for meta in ["autoFocus", "acceptsFocus"] {
+            _ = try openModal("meta \(meta) = false\nstate text = \"\"\nTextField(\"Text\", text: $text).id(\"field\")")
+            XCTAssertEqual(top?.holdsKeyboard, false, meta)
+            XCTAssertEqual(top?.focus(on: "field"), true, meta)
+        }
+    }
+
+    func testTheTypeFocusOfAModalComesBeforeItsFirstField() throws {
+        for (meta, focused) in [("\"search\"", "search"), ("\"off\"", "first"), ("\"missing\"", "first"), ("\"search\"\nmeta autoFocus = false", "")] {
+            _ = try openModal("""
+            meta typeFocus = \(meta)
+            state text = ""
+            VStack {
+                TextField("First", text: $text).id("first")
+                TextField("Off", text: $text).id("off").disabled(true)
+                SearchField("Find", text: $text).id("search")
+                Text(focusedField)
+            }
+            """)
+            XCTAssertEqual(top?.runtime.value(of: "$focusedField"), .string(focused), meta)
+        }
+    }
+
+    func testAModalFocusesOnlyOnce() throws {
+        _ = try openModal("state text = \"\"\nTextField(\"Text\", text: $text).id(\"field\")")
+        XCTAssertEqual(top?.holdsKeyboard, true)
+        top?.unfocus()
+        draw(after: 1)
+        XCTAssertEqual(top?.holdsKeyboard, false)
+    }
+
+    func testAPopoverFocusesItsFieldOnlyIfItAcceptsTheFocus() throws {
+        for accepts in [false, true] {
+            _ = try openPopover(accepts ? "meta acceptsFocus = true" : "")
+            XCTAssertEqual([page, top].map { $0?.holdsKeyboard }, [false, accepts])
+            try press("escape")
+            XCTAssertEqual(page?.holdsKeyboard, false)
+        }
+    }
+
     func testOnlyADocumentOfTheSameFolderOpens() throws {
         try write("inner/page", "state name = \"\"\nRect().fillWidth().fillHeight().onTap { emit(\"open\", name) }.id(\"open\")")
         for name in ["outside", "inner/other", "inner/.hidden", "inner/components", "inner/other.default"] { try write(name, "Rect()") }
@@ -793,11 +852,29 @@ final class CardTests: DocumentsCase {
         }
     }
 
-    func testOnlyTheDocumentWithTheKeyboardTakesTheFocus() throws {
-        let field = "import ui\nstate text = \"\"\non find() { ui.focus(\"field\") }\nTextField(\"Text\", text: $text).id(\"field\").frame(width: 200, height: 30)"
+    private func writeFocusLibrary() throws {
         let library = #"[{"name":"ui","summary":"","functions":[{"name":"focus","summary":"","kind":"action","access":"user","parameters":["id","selectAll"],"parameterTypes":["string","bool"],"optional":1}]}]"#
         try "".write(to: folder.appendingPathComponent("inner/prelude.loom"), atomically: true, encoding: .utf8)
         try library.write(to: folder.appendingPathComponent("inner/TelegramLibraries.json"), atomically: true, encoding: .utf8)
+    }
+
+    func testAModalKeepsTheFieldThatOnAppearHasFocused() throws {
+        try writeFocusLibrary()
+        try write("page", #"Rect().frame(width: 60, height: 30).onTap { emit("open", "card") }.id("open")"#)
+        try write("card", """
+        import ui
+        meta presentation = "modal"
+        state text = ""
+        VStack { TextField("First", text: $text).id("first"); TextField("Second", text: $text).id("second"); Text(focusedField) }.onAppear { ui.focus("second") }
+        """)
+        try start("page", ["--prelude", path("inner/prelude")])
+        try tap("open")
+        XCTAssertEqual(top?.runtime.value(of: "$focusedField"), .string("second"))
+    }
+
+    func testOnlyTheDocumentWithTheKeyboardTakesTheFocus() throws {
+        let field = "import ui\nstate text = \"\"\non find() { ui.focus(\"field\") }\nTextField(\"Text\", text: $text).id(\"field\").frame(width: 200, height: 30)"
+        try writeFocusLibrary()
         try write("page", field.replacingOccurrences(of: "TextField", with: "on start() { emit(\"open\", \"card\"); ui.focus(\"field\") }\nTextField"))
         for (meta, owner) in [("\"modal\"", 1), ("\"popover\"", 0), ("\"popover\"\nmeta acceptsFocus = true", 1)] {
             try write("card", field.replacingOccurrences(of: "import ui\n", with: "import ui\nmeta presentation = \(meta)\n"))

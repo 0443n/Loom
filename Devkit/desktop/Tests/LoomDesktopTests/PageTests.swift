@@ -72,6 +72,31 @@ final class PageTests: DocumentsCase {
     private var isTurning: Bool { Desktop.layers.contains { ($0 as? DocumentPage)?.isMoving == true } }
     private var isBack: Bool { Desktop.layers.count == 1 && Desktop.leaving == 0 && !base.isMoving && Desktop.window.documents?.navigation.view.subviews.count == 1 }
 
+    func testAPageWithAFieldFarDownOpensAtItsTop() throws {
+        let page = try open("state text = \"\"\nScrollView { VStack(spacing: 0) { Rect().fillWidth().frame(height: 2000).id(\"first\"); TextField(\"Name\", text: $text).id(\"name\") } }.fillWidth().fillHeight()")
+        XCTAssertTrue(page.screen.holdsKeyboard)
+        XCTAssertGreaterThan(try XCTUnwrap(page.screen.elementFrame("name")).minY, size.height)
+    }
+
+    func testTheFirstFieldOfAPageTakesTheKeyboard() throws {
+        let views = "state text = \"\"\nstate finds = true\nVStack { TextField(\"Name\", text: $text).id(\"name\"); TextField(\"Next\", text: $text) }"
+        let page = try open(views, rests: false)
+        XCTAssertTrue(isTurning)
+        XCTAssertTrue(page.screen.holdsKeyboard)
+        for _ in 0..<5 { draw(after: 0.02) }
+        XCTAssertTrue(isTurning)
+        Desktop.screen?.type("ab")
+        draw()
+        XCTAssertEqual(value("text"), .string("ab"))
+        XCTAssertFalse(try open("meta acceptsFocus = false\n" + views).screen.holdsKeyboard)
+        let found = try open("meta search = \"finds\"\n" + views)
+        XCTAssertFalse(found.screen.holdsKeyboard)
+        XCTAssertTrue(found.isSearching)
+        Desktop.screen?.type("c")
+        draw()
+        XCTAssertEqual(value("text"), .string(""))
+    }
+
     func testAPushedPageHasABarAndCoversThePageBelow() throws {
         let page = try open("title \"Profile\"\nstate opened = true\nRect().fillWidth().fillHeight().id(\"body\")")
         XCTAssertEqual(page.bar("bar"), .record(["back": .record(["kind": .string("back"), "label": .string("Back")]), "title": .string("Profile"), "status": .string(""), "actions": .list([])]))

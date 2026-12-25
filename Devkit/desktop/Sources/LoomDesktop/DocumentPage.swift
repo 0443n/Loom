@@ -69,6 +69,8 @@ final class DocumentPage: OpenedDocument {
     }
 
     override var hasKeys: Bool { screen.meta("acceptsFocus")?.isTruthy ?? true }
+    override var focusesOnOpen: Bool { super.focusesOnOpen && !searches }
+    private var searches: Bool { screen.meta("search")?.asString.flatMap { screen.runtime.value(of: $0) }?.isTruthy == true }
     override var keyView: LoomView { search?.isShown == true ? search?.view ?? shownView : shownView }
     override var screens: [Screen] { [screen] + (sections?.screens ?? []) }
     var shownView: LoomView { sections?.section?.document ?? document }
@@ -146,8 +148,7 @@ final class DocumentPage: OpenedDocument {
     }
 
     private func followSearch(animated: Bool) {
-        guard let slot = screen.meta("search")?.asString else { return }
-        let shown = screen.runtime.value(of: slot)?.isTruthy == true
+        let shown = searches
         if search == nil, shown { search = DocumentSearch(self) }
         search?.show(shown, animated: animated)
         search?.place(in: room.bounds.width)

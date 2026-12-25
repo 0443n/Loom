@@ -134,6 +134,7 @@ final class Documents {
         let covered = layers
         if kind != .popover || next.meta("acceptsFocus")?.isTruthy == true { layers.forEach { $0.release(except: next) } }
         try open(next, as: kind, at: origin, animated: asPage, goesBack: asPage)
+        if layer(of: next)?.focusesOnOpen == true { next.wantFirstField() }
         cover(covered)
     }
 

@@ -17,6 +17,17 @@ extension Screen {
         focused.flatMap { LoomFocusTraversal.ring(around: $0, in: runtime) { self.stableWindow($0).bounds(CGRect(origin: .zero, size: $0.frame.size)) } }
     }
 
+    public func wantFirstField() {
+        guard wantedFocus == nil, !holdsKeyboard else { return }
+        if runtime.hasPendingChanges || !focusFirstField() { wantedFocus = (nil, false) }
+        loom_host_redraw()
+    }
+
+    func focusFirstField() -> Bool {
+        guard !holdsKeyboard else { return false }
+        return meta("typeFocus")?.asString.map { focusField($0, selectAll: false, reveals: false) } == true || focusField(nil, selectAll: false, reveals: false)
+    }
+
     public func cancelDrag() -> Bool { cancelTextDrag() || cancelReorder() || cancelToggle() }
 
     public func endsOwnStep() -> Bool {

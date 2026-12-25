@@ -43,6 +43,7 @@ class OpenedDocument {
     var hasKeys: Bool { true }
     var keyView: LoomView { document }
     var isPopover: Bool { false }
+    var focusesOnOpen: Bool { screen.meta("autoFocus")?.isTruthy != false && screen.meta("acceptsFocus")?.isTruthy ?? !isPopover }
     var screens: [Screen] { [screen] }
     var chrome: LoomView? { nil }
     var opens: ((String, [Value]) -> Bool)?
