@@ -529,7 +529,7 @@ final class LayerStageTests: XCTestCase {
         let layer = SimpleLayer()
         var sizes: [CGSize] = []
         var nativeContent: LoomHostLayer { layer }
-        init() { layer.backgroundColor = LoomColor(red: 0, green: 0, blue: 1, alpha: 1) }
+        init() { layer.backgroundColor = LoomColor.loomSRGB(red: 0, green: 0, blue: 1, alpha: 1) }
         func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) { sizes.append(size) }
     }
 

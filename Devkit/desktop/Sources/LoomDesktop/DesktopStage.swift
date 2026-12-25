@@ -282,7 +282,7 @@ extension Screen: LoomViewSurface {
                 { [weak self] option, side in
                     guard let self else { return nil }
                     let ink = painter.palette.ink(option.color, "accent")
-                    guard let made = make(option.id, LoomColor(red: ink.r, green: ink.g, blue: ink.b, alpha: ink.a), side, CGFloat(SimpleLayer.screenScale)) else { return nil }
+                    guard let made = make(option.id, LoomColor.loomSRGB(red: ink.r, green: ink.g, blue: ink.b, alpha: ink.a), side, CGFloat(SimpleLayer.screenScale)) else { return nil }
                     return SwipeIcon(option.id, made)
                 }
             }
@@ -546,7 +546,7 @@ extension Screen: LoomViewSurface {
         images.host = { [weak self] name, size in self?.hostingView.flatMap { DesktopStage.holding($0)?.picture(name, size, of: $0) } }
         painter.mountEmoji = { [weak self] items, element, origin, ink in
             guard let view = self?.hostingView else { return nil }
-            let emoji = view.mountEmoji(items, of: element, at: origin, tint: ink.map { LoomColor(red: $0.r, green: $0.g, blue: $0.b, alpha: $0.a) })
+            let emoji = view.mountEmoji(items, of: element, at: origin, tint: ink.map { LoomColor.loomSRGB(red: $0.r, green: $0.g, blue: $0.b, alpha: $0.a) })
             return { [weak view, weak emoji] in
                 guard let view, let emoji else { return [] }
                 view.keepEmoji(emoji)
