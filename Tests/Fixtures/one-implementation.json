@@ -17,7 +17,6 @@
     "DocumentSections.swift": "the documents of a page with sections",
     "DocumentTests.swift": "--test, --check, --validate, --profile",
     "FileDrag.swift": "file drags of the system",
-    "HostMemory.swift": "memory for the bench",
     "HostPlatform.swift": "installs the platform services",
     "HostProgram.swift": "the program of an app that shows LoomUI windows",
     "HostWindow.swift": "one window of the program",

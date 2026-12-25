@@ -93,6 +93,34 @@ public struct LoomPreviewSheet {
         }
     }
 
+    @_spi(LoomDesktop) public struct CapturedTile<Image> {
+        public let image: Image
+        public let pixels: PreviewSheetLayout.Pixels
+        public let label: String
+        public let rows: [Row]
+
+        public init(image: Image, pixels: PreviewSheetLayout.Pixels, label: String, rows: [Row]) {
+            (self.image, self.pixels, self.label, self.rows) = (image, pixels, label, rows)
+        }
+    }
+
+    @_spi(LoomDesktop) public static func assemble<Image>(
+        _ candidates: [Candidate],
+        output: URL? = nil,
+        capture: (Int, Candidate, [PreviewSheetLayout.Pixels]) throws -> CapturedTile<Image>,
+        compose: ([CapturedTile<Image>], PreviewSheetLayout) throws -> Data?
+    ) throws -> Row {
+        var tiles = [CapturedTile<Image>]()
+        for (index, candidate) in candidates.enumerated() {
+            tiles.append(try autoreleasepool { try capture(index, candidate, tiles.map(\.pixels)) })
+        }
+        guard let layout = PreviewSheetLayout(tiles.map(\.pixels)) else { throw LoomToolError("Empty sheet") }
+        guard let pngData = try compose(tiles, layout), !pngData.isEmpty else {
+            throw LoomToolError("Failed to encode the contact sheet")
+        }
+        return try reply(reports: variantReports(for: tiles.map { ($0.label, $0.rows) }), layout: layout, output: output, pngData: pngData)
+    }
+
     public static func reply(reports: [Row], layout: PreviewSheetLayout, output: URL?, pngData: Data) throws -> Row {
         var result: Row = ["variants": reports, "width": layout.width, "height": layout.height]
         if let output {

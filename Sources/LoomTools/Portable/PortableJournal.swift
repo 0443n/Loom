@@ -59,4 +59,36 @@ public final class LoomJournal {
         try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
             .write(to: output, options: output.deletingLastPathComponent().allowsAtomicWrites ? .atomic : [])
     }
+
+    @_spi(LoomDesktop) public static func requireDiagnostics() throws {
+        guard LoomDiagnostics.isAvailable else {
+            throw LoomToolError("journal requires a diagnostics build: a Debug build or one compiled with -DLOOM_DIAGNOSTICS")
+        }
+    }
+
+    @_spi(LoomDesktop) public static func capture<Session: LoomTestScreen>(
+        writing output: URL? = nil,
+        makeSession: (LoomDiagnostics, LoomProfiler) throws -> Session
+    ) throws -> LoomJournal {
+        try requireDiagnostics()
+        let journal = LoomJournal()
+        let profiler = LoomProfiler()
+        profiler.onFault = { [weak journal] fault in
+            journal?.diagnostics.record("error", fault.message, value: .string(fault.description))
+        }
+        func save() throws {
+            if let output { try journal.write(to: output) }
+        }
+        do {
+            let session = try makeSession(journal.diagnostics, profiler)
+            try session.playScenario()
+            session.runtime.profiler = nil
+        } catch {
+            journal.diagnostics.record("error", String(describing: error))
+            try save()
+            throw error
+        }
+        try save()
+        return journal
+    }
 }

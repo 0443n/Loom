@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 import LoomCompiler
 @_spi(LoomTools) import LoomCore
-@testable import LoomTools
+@_spi(LoomDesktop) @testable import LoomTools
 
 final class ContractAndRecordingPortableTests: XCTestCase {
     private final class Measurer: TextMeasurer {
@@ -175,5 +175,128 @@ final class ContractAndRecordingPortableTests: XCTestCase {
         let report = LoomProfileReport(scenario: "default", instrumentationAvailable: true, updateSlots: [], phases: [phase])
         XCTAssertTrue(report.summary(top: 5, unavailableReason: "macOS only").contains("12 layers (7 flat)"))
         XCTAssertTrue(report.summary(top: 5, unavailableReason: "macOS only", countUnit: "elements").contains("12 elements (7 flat)"))
+    }
+
+    private final class JournalStubScreen: LoomTestScreen {
+        let test: LoomTestState
+        let session: LoomLayoutSession
+        var runtime: LoomRuntime { session.runtime }
+        var resizedWidths: [Double] = []
+
+        init(_ document: Document, scenario: LoomScenario, diagnostics: LoomDiagnostics? = nil, profiler: LoomProfiler? = nil) throws {
+            test = try LoomTestState(scenario, for: document, registry: .standard, recordCalls: false)
+            if let diagnostics {
+                session = diagnostics.withRecording {
+                    LoomLayoutSession(document: document, measurer: Measurer(), libraries: .standard, trust: .app)
+                }
+            } else {
+                session = LoomLayoutSession(document: document, measurer: Measurer(), libraries: .standard, trust: .app)
+            }
+            session.runtime.profiler = profiler
+            update()
+        }
+
+        func update() { _ = session.layout(in: CGSize(width: 200, height: 100)) }
+        func settle() { update() }
+        func pinShift(_ element: Element) -> CGFloat { 0 }
+        func isVisible(_ element: Element) -> Bool { true }
+        func hiddenReason(_ element: Element) -> String? { nil }
+        func tapProblem(_ element: Element) -> String? { nil }
+        func tap(_ element: Element, at local: CGPoint?) -> Bool { false }
+        func enter(_ text: String, into element: Element) -> Bool { false }
+        func openMenu(of element: Element, at local: CGPoint?) -> Bool { false }
+        func focus(on element: Element) {}
+        func press(_ key: String) -> Bool { false }
+        func scroll(_ element: Element, by distance: Double) {}
+        func select(_ index: Int, in element: Element) -> Bool { false }
+        func move(_ element: Element, to index: Int) -> String? { nil }
+    }
+
+    func testSharedContractsValidationJournalRecordingAndPreviewAssembly() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("loom-shared-tools-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let versioned = dir.appendingPathComponent("versioned.json")
+        try Data(#"{"version":1,"contracts":{"Btn":{"component":"RealBtn","family":"test","version":1,"summary":"","parameters":[],"events":{},"ids":[],"roles":[],"sample":""}}}"#.utf8).write(to: versioned)
+        let loaded = try LoomHostProfileFile.loadContracts(versioned, selecting: "Btn")
+        XCTAssertEqual(loaded["Btn"]?.name, "RealBtn")
+        XCTAssertThrowsError(try LoomHostProfileFile.loadContracts(versioned, selecting: "Missing"))
+
+        for bad in [Double.nan, .infinity, 0, 4097] {
+            XCTAssertThrowsError(try LoomTestState.validateWidth(bad))
+            XCTAssertThrowsError(try LoomTestState.validateLayoutBounds(width: bad, inset: 0))
+        }
+        for badInset in [Double.nan, -1, 1025] {
+            XCTAssertThrowsError(try LoomTestState.validateLayoutBounds(width: 320, inset: badInset))
+        }
+        let themed = try LoomTestState.validateThemes(base: LoomScenario(), width: 320, inset: 8) { scenario, inset in
+            XCTAssertEqual(scenario.width, 320)
+            XCTAssertEqual(inset, 8)
+            return [["rule": "overflow"]]
+        }
+        XCTAssertEqual(themed.compactMap { $0["theme"] as? String }, ["light", "dark"])
+        XCTAssertThrowsError(try LoomTestState.requireMatchedElement([], element: "missing"))
+        XCTAssertEqual(try LoomTestState.requireMatchedElement([["id": "ok"]], element: "ok").count, 1)
+
+        let doc = try LoomCompiler.compile(#"""
+        state n = 0
+        on bump() { n = n + 1 }
+        Text("\(n)").id("count")
+        """#)
+        let runtime = LoomRuntime(document: doc, trust: .app)
+        LoomTestState.disableTimers(on: runtime)
+        XCTAssertNil(runtime.developerTimerClock?(.after, 1.0, {}))
+        XCTAssertNil(runtime.developerAwaitClock?(1.0, {}))
+
+        let registry = LoomLibraries()
+        registry.declare(LoomLibrary(name: "demo", summary: "", functions: [LoomFunction("ping", [], kind: .action, summary: "")]))
+        var fired = false
+        registry.implementAction("demo.ping") { _, _ in fired = true }
+        let actionDoc = try LoomCompiler.compile("import demo\nButton(\"Go\") { demo.ping() }", libraries: registry)
+        let stubbed = LoomLibraries().merged(with: registry)
+        LoomTestState.stubActions(in: stubbed, for: actionDoc, registry: registry)
+        stubbed.callAction("demo.ping", [], LoomCall(send: { _, _ in }))
+        XCTAssertFalse(fired)
+
+        if LoomDiagnostics.isAvailable {
+            var scenario = LoomScenario()
+            scenario.actions = [.record(["handle": .string("bump")])]
+            let okURL = dir.appendingPathComponent("ok.journal.json")
+            let journal = try LoomJournal.capture(writing: okURL) { try JournalStubScreen(doc, scenario: scenario, diagnostics: $0, profiler: $1) }
+            XCTAssertTrue(journal.entries.contains { $0.kind == "state" })
+            XCTAssertTrue(FileManager.default.fileExists(atPath: okURL.path))
+
+            var broken = LoomScenario()
+            broken.actions = [.record(["tap": .string("absent")])]
+            let errURL = dir.appendingPathComponent("err.journal.json")
+            XCTAssertThrowsError(try LoomJournal.capture(writing: errURL) { try JournalStubScreen(doc, scenario: broken, diagnostics: $0, profiler: $1) })
+            let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: errURL)) as? [String: Any])
+            let entries = try XCTUnwrap(saved["entries"] as? [[String: Any]])
+            XCTAssertTrue(entries.contains { $0["kind"] as? String == "error" })
+        }
+
+        let trace = try LoomRecordingTrace<Int>(document: doc, seconds: LoomRecordingTrace<Int>.defaultDurationSeconds, live: false)
+        let recSession = try JournalStubScreen(doc, scenario: LoomScenario())
+        try trace.attach(to: recSession.runtime)
+        trace.capture(size: CGSize(width: 200, height: 100), slots: recSession.runtime.slots, scroll: nil, scrollKey: nil, rows: [["kind": "text", "id": "count", "text": "0", "depth": 0, "frame": [0, 0, 40, 20]]])
+        let replayed = try trace.recordScenario(recSession, width: 320, step: -1, element: nil, anonymize: false, resize: { $0.resizedWidths.append($1) }) { _, _ in
+            ([["kind": "text", "id": "count", "text": "0", "depth": 0, "frame": [0, 0, 40, 20]]], [["kind": "text", "id": "count", "frame": [0, 0, 40, 20], "depth": 0]])
+        }
+        XCTAssertEqual(recSession.resizedWidths, [320])
+        XCTAssertFalse(trace.isAttached(to: recSession.runtime))
+        XCTAssertEqual(replayed["matched"] as? Bool, true)
+
+        XCTAssertThrowsError(try LoomPreviewSheet.assemble([LoomPreviewSheet.Candidate](), capture: { _, _, _ in
+            LoomPreviewSheet.CapturedTile(image: 0, pixels: .init(width: 10, height: 10), label: "a", rows: [])
+        }, compose: { _, _ in Data([1]) }))
+        let candidate = LoomPreviewSheet.Candidate(source: "", skin: "builtin", scenario: LoomScenario(), label: "a", scale: 1)
+        XCTAssertThrowsError(try LoomPreviewSheet.assemble([candidate], capture: { _, c, _ in
+            LoomPreviewSheet.CapturedTile(image: 0, pixels: .init(width: 10, height: 10), label: c.label, rows: [])
+        }, compose: { _, _ in nil }))
+        let assembled = try LoomPreviewSheet.assemble([candidate], capture: { _, c, _ in
+            LoomPreviewSheet.CapturedTile(image: 0, pixels: .init(width: 10, height: 10), label: c.label, rows: [])
+        }, compose: { _, _ in Data([1, 2, 3]) })
+        XCTAssertEqual((assembled["variants"] as? [[String: Any]])?.count, 1)
     }
 }

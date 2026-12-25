@@ -1,5 +1,6 @@
 import Foundation
-import LoomCore
+@_spi(LoomTools) import LoomCore
+import LoomUI
 
 public struct LoomProfileReport: Encodable {
     public struct Phase: Encodable {
@@ -79,6 +80,92 @@ public struct LoomProfileReport: Encodable {
         let errors = faults.isEmpty ? [] : ["\nruntime errors:"] + faults.prefix(8).map { "  " + $0.description.replacingOccurrences(of: "\n", with: "\n  ") }
         let counters = phases.contains { $0.instructions == nil } ? ["instructions n/a: " + (unavailableReason ?? "the counter read failed")] : []
         return (measured + counters + tables + errors).joined(separator: "\n")
+    }
+
+    @_spi(LoomDesktop) public static func measure<Session: LoomTestScreen>(document: Document, scenario: LoomScenario, name: String, hooks: LoomProfileHooks<Session>) throws -> LoomProfileReport {
+        let trace = ProfileTrace()
+        let update = LoomProfileUpdate.values(document, proposed: scenario.update, state: scenario.state)
+
+        func scroll(_ session: Session) -> Double {
+            guard let target = session.firstScrollable(includeHorizontal: true) else { return 0 }
+            let horizontal = target.kind == .hscroll
+            let range = horizontal ? max(0, target.contentSize.width - target.frame.width) : target.maxScrollOffset
+            let before = horizontal ? target.scrollOffset.x : target.scrollOffset.y
+            let step = Double(before >= range ? -37 : 37)
+            for _ in 0..<8 { session.scroll(target, by: step); session.update() }
+            return abs(Double((horizontal ? target.scrollOffset.x : target.scrollOffset.y) - before))
+        }
+
+        let diagnosticSession = try autoreleasepool { try hooks.make(trace.diagnostics, nil) }
+        let openTrace = (trace.elements, trace.dirty, trace.renders)
+        try diagnosticSession.playScenario()
+        trace.reset()
+        try diagnosticSession.set(update)
+        let updateTrace = (trace.elements, trace.dirty, trace.renders)
+        trace.reset()
+        _ = scroll(diagnosticSession)
+        let scrollTrace = (trace.elements, trace.dirty, trace.renders)
+
+        let profiler = LoomProfiler()
+        let profiled = try autoreleasepool { try hooks.make(nil, profiler) }
+        var functions = [profiler.report(document, label: "open")]
+        try profiled.playScenario()
+        profiler.reset()
+        try profiled.set(update)
+        functions.append(profiler.report(document, label: "update"))
+        profiler.reset()
+        _ = scroll(profiled)
+        functions.append(profiler.report(document, label: "scroll"))
+        let faults = profiler.faults
+        profiled.runtime.profiler = nil
+
+        func sample<T>(_ work: () throws -> T) rethrows -> (value: T, instructions: UInt64?, milliseconds: Double, memoryDeltaBytes: Int) {
+            let memoryBefore = hooks.memoryKB(), start = LoomHostClock.now, countBefore = hooks.instructions()
+            let value = try autoreleasepool(invoking: work)
+            hooks.commit()
+            let countAfter = hooks.instructions()
+            let instructions = countBefore.flatMap { first in countAfter.map { $0 &- first } }
+            return (value, instructions, (LoomHostClock.now - start) * 1000, Int((hooks.memoryKB() - memoryBefore) * 1024))
+        }
+
+        func phase<T>(_ phaseName: String, _ session: Session, _ measured: (value: T, instructions: UInt64?, milliseconds: Double, memoryDeltaBytes: Int),
+                      _ trace: ([String: Int], [String: Int], [String: Int]), beforeEvaluations: Int, beforeFrames: Int = 0, distance: Double = 0) -> Phase {
+            let counts = hooks.counts(session)
+            return Phase(name: phaseName, instructions: measured.instructions, milliseconds: measured.milliseconds, memoryDeltaBytes: measured.memoryDeltaBytes,
+                         layers: counts.layers, flatLayers: counts.flat, evaluations: session.runtime.stats.evaluations - beforeEvaluations,
+                         renderPasses: hooks.renderPasses(session) &- beforeFrames, elementEvaluations: trace.0, dirtyCauses: trace.1, renderCauses: trace.2, scrollDistance: distance)
+        }
+
+        let opened = try sample { try hooks.make(nil, nil) }, session = opened.value
+        let openPhase = phase("open", session, opened, openTrace, beforeEvaluations: 0)
+        try session.playScenario()
+        let beforeUpdateEvaluations = session.runtime.stats.evaluations, beforeUpdateFrames = hooks.renderPasses(session)
+        let updated = try sample { try session.set(update) }
+        let updatePhase = phase("update", session, updated, updateTrace, beforeEvaluations: beforeUpdateEvaluations, beforeFrames: beforeUpdateFrames)
+        let beforeScrollEvaluations = session.runtime.stats.evaluations, beforeScrollFrames = hooks.renderPasses(session)
+        let scrolled = sample { scroll(session) }
+        let scrollPhase = phase("scroll", session, scrolled, scrollTrace, beforeEvaluations: beforeScrollEvaluations, beforeFrames: beforeScrollFrames, distance: scrolled.value)
+        return LoomProfileReport(scenario: name, instrumentationAvailable: LoomDiagnostics.isAvailable, updateSlots: update.keys.sorted(),
+                                 phases: [openPhase, updatePhase, scrollPhase], functions: functions, faults: faults)
+    }
+}
+
+@_spi(LoomDesktop) public struct LoomProfileHooks<Session: LoomTestScreen> {
+    let make: (LoomDiagnostics?, LoomProfiler?) throws -> Session
+    let counts: (Session) -> (layers: Int, flat: Int)
+    let renderPasses: (Session) -> Int
+    let instructions: () -> UInt64?
+    let memoryKB: () -> Double
+    let commit: () -> Void
+
+    public init(make: @escaping (LoomDiagnostics?, LoomProfiler?) throws -> Session, counts: ((Session) -> (layers: Int, flat: Int))? = nil,
+                renderPasses: @escaping (Session) -> Int, instructions: (() -> UInt64?)? = nil, memoryKB: (() -> Double)? = nil, commit: (() -> Void)? = nil) {
+        self.make = make
+        self.counts = counts ?? { let c = $0.elementCounts(); return (c.total, c.leaf) }
+        self.renderPasses = renderPasses
+        self.instructions = instructions ?? { nil }
+        self.memoryKB = memoryKB ?? LoomProcessLoad.footprintKB
+        self.commit = commit ?? LoomProcessLoad.commitFrame
     }
 }
 

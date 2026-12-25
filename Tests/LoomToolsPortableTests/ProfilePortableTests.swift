@@ -1,7 +1,7 @@
 import Foundation
 import LoomCompiler
-import LoomCore
-@testable import LoomTools
+@_spi(LoomTools) import LoomCore
+@_spi(LoomDesktop) @testable import LoomTools
 import XCTest
 
 final class ProfilePortableTests: XCTestCase {
@@ -102,5 +102,99 @@ final class ProfilePortableTests: XCTestCase {
         let text = Document(state: [.init(name: "word", initial: .string("default"))])
         XCTAssertEqual(LoomProfileUpdate.values(text, proposed: [:], state: ["word": .string("override")]), ["word": .string("override …")])
         XCTAssertEqual(LoomProfileUpdate.values(Document(), proposed: [:], state: [:]), [:])
+    }
+
+    private final class StubMeasurer: TextMeasurer {
+        func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize { CGSize(width: 40, height: 20) }
+        func imageSize(_ element: Element) -> CGSize { .zero }
+    }
+
+    private final class StubTestScreen: LoomTestScreen {
+        let test: LoomTestState
+        let session: LoomLayoutSession
+        var runtime: LoomRuntime { session.runtime }
+        var updates = 0
+
+        init(_ document: Document, scenario: LoomScenario, diagnostics: LoomDiagnostics?, profiler: LoomProfiler?) throws {
+            test = try LoomTestState(scenario, for: document, registry: .standard, recordCalls: false)
+            if let diagnostics {
+                session = diagnostics.withRecording {
+                    LoomLayoutSession(document: document, measurer: StubMeasurer(), libraries: .standard, trust: .app)
+                }
+            } else {
+                session = LoomLayoutSession(document: document, measurer: StubMeasurer(), libraries: .standard, trust: .app)
+            }
+            session.runtime.profiler = profiler
+            update()
+        }
+
+        func update() {
+            updates += 1
+            _ = session.layout(in: CGSize(width: 240, height: 120))
+        }
+
+        func settle() { update() }
+        func pinShift(_ element: Element) -> CGFloat { 0 }
+        func isVisible(_ element: Element) -> Bool { true }
+        func hiddenReason(_ element: Element) -> String? { nil }
+        func tapProblem(_ element: Element) -> String? { nil }
+        func tap(_ element: Element, at local: CGPoint?) -> Bool { false }
+        func enter(_ text: String, into element: Element) -> Bool { false }
+        func openMenu(of element: Element, at local: CGPoint?) -> Bool { false }
+        func focus(on element: Element) {}
+        func press(_ key: String) -> Bool { false }
+        func select(_ index: Int, in element: Element) -> Bool { false }
+        func move(_ element: Element, to index: Int) -> String? { nil }
+
+        func scroll(_ element: Element, by distance: Double) {
+            if element.kind == .hscroll {
+                let upper = max(0, element.contentSize.width - element.frame.width)
+                element.scrollOffset.x = max(0, min(upper, element.scrollOffset.x + distance))
+            } else {
+                element.scrollOffset.y = max(0, min(element.maxScrollOffset, element.scrollOffset.y + distance))
+            }
+        }
+    }
+
+    func testMeasureProfileRunsOpenUpdateAndScrollIgnoringInactiveBranches() throws {
+        let document = try LoomCompiler.compile(#"""
+        state count = 0
+        state showAlt = false
+        func step(n) = n + 1
+        VStack {
+            if showAlt {
+                ScrollView {
+                    VStack { for i in range(0, 20) key i { Text("Alt \(i)").frame(height: 30) } }
+                }.frame(height: 80).id("alt")
+            } else {
+                Text("Count \(step(count))").id("label")
+                ScrollView {
+                    VStack { for i in range(0, 20) key i { Text("Row \(i)").frame(height: 30) } }
+                }.frame(height: 80).id("feed")
+            }
+        }
+        """#)
+        var counter: UInt64 = 100
+        var lastProfiled: StubTestScreen?
+        let hooks = LoomProfileHooks<StubTestScreen>(
+            make: { diagnostics, profiler in
+                let screen = try StubTestScreen(document, scenario: LoomScenario(), diagnostics: diagnostics, profiler: profiler)
+                if profiler != nil { lastProfiled = screen }
+                return screen
+            },
+            renderPasses: { $0.updates },
+            instructions: { counter += 50; return counter }
+        )
+        let report = try LoomProfileReport.measure(document: document, scenario: LoomScenario(), name: "feed", hooks: hooks)
+        XCTAssertEqual(report.scenario, "feed")
+        XCTAssertEqual(report.updateSlots, ["count"])
+        XCTAssertEqual(report.phases.map(\.name), ["open", "update", "scroll"])
+        XCTAssertEqual(report.phases.map(\.instructions), [50, 50, 50])
+        XCTAssertGreaterThan(report.phases[0].layers, 0)
+        XCTAssertGreaterThan(report.phases[0].flatLayers, 0)
+        XCTAssertEqual(report.phases[2].renderPasses, 8)
+        XCTAssertGreaterThan(report.phases[2].scrollDistance, 0)
+        XCTAssertEqual(report.functions.count, 3)
+        XCTAssertNil(lastProfiled?.runtime.profiler)
     }
 }

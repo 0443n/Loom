@@ -56,9 +56,49 @@ import LoomCompiler
         }
     }
 
-    public func disableTimers(on runtime: LoomRuntime) {
+    public static let inspectLimit = 5000
+    public static let inspectTokens = 8000
+    public static let queryTokens = 2000
+
+    public static func disableTimers(on runtime: LoomRuntime) {
         runtime.developerTimerClock = { _, _, _ in nil }
         runtime.developerAwaitClock = { _, _ in nil }
+    }
+
+    public func disableTimers(on runtime: LoomRuntime) {
+        Self.disableTimers(on: runtime)
+    }
+
+    public static func stubActions(in libraries: LoomLibraries, for document: Document, registry: LoomLibraries) {
+        for name in document.functions where registry.functions(named: name).contains(where: { $0.kind == .action }) {
+            libraries.implementAction(name) { _, _ in }
+        }
+    }
+
+    public static func validateWidth(_ width: Double?, message: String = "width must be 1...4096") throws {
+        guard let width else { return }
+        guard width.isFinite, (1...4096).contains(width) else { throw LoomToolError(message) }
+    }
+
+    public static func validateLayoutBounds(width: Double?, inset: Double) throws {
+        guard (width ?? 1).isFinite, (1...4096).contains(width ?? 1), inset.isFinite, (0...1024).contains(inset) else {
+            throw LoomToolError("Invalid width or inset")
+        }
+    }
+
+    public static func validateThemes(base: LoomScenario, width: Double?, inset: Double, run: (LoomScenario, CGFloat) throws -> [[String: Any]]) throws -> [[String: Any]] {
+        try validateLayoutBounds(width: width, inset: inset)
+        return try ["light", "dark"].flatMap { theme -> [[String: Any]] in
+            var scenario = base
+            if let width { scenario.width = width }
+            scenario.theme = theme
+            return try run(scenario, CGFloat(inset)).map { var issue = $0; issue["theme"] = theme; return issue }
+        }
+    }
+
+    public static func requireMatchedElement(_ rows: [[String: Any]], element: String?) throws -> [[String: Any]] {
+        if let element, rows.isEmpty { throw LoomToolError("No element \(element) within the budget") }
+        return rows
     }
 
     public func record(_ event: String, _ arguments: [Value]) {
@@ -320,6 +360,30 @@ extension LoomTestScreen {
         var found: [Element] = root.style.id == id ? [root] : []
         root.forEachDescendant { if $0.style.id == id && !$0.isInactiveAlternative { found.append($0) } }
         return found
+    }
+
+    @_spi(LoomDesktop) public func firstScrollable(includeHorizontal: Bool) -> Element? {
+        guard let root = runtime.root else { return nil }
+        func visit(_ element: Element) -> Element? {
+            if element.kind == .scroll, element.maxScrollOffset > 0, isVisible(element) { return element }
+            if includeHorizontal, element.kind == .hscroll, max(0, element.contentSize.width - element.frame.width) > 0, isVisible(element) { return element }
+            for child in element.children where element.hostsChosenAlternative(child) {
+                if let match = visit(child) { return match }
+            }
+            return nil
+        }
+        return visit(root)
+    }
+
+    @_spi(LoomDesktop) public func elementCounts() -> (total: Int, leaf: Int) {
+        guard let root = runtime.root else { return (0, 0) }
+        var total = 0, leaf = 0
+        func visit(_ element: Element) {
+            if !element.kind.isTransparent { total += 1; if element.children.isEmpty { leaf += 1 } }
+            for child in element.children where element.hostsChosenAlternative(child) { visit(child) }
+        }
+        visit(root)
+        return (total, leaf)
     }
 
     private func element(_ id: String) -> Element? {

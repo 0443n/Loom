@@ -417,54 +417,37 @@ final class InspectOverlay: NSView {
 }
 
 extension LoomPreviewSheet {
-    struct Tile {
-        let image: CGImage
-        let label: String
-        let rows: [Row]
-        var pixels: PreviewSheetLayout.Pixels { .init(width: image.width, height: image.height) }
-    }
-
     static func render(_ candidates: [Candidate], output: URL? = nil, make: (Candidate) throws -> LoomDeveloperSession) throws -> Row {
-        var tiles = [Tile]()
-        for candidate in candidates {
-            try autoreleasepool {
-                let tile = try LoomView.withSoftwareSnapshot {
-                    let session = try make(candidate)
-                    try session.playScenario()
-                    let view = session.view
-                    let size = view.bounds.size
-                    guard PreviewSheetLayout.fits(size, scale: candidate.scale, after: tiles.map(\.pixels)),
-                          let image = view.snapshotImage(scale: candidate.scale, drawsNativeControls: true) else {
-                        throw LoomToolError("Preview exceeds 16 megapixels or cannot render")
-                    }
-                    let label = tileLabel(for: candidate, size: size)
-                    return Tile(image: image, label: label, rows: view.inspectionRows())
+        try assemble(candidates, output: output, capture: { _, candidate, pixels in
+            try LoomView.withSoftwareSnapshot {
+                let session = try make(candidate)
+                try session.playScenario()
+                let view = session.view, size = view.bounds.size
+                guard PreviewSheetLayout.fits(size, scale: candidate.scale, after: pixels),
+                      let image = view.snapshotImage(scale: candidate.scale, drawsNativeControls: true) else {
+                    throw LoomToolError("Preview exceeds 16 megapixels or cannot render")
                 }
-                tiles.append(tile)
+                return CapturedTile(image: image, pixels: .init(width: image.width, height: image.height), label: tileLabel(for: candidate, size: size), rows: view.inspectionRows())
             }
-        }
-        guard let layout = PreviewSheetLayout(tiles.map(\.pixels)) else { throw LoomToolError("Empty sheet") }
-        guard let canvas = CGContext(data: nil, width: layout.width, height: layout.height, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-            throw LoomToolError("Could not allocate preview sheet")
-        }
-        canvas.setFillColor(CGColor(gray: 0.14, alpha: 1))
-        canvas.fill(CGRect(x: 0, y: 0, width: layout.width, height: layout.height))
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: canvas, flipped: false)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.white, .paragraphStyle: paragraph]
-        for (index, tile) in tiles.enumerated() {
-            (tile.label as NSString).draw(in: layout.label(index), withAttributes: attributes)
-            canvas.draw(tile.image, in: layout.picture(index))
-        }
-        guard let image = canvas.makeImage(), let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-            throw LoomToolError("Failed to encode the contact sheet")
-        }
-        let reports = variantReports(for: tiles.map { ($0.label, $0.rows) })
-        return try reply(reports: reports, layout: layout, output: output, pngData: data)
+        }, compose: { tiles, layout in
+            guard let canvas = CGContext(data: nil, width: layout.width, height: layout.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                throw LoomToolError("Could not allocate preview sheet")
+            }
+            canvas.setFillColor(CGColor(gray: 0.14, alpha: 1))
+            canvas.fill(CGRect(x: 0, y: 0, width: layout.width, height: layout.height))
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: canvas, flipped: false)
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingTail
+            let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.white, .paragraphStyle: paragraph]
+            for (index, tile) in tiles.enumerated() {
+                (tile.label as NSString).draw(in: layout.label(index), withAttributes: attributes)
+                canvas.draw(tile.image, in: layout.picture(index))
+            }
+            return canvas.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+        })
     }
 }
 

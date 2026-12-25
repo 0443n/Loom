@@ -1,6 +1,7 @@
 import Foundation
-import LoomCore
-@testable import LoomTools
+import LoomCompiler
+@_spi(LoomTools) import LoomCore
+@_spi(LoomDesktop) @testable import LoomTools
 import XCTest
 
 final class ScreenBudgetPortableTests: XCTestCase {
@@ -83,5 +84,68 @@ final class ScreenBudgetPortableTests: XCTestCase {
         XCTAssertEqual(exact["passed"] as? Bool, true)
         XCTAssertEqual(exact["regressions"] as? [String], [])
         XCTAssertEqual(budget.report([])["regressions"] as? [String], ["cpuMs unavailable", "frameMs unavailable", "hitches unavailable", "memoryMB unavailable"])
+    }
+
+    private final class StubMeasurer: TextMeasurer {
+        func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize { CGSize(width: 40, height: 20) }
+        func imageSize(_ element: Element) -> CGSize { .zero }
+    }
+
+    private final class BudgetStubScreen: LoomTestScreen {
+        let test: LoomTestState
+        let session: LoomLayoutSession
+        var runtime: LoomRuntime { session.runtime }
+        var updates = 0
+
+        init(_ document: Document, scenario: LoomScenario) throws {
+            test = try LoomTestState(scenario, for: document, registry: .standard, recordCalls: false)
+            session = LoomLayoutSession(document: document, measurer: StubMeasurer(), libraries: .standard, trust: .app)
+            update()
+        }
+
+        func update() { updates += 1; _ = session.layout(in: CGSize(width: 240, height: 120)) }
+        func settle() { update() }
+        func pinShift(_ element: Element) -> CGFloat { 0 }
+        func isVisible(_ element: Element) -> Bool { true }
+        func hiddenReason(_ element: Element) -> String? { nil }
+        func tapProblem(_ element: Element) -> String? { nil }
+        func tap(_ element: Element, at local: CGPoint?) -> Bool { false }
+        func enter(_ text: String, into element: Element) -> Bool { false }
+        func openMenu(of element: Element, at local: CGPoint?) -> Bool { false }
+        func focus(on element: Element) {}
+        func press(_ key: String) -> Bool { false }
+        func select(_ index: Int, in element: Element) -> Bool { false }
+        func move(_ element: Element, to index: Int) -> String? { nil }
+        func scroll(_ element: Element, by distance: Double) {
+            element.scrollOffset.y = max(0, min(element.maxScrollOffset, element.scrollOffset.y + distance))
+        }
+    }
+
+    func testMeasureBudgetClampsRepetitionsScrollsAndHandlesUpdateAndReopen() throws {
+        let document = try LoomCompiler.compile(#"""
+        state title = "Initial"
+        VStack {
+            Text(title)
+            ScrollView {
+                VStack { for i in range(0, 20) key i { Text("Row \(i)").frame(height: 30) } }
+            }.frame(height: 80)
+        }
+        """#)
+        var scenario = LoomScenario()
+        scenario.update = ["title": .string("Updated")]
+        let withUpdate = try LoomScreenBudget.measure(document, file: nil, scenario: scenario, repetitions: 0, prepareMs: { _ in 4.5 }) {
+            try BudgetStubScreen(document, scenario: scenario)
+        }
+        XCTAssertEqual(withUpdate["samples"] as? Int, 1)
+        XCTAssertEqual(withUpdate["scroll"] as? Bool, true)
+        XCTAssertEqual(withUpdate["switch"] as? String, "mock update")
+        let measured = try XCTUnwrap(withUpdate["measured"] as? [String: Double])
+        XCTAssertEqual(measured["prepareMs"], 4.5)
+        XCTAssertGreaterThanOrEqual(measured["cpuMs"] ?? -1, 0)
+
+        let reopen = try LoomScreenBudget.measure(document, file: nil, scenario: LoomScenario(), repetitions: 1, prepareMs: { _ in 1.0 }) {
+            try BudgetStubScreen(document, scenario: LoomScenario())
+        }
+        XCTAssertEqual(reopen["switch"] as? String, "reopen")
     }
 }

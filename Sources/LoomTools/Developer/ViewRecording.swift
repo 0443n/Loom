@@ -42,7 +42,8 @@ final class LoomRecording {
             return
         }
         let scroll = view.scrollPosition()
-        trace.capture(size: view.bounds.size, slots: view.runtime.slots, scroll: scroll, scrollKey: scroll?.key, rows: view.agentTree(limit: 513))
+        trace.capture(size: view.bounds.size, slots: view.runtime.slots, scroll: scroll, scrollKey: scroll?.key,
+                      rows: view.agentTree(limit: LoomRecordingTrace<LoomView.LoomScrollPosition>.snapshotRowLimit))
     }
 
     func detach() {
@@ -62,42 +63,41 @@ final class LoomRecording {
     }
 
     func replay(_ index: Int? = nil, direction: String? = nil, element: String? = nil, anonymize: Bool = false) throws -> [String: Any] {
-        try trace.replay(index: index, direction: direction, element: element, anonymize: anonymize, recording: view != nil) { frame, state in
-            let mocks = LoomMockSession(recordCalls: false)
-            var sandbox = context
-            let strings = scenario.strings
-            let baseLocalize = context.localize
-            sandbox.localize = { strings[$0]?.asString ?? baseLocalize($0) }
-            sandbox.libraries = mocks.libraries(registry, document: document, responses: scenario.libraries)
-            for name in document.functions where registry.functions(named: name).contains(where: { $0.kind == .action }) {
-                sandbox.libraries.implementAction(name) { _, _ in }
-            }
-            let view = LoomView(document: document, context: sandbox, initialState: state, frame: CGRect(origin: .zero, size: frame.size),
-                                trust: trust, startsSources: false, rendersInitially: false)
-            view.runtime.developerTimerClock = { _, _, _ in nil }
-            view.userInterfaceLayoutDirection = rtl ? .rightToLeft : .leftToRight
-            view.shapesOffMain = false
-            view.updateNow()
-            if let scroll = frame.scroll { view.setScrollPosition(scroll) }
-            return (view.agentTree(limit: 513), view.agentTree(limit: 80, details: true, element: element, tokens: 2400))
-        }
+        try trace.replay(index: index, direction: direction, element: element, anonymize: anonymize, recording: view != nil) { replayFrame($0, state: $1, element: element) }
+    }
+
+    func recordScenario(_ session: LoomDeveloperSession, width: Double?, step: Int, element: String?, anonymize: Bool) throws -> [String: Any] {
+        try trace.recordScenario(session, width: width, step: step, element: element, anonymize: anonymize,
+                                 resize: { $0.view.setFrameSize(CGSize(width: $1, height: $0.view.bounds.height)); $0.view.updateNow() },
+                                 render: { replayFrame($0, state: $1, element: element) })
+    }
+
+    private func replayFrame(_ frame: LoomRecordingTrace<LoomView.LoomScrollPosition>.Frame, state: [String: Value], element: String?) -> (snapshotRows: [[String: Any]], detailTree: [[String: Any]]) {
+        typealias Trace = LoomRecordingTrace<LoomView.LoomScrollPosition>
+        let mocks = LoomMockSession(recordCalls: false), strings = scenario.strings, baseLocalize = context.localize
+        var sandbox = context
+        sandbox.localize = { strings[$0]?.asString ?? baseLocalize($0) }
+        sandbox.libraries = mocks.libraries(registry, document: document, responses: scenario.libraries)
+        LoomTestState.stubActions(in: sandbox.libraries, for: document, registry: registry)
+        let view = LoomView(document: document, context: sandbox, initialState: state, frame: CGRect(origin: .zero, size: frame.size), trust: trust, startsSources: false, rendersInitially: false)
+        LoomTestState.disableTimers(on: view.runtime)
+        view.userInterfaceLayoutDirection = rtl ? .rightToLeft : .leftToRight
+        view.shapesOffMain = false
+        view.updateNow()
+        if let scroll = frame.scroll { view.setScrollPosition(scroll) }
+        return (view.agentTree(limit: Trace.snapshotRowLimit), view.agentTree(limit: Trace.detailTreeLimit, details: true, element: element, tokens: Trace.detailTreeTokens))
     }
 }
 
 extension LoomDeveloperTools {
     func record(_ file: URL, scenario name: String?, width: Double?, step: Int, element: String?, anonymize: Bool) throws -> [String: Any] {
+        try LoomTestState.validateWidth(width, message: "Invalid width")
         let scenario = try LoomScenarioFile.load(beside: file).resolve(name)
         let document = try compile(file)
-        let trace = try LoomRecording(document: document, context: context(for: scenario), registry: registry, trust: trust, scenario: scenario, seconds: 30, live: false)
+        let trace = try LoomRecording(document: document, context: context(for: scenario), registry: registry, trust: trust, scenario: scenario,
+                                      seconds: LoomRecordingTrace<LoomView.LoomScrollPosition>.defaultDurationSeconds, live: false)
         let session = try LoomDeveloperSession(document, context: context(for: scenario), registry: registry, scenario: scenario, diagnostics: nil, recordCalls: false, trust: trust, trace: trace)
-        try session.playScenario()
-        if let width {
-            guard (1...4096).contains(width) else { throw LoomToolError("Invalid width") }
-            session.view.setFrameSize(CGSize(width: width, height: session.view.bounds.height))
-            session.view.updateNow()
-        }
-        trace.detach()
-        return try trace.replay(step, element: element, anonymize: anonymize)
+        return try trace.recordScenario(session, width: width, step: step, element: element, anonymize: anonymize)
     }
 }
 

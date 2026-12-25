@@ -39,12 +39,14 @@ public struct LoomHostProfileFile: Codable {
         }
     }
 
-    static func loadContracts(_ url: URL) throws -> [String: LoomComponentContract] {
+    @_spi(LoomDesktop) public static func loadContracts(_ url: URL, selecting component: String? = nil) throws -> [String: LoomComponentContract] {
         var catalog = try LoomPortableJSON.decode(ContractCatalog.self, file: url).contracts
         for (key, item) in catalog where item.name.isEmpty {
             catalog[key]?.name = key
         }
-        return catalog
+        guard let component else { return catalog }
+        guard let contract = catalog[component] else { throw LoomToolError("Unknown component \(component)") }
+        return [component: contract]
     }
 
     public static func load(_ directory: URL) throws -> LoomHostProfile {
