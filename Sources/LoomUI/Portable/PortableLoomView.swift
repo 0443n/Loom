@@ -35,6 +35,7 @@ public protocol LoomViewSurface: AnyObject {
     var holdsSwipedRow: Bool { get }
     var isReordering: Bool { get }
     var allowsSwipe: ((CGFloat) -> Bool)? { get set }
+    var swipeRules: LoomSwipeWheelRules { get set }
     func closeSwipedRow()
     var swipedRow: LoomSurfaceSwipe? { get }
     var onSwipedRowChange: ((String?) -> Void)? { get set }
@@ -71,6 +72,16 @@ public protocol LoomViewSurface: AnyObject {
     func setPointerRoll(_ roll: Double, reference: String)
     func hit(_ point: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)?
     func pulse(_ element: Element, since: TimeInterval)
+}
+
+public struct LoomSwipeWheelRules {
+    public var needsHorizontalStart: Bool
+    public var isInverted: () -> Bool
+    public var claimed: ((LoomInputEvent) -> Void)?
+
+    public init(needsHorizontalStart: Bool = false, isInverted: @escaping () -> Bool = { LoomSwipeInput.isInverted }, claimed: ((LoomInputEvent) -> Void)? = nil) {
+        (self.needsHorizontalStart, self.isInverted, self.claimed) = (needsHorizontalStart, isInverted, claimed)
+    }
 }
 
 public struct LoomSurfaceSwipe {
@@ -161,6 +172,10 @@ public extension LoomViewSurface {
     var isReordering: Bool { false }
     var allowsSwipe: ((CGFloat) -> Bool)? {
         get { nil }
+        set {}
+    }
+    var swipeRules: LoomSwipeWheelRules {
+        get { LoomSwipeWheelRules() }
         set {}
     }
     func closeSwipedRow() {}
@@ -351,6 +366,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     var explicitLayoutDirection: LoomInterfaceDirection?
     public internal(set) weak var activeElement: Element?
     public var onKeyboardFocus: ((Bool) -> Void)?
+    public var requiresHorizontalRevealStart = false { didSet { adoptSwipeHooks() } }
+    public var onClaimedRevealScroll: ((LoomInputEvent) -> Void)? { didSet { adoptSwipeHooks() } }
+    public var revealScrollInverted: (() -> Bool)? { didSet { adoptSwipeHooks() } }
     public var onRevealChange: ((String?) -> Void)? { didSet { adoptSwipeHooks() } }
     public var makeRevealIcon: LoomRevealIconFactory? { didSet { adoptSwipeHooks() } }
     public var onHostHide: (() -> Void)?
@@ -526,7 +544,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         pendingReveal?.finishPlacement()
     }
 
-    private func adoptSwipeHooks() { (surface.onSwipedRowChange, surface.makeSwipeIcon) = (onRevealChange, makeRevealIcon) }
+    private func adoptSwipeHooks() {
+        (surface.onSwipedRowChange, surface.makeSwipeIcon) = (onRevealChange, makeRevealIcon)
+        surface.swipeRules = LoomSwipeWheelRules(needsHorizontalStart: requiresHorizontalRevealStart, isInverted: revealScrollInverted ?? { LoomView.isScrollInverted }, claimed: onClaimedRevealScroll)
+    }
 
     private func observeVisibleRect() {
         guard visibleRects.restart(attached: window != nil, hasCallback: onVisibleRectChange != nil) else { return }
