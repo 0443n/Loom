@@ -406,7 +406,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     weak var anchoredPopover: LoomModalView?
     private var lastLayoutSize = CGSize.zero
     public var hostHitTest: ((CGPoint, () -> LoomHostView?) -> LoomHostView?)?
-    public var hostedLayers: LoomHostedLayerFactory? { didSet { unmountHostedLayers(); mountMedia() } }
+    public var hostedLayers: LoomHostedLayerFactory? { didSet { unmountHostedLayers(); mountMedia(); observeVisibleRect() } }
     public var hostedLayerFilter: LoomHostedLayerFilter? { didSet { if hostedLayers != nil { mountMedia() } } }
     public var playsHostedLayers = true { didSet { if playsHostedLayers != oldValue { syncHostedPlayback() } } }
     var mountedLayers: [LoomMountedLayer] = [] {
@@ -701,7 +701,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     private func observeVisibleRect() {
-        guard visibleRects.restart(attached: window != nil, hasCallback: onVisibleRectChange != nil) else { return }
+        guard visibleRects.restart(attached: window != nil, hasCallback: onVisibleRectChange != nil || hostedLayers != nil) else { return }
         for view in sequence(first: self as LoomHostView, next: \.superview) {
             visibleRects.observers.append(NotificationCenter.default.observe(Self.frameDidChangeNotification, of: view) { [weak self] in self?.reportVisibleRect() })
         }
@@ -709,9 +709,11 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     private func reportVisibleRect() {
-        guard let onVisibleRectChange, window != nil else { return }
+        guard window != nil else { return }
         let rect = visibleRect
-        if visibleRects.update(rect) { onVisibleRectChange(rect) }
+        guard visibleRects.update(rect) else { return }
+        onVisibleRectChange?(rect)
+        if hostedLayers != nil { syncHostedPlayback() }
     }
 
     public override func viewDidHide() {
