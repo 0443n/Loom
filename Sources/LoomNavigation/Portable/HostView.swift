@@ -627,10 +627,15 @@ open class LoomViewWindow: NSObject, LoomHostWindow {
     public static let didResignKeyNotification = Notification.Name("LoomViewWindowDidResignKey")
     public static let didChangeFocusNotification = Notification.Name("LoomViewWindowDidChangeFocus")
     public static let didChangeFrameScreenNotification = Notification.Name("LoomViewWindowDidChangeFrameScreen")
+    public static let didChangeOcclusionStateNotification = Notification.Name("LoomViewWindowDidChangeOcclusionState")
+    public static let didMiniaturizeNotification = Notification.Name("LoomViewWindowDidMiniaturize")
+    public static let didDeminiaturizeNotification = Notification.Name("LoomViewWindowDidDeminiaturize")
     public let root: LoomHostView
     public let router = LoomWindowRouter(endsSwipeWithOwner: true)
     public var blocksSwipe: ((LoomViewWindow) -> Bool)?
-    public weak var system: LoomWindowSystem?
+    public weak var system: LoomWindowSystem? {
+        didSet { NotificationCenter.default.post(name: Self.didChangeOcclusionStateNotification, object: self) }
+    }
     public weak var frameScreen: LoomFrameScreen? {
         didSet { if frameScreen !== oldValue { NotificationCenter.default.post(name: Self.didChangeFrameScreenNotification, object: self) } }
     }
@@ -643,7 +648,18 @@ open class LoomViewWindow: NSObject, LoomHostWindow {
     public let windowNumber: Int
     public var origin = CGPoint.zero
     public var backingScaleFactor: CGFloat = 1 { didSet { if backingScaleFactor != oldValue { root.backingChanged() } } }
-    public var isVisible = true
+    public var isVisible = true {
+        didSet {
+            guard isVisible != oldValue else { return }
+            NotificationCenter.default.post(name: Self.didChangeOcclusionStateNotification, object: self)
+        }
+    }
+    public var isMiniaturized = false {
+        didSet {
+            guard isMiniaturized != oldValue else { return }
+            NotificationCenter.default.post(name: isMiniaturized ? Self.didMiniaturizeNotification : Self.didDeminiaturizeNotification, object: self)
+        }
+    }
     public var inLiveResize = false { didSet { if inLiveResize != oldValue { root.liveResizeChanged(inLiveResize) } } }
     public private(set) var focusTarget: LoomFocusTarget?
     public var onFocusChange: ((LoomFocusTarget?) -> Void)?

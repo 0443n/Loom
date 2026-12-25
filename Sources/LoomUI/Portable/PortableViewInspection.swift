@@ -141,7 +141,7 @@ private final class LoomViewFrames: LoomHostMotionPlayer {
 
     func advance(to time: TimeInterval) -> Bool {
         guard let view else { return false }
-        guard view.window != nil, !view.isHiddenOrHasHiddenAncestor, time >= due - 0.001 else { return true }
+        guard view.showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible), time >= due - 0.001 else { return true }
         due = time - due < interval ? due + interval : time + interval
         tick(time)
         return true

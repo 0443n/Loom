@@ -4357,6 +4357,46 @@ final class DesktopStageTests: XCTestCase {
         for mask in [shortcut, shortcut | 1, shortcut | 4, 2, 5, 0] { XCTAssertEqual(Screen.mask(Screen.flags(mask)), mask) }
     }
 
+    private final class HidingWindow: LoomRenderWindow {
+        let id: UInt32 = 0
+        var isOccluded = false
+        var screen: Screen? { nil }
+        var shown: [Screen] { [] }
+        var stage: DesktopStage? { nil }
+
+        func perform<T>(_ work: () throws -> T) rethrows -> T { try work() }
+        func retitle(_ title: String) {}
+        func dragFiles(_ paths: [String], from screen: Screen, picture: () -> (FlightPicture, CGRect)?) -> Bool { false }
+    }
+
+    func testAHiddenWindowStopsItsFramesAndAShownOneStartsThemAgain() throws {
+        let view = try LoomView(document: LoomCompiler.compile("Rect()"), frame: CGRect(origin: .zero, size: size), trust: .app)
+        try show(view)
+        let shown = RenderWindows.current, hiding = HidingWindow()
+        var ticks = 0, changes = 0
+        RenderWindows.current = hiding
+        defer { RenderWindows.current = shown }
+        let observer = NotificationCenter.default.addObserver(forName: LoomViewWindow.didChangeOcclusionStateNotification, object: window, queue: nil) { _ in changes += 1 }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let stop = view.loomFrames(maxFps: 0) { _ in ticks += 1 }
+        defer { stop() }
+        stage.arrange(in: size, scale: 1, time: 0)
+        XCTAssertGreaterThan(ticks, 0)
+        XCTAssertEqual(changes, 0)
+        hiding.isOccluded = true
+        DesktopStage.followOcclusion()
+        DesktopStage.followOcclusion()
+        XCTAssertEqual(window.isOccluded, true)
+        XCTAssertEqual(changes, 1)
+        let before = ticks
+        stage.arrange(in: size, scale: 1, time: 1)
+        XCTAssertEqual(ticks, before)
+        hiding.isOccluded = false
+        stage.arrange(in: size, scale: 1, time: 2)
+        XCTAssertEqual(changes, 2)
+        XCTAssertGreaterThan(ticks, before)
+    }
+
     func testTheWindowOnlySaysWhatTheSystemKnows() throws {
         try show(LoomHostView(frame: CGRect(x: 0, y: 0, width: 10, height: 10)))
         XCTAssertNil(window.isOccluded)

@@ -72,7 +72,7 @@ thread_local! {
     static ATTEND: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
     static IDENTITY: RefCell<Option<String>> = const { RefCell::new(None) };
     static PASTE: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
-    static PRESENCE: Cell<Option<extern "C" fn(bool, bool)>> = const { Cell::new(None) };
+    static PRESENCE: RefCell<Vec<extern "C" fn(bool, bool)>> = const { RefCell::new(Vec::new()) };
     static SCROLL_START: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
     static SCROLL_CANCEL: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
     static SCROLL_MODIFIERS: Cell<u32> = const { Cell::new(0) };
@@ -941,7 +941,7 @@ pub fn load_fonts(_: &mut App) {}
 
 fn report_presence(window: &Window) {
     let (active, visible) = panes::report(window);
-    if let Some(changed) = PRESENCE.get() {
+    for changed in PRESENCE.with_borrow(Vec::clone) {
         changed(active, visible);
     }
     #[cfg(target_os = "windows")]
@@ -1501,7 +1501,7 @@ pub fn loom_host_active() -> bool {
 
 #[ffi_export]
 pub fn loom_host_presence(changed: extern "C" fn(bool, bool)) {
-    PRESENCE.set(Some(changed));
+    PRESENCE.with_borrow_mut(|heard| heard.push(changed));
 }
 
 #[ffi_export]
@@ -2783,7 +2783,7 @@ mod tests {
         assert!(PENDING.with_borrow(|p| !p.activate && !p.attention && !p.hide));
         cx.platform().window(any).unwrap().simulate_visibility_change(gpui::WindowVisibility::Visible);
         assert_eq!(SEEN.take(), [(true, true)]);
-        PRESENCE.set(None);
+        PRESENCE.take();
     }
 
     #[test]
