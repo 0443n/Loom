@@ -5535,6 +5535,18 @@ public final class LoomRuntime {
 
     public func spansExpr(of e: Element) -> Expr? { contentExpr(.spans, of: e) }
 
+    public func warmTextColors(of e: Element, in row: Element) -> [PropValue]? {
+        var current = e
+        var colors: [PropValue] = []
+        while current.locals.count == row.locals.count {
+            if let color = nodes[Int(current.node)].prop(.foreground) { colors.append(color) }
+            guard current !== row else { return colors }
+            guard let parent = current.parent else { return nil }
+            current = parent
+        }
+        return nil
+    }
+
     public func warmTextConditions(of e: Element, in row: Element) -> [(condition: PropValue, expected: Bool)]? {
         var current = e.parent
         var conditions: [(condition: PropValue, expected: Bool)] = []

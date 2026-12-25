@@ -648,7 +648,7 @@ final class TextRasterizer {
     struct Place {
         let origin: CGPoint
         let width: CGFloat?
-        let color: CGColor
+        var color: CGColor
         let scale: CGFloat
         let inset: Insets
         let align: Align
@@ -666,7 +666,7 @@ final class TextRasterizer {
         }
 
         func plan(_ box: TextBox) -> Plan? {
-            guard !TextLayer.storable(box), box.key.host == nil, box.spoilers.isEmpty, box.images.isEmpty else { return nil }
+            guard !TextLayer.storable(box), !TextLayer.drawsLive(box, color: color, space: space), box.key.host == nil, box.spoilers.isEmpty, box.images.isEmpty else { return nil }
             let size = CGSize(width: width ?? box.size.width + inset.horizontal, height: box.size.height + inset.vertical)
             return TextRasterizer.plan(box, color: color, size: Renderer.snap(CGRect(origin: origin, size: size), scale: scale).size, scale: scale, inset: inset, align: align, space: space)
         }
