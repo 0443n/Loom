@@ -275,6 +275,14 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         next.magnify(with: event)
     }
 
+    open func rotate(with event: LoomInputEvent) {
+        guard !isPassingPinch, let next = nextResponder else { return }
+        isPassingPinch = true
+        defer { isPassingPinch = false }
+        (event as? LoomTrackedEvent)?.reached(next)
+        next.rotate(with: event)
+    }
+
     open var needsLayout = false { didSet { if needsLayout, !oldValue { LoomHostMotion.requestFrame(in: window) } } }
     private var laidOutSize: CGSize?
 
@@ -339,6 +347,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         case .secondaryDown: rightMouseDown(with: event)
         case .scroll: scrollWheel(with: event)
         case .magnify: magnify(with: event)
+        case .rotate: rotate(with: event)
         default: nextResponder?.deliver(event)
         }
     }
