@@ -29,7 +29,10 @@ public protocol LoomViewSurface: AnyObject {
     func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage?
     func wantShake(_ id: String, silent: Bool)
     func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool
-    func secretField(_ name: String) -> LoomSecretField
+    func bindSecretField(_ name: String, _ field: LoomSecretField)
+    func search(in element: Element) -> LoomSurfaceSearch?
+    func setSearchText(_ text: String, in element: Element)
+    func closeSearch(in element: Element)
     var secretTexts: [String: String] { get }
     func setSecretText(_ text: String?, for name: String)
     var holdsSwipedRow: Bool { get }
@@ -89,6 +92,13 @@ public struct LoomSurfaceSwipe {
     public let isOpen: Bool
     public let isTracked: Bool
     public init(_ id: String, isOpen: Bool, isTracked: Bool) { (self.id, self.isOpen, self.isTracked) = (id, isOpen, isTracked) }
+}
+
+public struct LoomSurfaceSearch {
+    public let text: String
+    public let isOpen: Bool
+    public let isResponder: Bool
+    public init(_ text: String, isOpen: Bool, isResponder: Bool) { (self.text, self.isOpen, self.isResponder) = (text, isOpen, isResponder) }
 }
 
 public struct LoomSurfaceSelection {
@@ -159,7 +169,10 @@ public extension LoomViewSurface {
     func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? { nil }
     func wantShake(_ id: String, silent: Bool) {}
     func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool { event.eventKind == .scroll && scroll(event, at: point) }
-    func secretField(_ name: String) -> LoomSecretField { LoomSecretField() }
+    func bindSecretField(_ name: String, _ field: LoomSecretField) {}
+    func search(in element: Element) -> LoomSurfaceSearch? { nil }
+    func setSearchText(_ text: String, in element: Element) {}
+    func closeSearch(in element: Element) {}
     func textMeasurer(_ theme: LoomTheme) -> TextMeasurer? { nil }
     func placedText(_ element: Element, revealed: Bool, by measurer: TextMeasurer) -> LoomShownText? { nil }
     func revealsText(of element: Element) -> Bool { false }
@@ -422,6 +435,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     var keyframeMirrors: [LoomKeyframeMirror] = []
     public var overlayEffects: LoomOverlayEffectFactory?
     public internal(set) var windowOverlays: [LoomWindowOverlay] = []
+    private var documentSearches: [DocumentSearchField] = []
+    private var secretFields: [String: LoomSecretField] = [:]
     var overlayState: LoomOverlayEffects?
     var plugins: [LoomViewPlugin] = []
     var pointerObservers: [Int: () -> Void] = [:]
@@ -797,6 +812,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         surface = Self.surface(environment: contextEnvironment, for: next, context: context, state: state, trust: trust, gradientSpaces: gradientSpaces)
         surface.report(to: self)
         for (name, text) in secretTexts { surface.setSecretText(text, for: name) }
+        for (name, field) in secretFields { surface.bindSecretField(name, field) }
         retired.replacement = runtime
         dropRenderedText()
         if surface.session.lazyMargin == nil { surface.session.lazyMargin = margin }
@@ -877,7 +893,27 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     public var pressTapEvent: LoomInputEvent? { nil }
 
-    public func secretField(_ name: String) -> LoomSecretField { surface.secretField(name) }
+    public func secretField(_ name: String) -> LoomSecretField {
+        if let field = secretFields[name] { return field }
+        let field = LoomSecretField()
+        bindSecretField(name, field)
+        return field
+    }
+
+    public func bindSecretField(_ name: String, _ field: LoomSecretField) {
+        guard !name.isEmpty else { return }
+        secretFields[name] = field
+        surface.bindSecretField(name, field)
+    }
+
+    public func searchField(for element: Element) -> LoomSearchField? {
+        guard surface.search(in: element) != nil else { return nil }
+        documentSearches.removeAll { $0.element == nil }
+        if let field = documentSearches.first(where: { $0.element === element }) { return field }
+        let field = DocumentSearchField(element, in: self)
+        documentSearches.append(field)
+        return field
+    }
 
     public func setSecretText(_ text: String?, for name: String) {
         guard !name.isEmpty, surface.secretTexts[name] != text else { return }

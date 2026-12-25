@@ -2993,7 +2993,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var count: Int
         repeat {
             count = secretInputs.count
-            for input in secretInputs.values { input.refresh(canAttach: !nested) }
+            for (name, input) in secretInputs where secretInputs[name] === input { input.refresh(canAttach: !nested) }
         } while secretInputs.count != count
         #endif
     }
@@ -4383,10 +4383,38 @@ extension Screen: LoomSecretFieldHost {
     func secretField(_ name: String) -> LoomSecretField {
         guard !name.isEmpty else { return LoomSecretField() }
         if let input = secretInputs[name] { return input.field }
-        let input = DesktopSecretInput(screen: self, name: name)
-        secretInputs[name] = input
+        let field = LoomSecretField()
+        bindSecretField(name, field)
+        return field
+    }
+
+    func bindSecretField(_ name: String, _ field: LoomSecretField) {
+        guard !name.isEmpty, secretInputs[name]?.field !== field else { return }
+        if let previous = secretInputs[name] { previous.field.detach(previous) }
+        secretInputs[name] = DesktopSecretInput(screen: self, name: name, field: field)
         if shown && !drawing { syncInputs() }
-        return input.field
+    }
+
+    func search(in e: Element) -> LoomSurfaceSearch? {
+        guard e.kind == .searchField else { return nil }
+        let field = painter.field.flatMap { $0.element === e ? $0 : nil }
+        return LoomSurfaceSearch(field?.edit.text ?? painter.texts.text(e), isOpen: field != nil || painter.texts.search(e) != nil, isResponder: field != nil)
+    }
+
+    func setSearchText(_ text: String, in e: Element) {
+        guard let current = search(in: e), current.text != text else { return }
+        let field = painter.field.flatMap { $0.element === e ? $0 : nil } ?? Field(e, texts: painter.texts, session: 0, since: clock.now)
+        edited(field) { $0.replace(0..<$0.length, with: text) }
+        if painter.texts.search(e) != nil { painter.texts.keepSearch(field, in: runtime) }
+    }
+
+    func closeSearch(in e: Element) {
+        guard let current = search(in: e) else { return }
+        setSearchText("", in: e)
+        if current.isResponder { return focus(nil) }
+        guard current.isOpen else { return }
+        painter.texts.forgetSearch(e)
+        reportFocus(e, focused: false, responder: false)
     }
 }
 #endif
