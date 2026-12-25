@@ -7,27 +7,15 @@ public typealias CGPath = LoomShapePath
 
 public extension LoomShapePath {
     init(roundedRect rect: CGRect, cornerWidth: CGFloat, cornerHeight: CGFloat, transform: CGAffineTransform?) {
-        self.init()
         let rect = rect.standardized
         let width = max(0, min(cornerWidth, rect.width / 2)), height = max(0, min(cornerHeight, rect.height / 2))
-        guard width > 0, height > 0 else {
+        if width > 0, height > 0 {
+            let corner = (width, height)
+            self.init(roundedRect: rect, topLeading: corner, topTrailing: corner, bottomTrailing: corner, bottomLeading: corner)
+        } else {
+            self.init()
             add(rect: rect)
-            if let transform { self = mapped { $0.applying(transform) } }
-            return
         }
-        let across = width * (1 - 0.5522847498307936), down = height * (1 - 0.5522847498307936)
-        let (l, t, r, b) = (rect.minX, rect.minY, rect.maxX, rect.maxY)
-        elements = [
-            .move(CGPoint(x: l + width, y: t)), .line(CGPoint(x: r - width, y: t)),
-            .curve(CGPoint(x: r - across, y: t), CGPoint(x: r, y: t + down), CGPoint(x: r, y: t + height)),
-            .line(CGPoint(x: r, y: b - height)),
-            .curve(CGPoint(x: r, y: b - down), CGPoint(x: r - across, y: b), CGPoint(x: r - width, y: b)),
-            .line(CGPoint(x: l + width, y: b)),
-            .curve(CGPoint(x: l + across, y: b), CGPoint(x: l, y: b - down), CGPoint(x: l, y: b - height)),
-            .line(CGPoint(x: l, y: t + height)),
-            .curve(CGPoint(x: l, y: t + down), CGPoint(x: l + across, y: t), CGPoint(x: l + width, y: t)),
-            .close,
-        ]
         if let transform { self = mapped { $0.applying(transform) } }
     }
 
@@ -42,46 +30,31 @@ public extension LoomShapePath {
     }
 }
 
-public struct LoomContextText {
-    enum Storage {
-        case point(LoomCoreTextBackend.Label, CGPoint)
-        case rect(LoomCoreTextBackend.Label, CGRect)
-        case lines(LoomHostTextLayout?, [LoomContextTexts.Picture], CGPoint)
-    }
+public typealias LoomContextNativeShape = Never
+public typealias LoomContextNativeColor = Never
 
-    let storage: Storage
+enum LoomContextTextSource {
+    case lines(LoomHostTextLayout?, [LoomContextTexts.Picture], CGPoint)
+}
 
-    public init(_ text: LoomCoreTextBackend.Label, at point: CGPoint) {
-        storage = .point(text, point)
-    }
-
-    public init(_ text: LoomCoreTextBackend.Label, in rect: CGRect) {
-        storage = .rect(text, rect)
-    }
-
+extension LoomContextText {
     init(_ lines: LoomHostTextLayout?, pictures: [LoomContextTexts.Picture], at point: CGPoint) {
-        storage = .lines(lines, pictures, point)
+        self.init(.lines(lines, pictures, point))
     }
+}
 
-    public func calibrated(_ enabled: Bool = true) -> LoomContextText { self }
+extension LoomContextColor {
+    var color: LoomColor {
+        switch self {
+        case let .coreGraphics(color): return color
+        case let .native(never): switch never {}
+        }
+    }
 }
 
 public struct LoomContextCanvas: LoomPaintCanvas {
-    public enum Shape {
-        case rect(CGRect)
-        case ellipse(CGRect)
-        case path(CGPath)
-    }
-
-    public enum Color {
-        case coreGraphics(LoomColor)
-
-        var color: LoomColor {
-            switch self {
-            case let .coreGraphics(color): return color
-            }
-        }
-    }
+    public typealias Shape = LoomContextShape
+    public typealias Color = LoomContextColor
 
     let raster: LoomContextInkRaster
 

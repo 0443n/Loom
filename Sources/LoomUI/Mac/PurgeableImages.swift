@@ -35,7 +35,8 @@ final class LoomPurgeableImages {
     }
 
     static func pixelData(_ image: CGImage) -> Data? {
-        guard canStore(image), let data = image.dataProvider?.data as Data?, data.count >= image.bytesPerRow * image.height else {
+        guard canStore(image), let data = image.dataProvider?.data as Data?,
+              LoomImageTransformOptionsPlan.hasValidPixelBuffer(bytesPerRow: image.bytesPerRow, dataCount: data.count, height: image.height) else {
             return nil
         }
         return data
@@ -55,15 +56,12 @@ final class LoomPurgeableImages {
         let storage = NSPurgeableData()
         var slices: [Slice] = []
         for (image, data) in images {
-            guard let colorSpace = image.colorSpace else {
+            guard let colorSpace = image.colorSpace,
+                  LoomImageTransformOptionsPlan.hasValidPixelBuffer(bytesPerRow: image.bytesPerRow, dataCount: data.count, height: image.height) else {
                 storage.endContentAccess()
                 return nil
             }
             let length = image.bytesPerRow * image.height
-            guard data.count >= length else {
-                storage.endContentAccess()
-                return nil
-            }
             let offset = storage.length
             slices.append(Slice(offset: offset, length: length, width: image.width, height: image.height, bytesPerRow: image.bytesPerRow, colorSpace: colorSpace, bitmapInfo: image.bitmapInfo, shouldInterpolate: image.shouldInterpolate, intent: image.renderingIntent))
             storage.append(data.prefix(length))
@@ -116,6 +114,33 @@ final class LoomPurgeableImages {
 
 extension LoomScopedImageCache {
     private static var scopeKey: UInt8 = 0
+
+    static func reapDisplayScopes() {}
+
+    func isSolelyOwned(_ key: Int) -> Bool {
+        Self.imageRetainCount(book.entries, key) <= Self.soleOwnerRetainCount + book.shares(key) - 1
+    }
+
+    @inline(never)
+    private static func imageRetainCount(_ entries: [Int: Book.Entry], _ key: Int) -> Int {
+        guard let image = entries[key]?.image else { return Int.max }
+        return CFGetRetainCount(image)
+    }
+
+    private static let soleOwnerRetainCount: Int = {
+        let entries = probeBook().entries
+        return entries.isEmpty ? 0 : imageRetainCount(entries, 0)
+    }()
+
+    @inline(never)
+    private static func probeBook() -> Book {
+        var book = Book(policy: LoomScopedImagePolicy(countLimit: 1, byteLimit: 1, volatileByteLimit: nil, idleTimeout: .infinity, closedScopeGrace: 0, volatileAfter: .infinity, sweepInterval: 0))
+        guard let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue), let image = context.makeImage() else {
+            return book
+        }
+        _ = book.insert(image, extra: nil, cost: 0, for: 0, now: 0)
+        return book
+    }
 
     static func displayScope(for host: LoomHost) -> LoomImageDisplayScope? {
         guard let anchor = host.displayScopeAnchor else { return nil }

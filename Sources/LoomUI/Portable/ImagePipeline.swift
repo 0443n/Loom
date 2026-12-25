@@ -27,9 +27,7 @@ public final class LoomImagePipeline: LoomImageSource {
     public var activeLoads: Int { requests.active }
 
     public init() {
-        #if !LOOM_PORTABLE
         LoomCaches.watchMemoryPressure()
-        #endif
     }
 
     public static func background(_ block: @escaping () -> Void) {

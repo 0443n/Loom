@@ -129,7 +129,7 @@ public final class LoomShapeLayer: SimpleLayer {
 }
 
 extension LoomShapePath {
-    private static let circle: CGFloat = 0.5522847498307936
+    static let circle: CGFloat = 0.5522847498307936
 
     init(polygon points: [CGPoint]) {
         self.init()
@@ -138,19 +138,23 @@ extension LoomShapePath {
     }
 
     init(rounded rect: CGRect, corners: LoomCornerGeometry) {
+        self.init(roundedRect: rect, topLeading: (corners.topLeading, corners.topLeading), topTrailing: (corners.topTrailing, corners.topTrailing),
+                  bottomTrailing: (corners.bottomTrailing, corners.bottomTrailing), bottomLeading: (corners.bottomLeading, corners.bottomLeading))
+        rounded = Rounded(rect: rect, corners: corners)
+    }
+
+    init(roundedRect rect: CGRect, topLeading tl: (CGFloat, CGFloat), topTrailing tr: (CGFloat, CGFloat), bottomTrailing br: (CGFloat, CGFloat), bottomLeading bl: (CGFloat, CGFloat)) {
         self.init()
-        defer { rounded = Rounded(rect: rect, corners: corners) }
         let k = 1 - Self.circle
-        let tl = corners.topLeading, tr = corners.topTrailing, br = corners.bottomTrailing, bl = corners.bottomLeading
         let (l, t, r, b) = (rect.minX, rect.minY, rect.maxX, rect.maxY)
-        elements = [.move(CGPoint(x: l + tl, y: t)), .line(CGPoint(x: r - tr, y: t)),
-                    .curve(CGPoint(x: r - tr * k, y: t), CGPoint(x: r, y: t + tr * k), CGPoint(x: r, y: t + tr)),
-                    .line(CGPoint(x: r, y: b - br)),
-                    .curve(CGPoint(x: r, y: b - br * k), CGPoint(x: r - br * k, y: b), CGPoint(x: r - br, y: b)),
-                    .line(CGPoint(x: l + bl, y: b)),
-                    .curve(CGPoint(x: l + bl * k, y: b), CGPoint(x: l, y: b - bl * k), CGPoint(x: l, y: b - bl)),
-                    .line(CGPoint(x: l, y: t + tl)),
-                    .curve(CGPoint(x: l, y: t + tl * k), CGPoint(x: l + tl * k, y: t), CGPoint(x: l + tl, y: t)),
+        elements = [.move(CGPoint(x: l + tl.0, y: t)), .line(CGPoint(x: r - tr.0, y: t)),
+                    .curve(CGPoint(x: r - tr.0 * k, y: t), CGPoint(x: r, y: t + tr.1 * k), CGPoint(x: r, y: t + tr.1)),
+                    .line(CGPoint(x: r, y: b - br.1)),
+                    .curve(CGPoint(x: r, y: b - br.1 * k), CGPoint(x: r - br.0 * k, y: b), CGPoint(x: r - br.0, y: b)),
+                    .line(CGPoint(x: l + bl.0, y: b)),
+                    .curve(CGPoint(x: l + bl.0 * k, y: b), CGPoint(x: l, y: b - bl.1 * k), CGPoint(x: l, y: b - bl.1)),
+                    .line(CGPoint(x: l, y: t + tl.1)),
+                    .curve(CGPoint(x: l, y: t + tl.1 * k), CGPoint(x: l + tl.0 * k, y: t), CGPoint(x: l + tl.0, y: t)),
                     .close]
     }
 

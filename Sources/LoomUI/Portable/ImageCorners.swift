@@ -76,11 +76,7 @@ final class LoomImageCornerMasks {
 }
 
 enum LoomImageCorners {
-    #if LOOM_PORTABLE
     typealias Pixels = [UInt8]
-    #else
-    typealias Pixels = Data
-    #endif
 
     static func round(_ pixels: inout Pixels, width: Int, height: Int, rowBytes: Int, options: LoomImageOptions, scale: CGFloat,
                       mask: (LoomImageCorner, Int) -> LoomImageCornerMask?) {
@@ -91,24 +87,17 @@ enum LoomImageCorners {
         }
         for (corner, mask) in shades {
             guard let place = corner.placement(side: mask.side, width: width, height: height) else { continue }
-            #if LOOM_PORTABLE
             if #available(macOS 26, *) {
                 var bytes = pixels.mutableSpan
                 multiply(&bytes, rowBytes: rowBytes, by: mask, at: place)
                 continue
             }
-            #else
-            if #available(macOS 10.14.4, *) {
-                var bytes = pixels.mutableSpan
-                multiply(&bytes, rowBytes: rowBytes, by: mask, at: place)
-                continue
-            }
-            #endif
             let base = pixels.startIndex
             for row in place.rows {
                 let target = (place.y + row) * rowBytes + place.x * 4, source = row * mask.rowBytes
                 for column in place.columns {
                     let alpha = mask.bytes[source + column * 4 + 3]
+                    if alpha == 255 { continue }
                     for i in (base + target + column * 4) ..< (base + target + column * 4 + 4) { pixels[i] = multiplied(pixels[i], alpha) }
                 }
             }

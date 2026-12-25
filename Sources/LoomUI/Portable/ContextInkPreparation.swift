@@ -25,4 +25,11 @@ public extension LoomContextInk {
         if !fonts.isEmpty { resolved.nativeFonts.merge(fonts) { _, override in override } }
         return resolved
     }
+
+    internal static func renderPixels(in bounds: CGRect, scale: CGFloat, over previous: LoomPixelImage?) -> (width: Int, height: Int)? {
+        guard scale > 0, LoomRuntimeLimits.isSane(bounds),
+              let pixels = LoomRuntimeLimits.bitmap(width: bounds.width, height: bounds.height, scale: scale) else { return nil }
+        if let previous, previous.width != pixels.width || previous.height != pixels.height { return nil }
+        return pixels
+    }
 }

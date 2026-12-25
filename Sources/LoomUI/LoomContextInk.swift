@@ -329,10 +329,8 @@ public final class LoomContextInk {
         }
 
         func image(in bounds: CGRect, scale: CGFloat, space: CGColorSpace, over previous: CGImage? = nil) -> CGImage? {
-            guard scale > 0, LoomRuntimeLimits.isSane(bounds), space.model == .rgb,
-                  let pixels = LoomRuntimeLimits.bitmap(width: bounds.width, height: bounds.height, scale: scale) else { return nil }
-            if let previous, previous.width != pixels.width || previous.height != pixels.height { return nil }
-            guard let context = LoomRasterSpace.context(width: pixels.width, height: pixels.height, space: space) else { return nil }
+            guard space.model == .rgb, let pixels = LoomContextInk.renderPixels(in: bounds, scale: scale, over: previous),
+                  let context = LoomRasterSpace.context(width: pixels.width, height: pixels.height, space: space) else { return nil }
             if let previous {
                 context.setBlendMode(.copy)
                 context.draw(previous, in: CGRect(x: 0, y: 0, width: pixels.width, height: pixels.height))

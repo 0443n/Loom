@@ -33,37 +33,16 @@ extension LoomImageTransform {
     }
 
     public static func copied(_ image: CGImage, flippingRows: Bool = false) -> CGImage? {
-        guard let data = image.dataProvider?.data as Data?, let space = image.colorSpace else { return nil }
-        let row = image.bytesPerRow, height = image.height
-        guard LoomImageTransformOptionsPlan.hasValidPixelBuffer(bytesPerRow: row, dataCount: data.count, height: height) else { return nil }
-        var bytes = Data(capacity: row * height)
-        for y in 0 ..< height {
-            let start = data.startIndex + LoomImageTransformOptionsPlan.copiedRowIndex(y: y, height: height, flippingRows: flippingRows) * row
-            bytes.append(data[start ..< start + row])
-        }
-        guard let provider = CGDataProvider(data: bytes as CFData) else { return nil }
-        return CGImage(width: image.width, height: height, bitsPerComponent: image.bitsPerComponent, bitsPerPixel: image.bitsPerPixel,
-                       bytesPerRow: row, space: space, bitmapInfo: image.bitmapInfo, provider: provider, decode: nil,
+        guard let data = image.dataProvider?.data as Data?, let space = image.colorSpace,
+              let bytes = copiedRows(from: data, bytesPerRow: image.bytesPerRow, height: image.height, flippingRows: flippingRows),
+              let provider = CGDataProvider(data: bytes as CFData) else { return nil }
+        return CGImage(width: image.width, height: image.height, bitsPerComponent: image.bitsPerComponent, bitsPerPixel: image.bitsPerPixel,
+                       bytesPerRow: image.bytesPerRow, space: space, bitmapInfo: image.bitmapInfo, provider: provider, decode: nil,
                        shouldInterpolate: image.shouldInterpolate, intent: image.renderingIntent)
     }
 
     public static func tinted(_ image: CGImage, color: CGColor, space: CGColorSpace) -> CGImage {
         ImageLayer.tinted(image, color, space: space) ?? image
-    }
-
-    public static func apply(_ image: CGImage, size: CGSize, scale: CGFloat, options: LoomImageOptions) -> CGImage? {
-        guard scale > 0, let (pw, ph) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale, rounding: .toNearestOrAwayFromZero),
-              let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return nil }
-        let ctx = bitmap.context
-        ctx.scaleBy(x: scale, y: scale)
-        ctx.interpolationQuality = .medium
-        let bounds = CGRect(origin: .zero, size: size)
-        let rect = drawRect(CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale), in: bounds, mode: options.contentMode)
-        ctx.setBlendMode(.copy)
-        ctx.draw(image, in: rect)
-        let output = options.blur > 0 ? blur(bitmap, radius: options.blur * scale) : bitmap
-        guard options.hasCorners else { return output.makeImage() }
-        return addCorners(output.context, scale: scale, options: options)
     }
 
     public static func drawSlice(_ img: CGImage, in ctx: CGContext, bounds: CGRect, insets: NSEdgeInsets, scale: CGFloat) {
@@ -74,48 +53,5 @@ extension LoomImageTransform {
             ctx.draw(img, in: image)
             ctx.restoreGState()
         }
-    }
-
-    private static func blur(_ bitmap: LoomBitmap, radius: CGFloat) -> LoomBitmap {
-        guard let kernel = LoomImageBlur.kernelSize(radius: Double(radius)),
-              let output = LoomBitmap(width: bitmap.width, height: bitmap.height, space: LoomRasterSpace.sRGB) else { return bitmap }
-        guard let snapshot = bitmap.makeImage() else { return bitmap }
-        let destRect = CGRect(x: 0, y: 0, width: snapshot.width, height: snapshot.height)
-        output.context.setBlendMode(.copy)
-        if let data = snapshot.dataProvider?.data as Data? {
-            var pixels = [UInt8](data)
-            LoomImageBlur.boxBlurARGB8888(&pixels, width: snapshot.width, height: snapshot.height, bytesPerRow: snapshot.bytesPerRow, kernel: kernel, passes: 3)
-            if let blurred = LoomBitmap.image(pixels, width: snapshot.width, height: snapshot.height, bytesPerRow: snapshot.bytesPerRow, space: LoomRasterSpace.sRGB) {
-                output.context.draw(blurred, in: destRect)
-                return output
-            }
-        }
-        output.context.draw(snapshot, in: destRect)
-        return output
-    }
-
-    private static let masks = LoomImageCornerMasks()
-
-    private static func mask(_ corner: LoomImageCorner, radius: Int) -> LoomImageCornerMask? {
-        masks.mask(corner, radius: radius) { disc in
-            guard let (side, _) = LoomRuntimeLimits.bitmap(width: CGFloat(radius), height: CGFloat(radius), scale: 1),
-                  let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: LoomRasterSpace.sRGB, bitmapInfo: LoomBitmap.bgra) else { return nil }
-            ctx.setBlendMode(.copy)
-            ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
-            ctx.fillEllipse(in: disc)
-            guard let image = ctx.makeImage(), let data = image.dataProvider?.data else { return nil }
-            return LoomImageCornerMask(bytes: Array(data as Data), side: side, rowBytes: image.bytesPerRow)
-        }
-    }
-
-    private static func addCorners(_ image: CGContext, scale: CGFloat, options: LoomImageOptions) -> CGImage? {
-        let width = image.width, height = image.height, rowBytes = image.bytesPerRow
-        guard let source = image.data else { return nil }
-        var pixels = withExtendedLifetime(image) { Data(bytes: source, count: rowBytes * height) }
-        LoomImageCorners.round(&pixels, width: width, height: height, rowBytes: rowBytes, options: options, scale: scale) { mask($0, radius: $1) }
-        guard let provider = CGDataProvider(data: pixels as CFData) else { return nil }
-        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: rowBytes,
-                       space: LoomRasterSpace.sRGB, bitmapInfo: CGBitmapInfo(rawValue: LoomBitmap.bgra), provider: provider, decode: nil,
-                       shouldInterpolate: true, intent: .defaultIntent)
     }
 }

@@ -69,4 +69,47 @@ public enum LoomImageTransform {
         let bounds = CGRect(origin: .zero, size: image.pixelSize).applying(transform)
         return redrawn(image, width: Int(bounds.width), height: Int(bounds.height), transform: transform.concatenating(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY)))
     }
+
+    private static let masks = LoomImageCornerMasks()
+
+    private static func cornerMask(_ corner: LoomImageCorner, radius: Int) -> LoomImageCornerMask? {
+        masks.mask(corner, radius: radius) { disc in
+            guard let (side, _) = LoomRuntimeLimits.bitmap(width: CGFloat(radius), height: CGFloat(radius), scale: 1) else { return nil }
+            var drawing = LoomPictureDrawing(size: CGSize(width: CGFloat(side), height: CGFloat(side)), space: LoomRasterSpace.sRGB)
+            drawing.fillEllipse(disc, blend: .copy)
+            guard let raster = drawing.render()?.rasterBytes() else { return nil }
+            return LoomImageCornerMask(bytes: raster.bytes, side: side, rowBytes: raster.bytesPerRow)
+        }
+    }
+
+    static func applyEffects(_ pixels: inout [UInt8], width: Int, height: Int, rowBytes: Int, scale: CGFloat, options: LoomImageOptions) {
+        if options.blur > 0, let kernel = LoomImageBlur.kernelSize(radius: Double(options.blur * scale)) {
+            LoomImageBlur.boxBlurARGB8888(&pixels, width: width, height: height, bytesPerRow: rowBytes, kernel: kernel, passes: 3)
+        }
+        if options.hasCorners {
+            LoomImageCorners.round(&pixels, width: width, height: height, rowBytes: rowBytes, options: options, scale: scale) { cornerMask($0, radius: $1) }
+        }
+    }
+
+    public static func apply(_ image: LoomPixelImage, size: CGSize, scale: CGFloat, options: LoomImageOptions) -> LoomPixelImage? {
+        guard scale > 0, let (width, height) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale, rounding: .toNearestOrAwayFromZero) else { return nil }
+        let natural = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+        var drawing = LoomPictureDrawing(size: CGSize(width: CGFloat(width), height: CGFloat(height)), space: LoomRasterSpace.sRGB)
+        drawing.transform = CGAffineTransform(scaleX: scale, y: scale)
+        drawing.draw(image, in: drawRect(natural, in: CGRect(origin: .zero, size: size), mode: options.contentMode), quality: .medium, blend: .copy)
+        guard options.blur > 0 || options.hasCorners else { return drawing.image() }
+        return drawing.image { pixels, width, height, rowBytes in
+            applyEffects(&pixels, width: width, height: height, rowBytes: rowBytes, scale: scale, options: options)
+        }
+    }
+
+    static func copiedRows(from data: Data, bytesPerRow: Int, height: Int, flippingRows: Bool) -> Data? {
+        guard LoomImageTransformOptionsPlan.hasValidPixelBuffer(bytesPerRow: bytesPerRow, dataCount: data.count, height: height) else { return nil }
+        var bytes = Data(capacity: bytesPerRow * height)
+        for y in 0 ..< height {
+            let start = data.startIndex + LoomImageTransformOptionsPlan.copiedRowIndex(y: y, height: height, flippingRows: flippingRows) * bytesPerRow
+            bytes.append(data[start ..< start + bytesPerRow])
+        }
+        return bytes
+    }
 }

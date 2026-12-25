@@ -1,8 +1,5 @@
 import Foundation
 import LoomCore
-#if !LOOM_PORTABLE
-import LoomCoreAnimationCA
-#endif
 
 public final class LoomImageDisplayScope {
     public let id: Int
@@ -17,7 +14,7 @@ public final class LoomImageDisplayScope {
 }
 
 public final class LoomScopedImageCache {
-    private typealias Book = LoomScopedImageBook<LoomPixelImage, LoomPurgeableImages, LoomSampleBuffer?>
+    typealias Book = LoomScopedImageBook<LoomPixelImage, LoomPurgeableImages, LoomSampleBuffer?>
 
     private struct VolatileCandidate {
         let key: Int
@@ -53,7 +50,7 @@ public final class LoomScopedImageCache {
     private let clock: () -> TimeInterval
 
     private let lock = NSLock()
-    private var book: Book
+    var book: Book
     private var sweepTimer: DispatchSourceTimer?
     private var sweepScheduledAt: TimeInterval?
     private let sweepQueue = DispatchQueue(label: "loom.scopedImageCache.sweep", qos: .utility)
@@ -159,10 +156,7 @@ public final class LoomScopedImageCache {
             rescheduleSweepTimer(now: clock())
         }
         lock.unlock()
-        released.removeAll()
-        if !candidates.isEmpty {
-            makeVolatile(&candidates)
-        }
+        finish(&released, candidates: &candidates)
         return bytes
     }
 
@@ -217,9 +211,7 @@ public final class LoomScopedImageCache {
     }
 
     func sweep() {
-        #if LOOM_PORTABLE
-        LoomScopedImageCache.closeLostScopes()
-        #endif
+        LoomScopedImageCache.reapDisplayScopes()
         let now = clock()
         var candidates: [VolatileCandidate] = []
 
@@ -242,7 +234,10 @@ public final class LoomScopedImageCache {
             rescheduleSweepTimer(now: now)
         }
         lock.unlock()
+        finish(&released, candidates: &candidates)
+    }
 
+    private func finish(_ released: inout [Book.Entry], candidates: inout [VolatileCandidate]) {
         released.removeAll()
         if !candidates.isEmpty {
             makeVolatile(&candidates)
@@ -297,39 +292,6 @@ public final class LoomScopedImageCache {
         dropped.removeAll()
         prepared.removeAll()
     }
-
-    private func isSolelyOwned(_ key: Int) -> Bool {
-        #if LOOM_PORTABLE
-        return book.isUnique(key)
-        #else
-        return LoomScopedImageCache.imageRetainCount(book.entries, key) <= LoomScopedImageCache.soleOwnerRetainCount + book.shares(key) - 1
-        #endif
-    }
-
-    #if !LOOM_PORTABLE
-    @inline(never)
-    private static func imageRetainCount(_ entries: [Int: Book.Entry], _ key: Int) -> Int {
-        guard let image = entries[key]?.image else {
-            return Int.max
-        }
-        return CFGetRetainCount(image)
-    }
-
-    private static let soleOwnerRetainCount: Int = {
-        let entries = probeBook().entries
-        return entries.isEmpty ? 0 : imageRetainCount(entries, 0)
-    }()
-
-    @inline(never)
-    private static func probeBook() -> Book {
-        var book = Book(policy: LoomScopedImagePolicy(countLimit: 1, byteLimit: 1, volatileByteLimit: nil, idleTimeout: .infinity, closedScopeGrace: 0, volatileAfter: .infinity, sweepInterval: 0))
-        guard let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue), let image = context.makeImage() else {
-            return book
-        }
-        _ = book.insert(image, extra: nil, cost: 0, for: 0, now: 0)
-        return book
-    }
-    #endif
 
     private func contains(_ image: LoomPixelImage) -> Bool {
         lock.lock()

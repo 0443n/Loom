@@ -72,7 +72,6 @@ extension TextSystem: LoomContextTextSystem {}
 extension LoomPlatformContext {
     static func textSystem(theme: LoomTheme) -> LoomContextTextSystem? { TextSystem(theme: theme, hostTextRegistry: nil) }
 }
-
 final class ContextEnvironment: LoomEnvironment, LoomTextFontProvider, LoomSpanTextLayout, LoomSeedObserver {
     var onSeed: ((Int) -> Void)?
     func seed(_ value: Int) { onSeed?(value) }

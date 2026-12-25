@@ -46,8 +46,7 @@ public final class LoomContextInk {
     public func attachmentImage() -> LoomImage? { renderedImage(scale: 2).map { LoomImage($0, size: size) } }
 
     public func renderedImage(scale: CGFloat, colorSpace: LoomColorSpace? = nil, over previous: LoomPixelImage? = nil) -> LoomPixelImage? {
-        guard scale > 0, let pixels = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale) else { return nil }
-        if let previous, previous.width != pixels.width || previous.height != pixels.height { return nil }
+        guard let pixels = Self.renderPixels(in: CGRect(origin: .zero, size: size), scale: scale, over: previous) else { return nil }
         return image(width: pixels.width, height: pixels.height, space: colorSpace, over: previous)
     }
 

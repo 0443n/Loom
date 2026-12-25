@@ -131,4 +131,6 @@ public struct LoomPictureDrawing {
     private mutating func add(_ content: Content, _ blend: Blend, _ opacity: CGFloat) {
         steps.append(Step(content: content, blend: blend, opacity: opacity, transform: transform, masks: masks))
     }
+
+    public func image() -> LoomPixelImage? { render()?.makeImage() }
 }

@@ -25,8 +25,10 @@ extension LoomScopedImageCache {
     private static let anchorLock = NSLock()
     private static var anchored: [ObjectIdentifier: Anchored] = [:]
 
+    func isSolelyOwned(_ key: Int) -> Bool { book.isUnique(key) }
+
     static func displayScope(for host: LoomHost) -> LoomImageDisplayScope? {
-        closeLostScopes()
+        reapDisplayScopes()
         anchorLock.lock()
         defer { anchorLock.unlock() }
         if let known = anchored[ObjectIdentifier(host)] { return known.scope }
@@ -35,7 +37,7 @@ extension LoomScopedImageCache {
         return scope
     }
 
-    static func closeLostScopes() {
+    static func reapDisplayScopes() {
         anchorLock.lock()
         let lost = anchored.filter { $0.value.host == nil }
         for key in lost.keys { anchored[key] = nil }

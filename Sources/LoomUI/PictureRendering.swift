@@ -11,6 +11,11 @@ public final class LoomPicture {
     public func makeImage() -> LoomPixelImage? { context.makeImage() }
     public func displayImage(target: DisplayColorTarget = .window, content: Bool = false) -> LoomPixelImage? { context.displayImage(target: target, content: content) }
     public func colorAt(_ point: CGPoint) -> LoomColor { context.colorAt(point) }
+
+    func rasterBytes() -> (bytes: [UInt8], width: Int, height: Int, bytesPerRow: Int)? {
+        guard let image = makeImage(), let data = image.dataProvider?.data else { return nil }
+        return ([UInt8](data as Data), image.width, image.height, image.bytesPerRow)
+    }
 }
 
 public extension LoomPictureDrawing {
@@ -39,8 +44,6 @@ public extension LoomPictureDrawing {
         }
         for _ in masks { context.restoreGState() }
     }
-
-    func image() -> LoomPixelImage? { render()?.makeImage() }
 
     func image(adjusting pixels: (_ pixels: inout [UInt8], _ width: Int, _ height: Int, _ bytesPerRow: Int) -> Void) -> LoomPixelImage? {
         guard let image = image(), let space = image.colorSpace, let data = image.dataProvider?.data else { return nil }

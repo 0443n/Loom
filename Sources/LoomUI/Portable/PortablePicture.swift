@@ -36,14 +36,16 @@ public final class LoomPicture {
         func channel(_ index: Int) -> CGFloat { CGFloat(pixels.pixels[offset + index]) / 255 }
         return LoomColor.loomSRGB(red: channel(2), green: channel(1), blue: channel(0), alpha: 1)
     }
+
+    func rasterBytes() -> (bytes: [UInt8], width: Int, height: Int, bytesPerRow: Int)? {
+        (pixels.pixels, pixels.width, pixels.height, pixels.bytesPerRow)
+    }
 }
 
 public extension LoomPictureDrawing {
     func render() -> LoomPicture? {
         LoomSoftwarePicture(self, grid: { LoomPixelGrid($0) }).map { LoomPicture($0, scale: scale, isHighQuality: isHighQuality) }
     }
-
-    func image() -> LoomPixelImage? { render()?.makeImage() }
 
     func image(adjusting pixels: (_ pixels: inout [UInt8], _ width: Int, _ height: Int, _ bytesPerRow: Int) -> Void) -> LoomPixelImage? {
         guard let picture = LoomSoftwarePicture(self, packedRows: LoomPixelImage.packsBGRARows, grid: { LoomPixelGrid($0) }) else { return nil }

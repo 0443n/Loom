@@ -1,5 +1,47 @@
 import Foundation
+import LoomCore
 import LoomGeometry
+
+public enum LoomContextShape {
+    case rect(CGRect)
+    case ellipse(CGRect)
+    case path(CGPath)
+    case native(LoomContextNativeShape)
+}
+
+public enum LoomContextColor {
+    case coreGraphics(LoomColor)
+    case native(LoomContextNativeColor)
+}
+
+public struct LoomContextText {
+    enum Storage {
+        case point(LoomCoreTextBackend.Label, CGPoint)
+        case rect(LoomCoreTextBackend.Label, CGRect)
+        case native(LoomContextTextSource)
+    }
+
+    let storage: Storage
+    var calibrated = false
+
+    public init(_ text: LoomCoreTextBackend.Label, at point: CGPoint) {
+        storage = .point(text, point)
+    }
+
+    public init(_ text: LoomCoreTextBackend.Label, in rect: CGRect) {
+        storage = .rect(text, rect)
+    }
+
+    init(_ native: LoomContextTextSource) {
+        storage = .native(native)
+    }
+
+    public func calibrated(_ enabled: Bool = true) -> LoomContextText {
+        var copy = self
+        copy.calibrated = enabled
+        return copy
+    }
+}
 
 public protocol LoomPaintCanvas {
     associatedtype Shape

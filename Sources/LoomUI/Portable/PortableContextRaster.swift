@@ -95,6 +95,7 @@ final class LoomContextInkRaster {
         case let .rect(rect): path.add(rect: rect.standardized)
         case let .ellipse(rect): path.add(ellipseIn: rect.standardized)
         case let .path(given): path = given
+        case let .native(never): switch never {}
         }
         return path
     }
@@ -285,7 +286,7 @@ final class LoomContextInkRaster {
             clip(to: .rect(rect))
             show(label, at: rect.origin, width: rect.width, dirtyRect: dirtyRect)
             restore()
-        case let .lines(layout, pictures, point):
+        case let .native(.lines(layout, pictures, point)):
             guard unit > 0 else { return }
             if let layout, CGRect(origin: point, size: layout.size).insetBy(dx: -2, dy: -2).intersects(dirtyRect), let picture = LoomContextTexts.picture(of: layout, scale: unit) {
                 show(picture, at: point, dirtyRect: dirtyRect)
