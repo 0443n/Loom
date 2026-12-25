@@ -153,7 +153,7 @@ extension LoomView {
         guard playsHostedLayers, playbackActive else { return nil }
         if documentLayer != nil { return bounds }
         let viewport = visibleRect
-        guard window?.isVisible == true, !viewport.isEmpty, !isInactiveForPause(element), LoomHostedPlayback.shows(element, in: viewport, rect: { rect(of: $0) }) else { return nil }
+        guard showsFrames(ignoringOcclusion: LoomFrameClock.assumeVisible), !viewport.isEmpty, !isInactiveForPause(element), LoomHostedPlayback.shows(element, in: viewport, rect: { rect(of: $0) }) else { return nil }
         return viewport
     }
 
@@ -218,10 +218,10 @@ extension LoomView {
     }
 
     func syncHostedPlayback() {
-        syncNativePlayback()
         syncEmojiPlayback()
         let viewport = visibleRect
-        var starts = hostedPace.starts(in: viewport, at: LoomHostMotion.now()), waits = false
+        var starts = hostedPace.starts(in: viewport, at: LoomHostMotion.now())
+        var waits = syncNativePlayback(in: viewport, &starts)
         for mounted in mountedLayers where mounted.isCurrent {
             mounted.setShown(documentLayer != nil ? playsHostedLayers : isShown)
             if mounted.isCurrent, mounted.hosted.playsMedia {
