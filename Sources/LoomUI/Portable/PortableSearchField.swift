@@ -67,7 +67,8 @@ open class LoomSearchFieldBase {
 
     func leaveFocusState() {
         if field?.isResponder == true { window?.makeFirstResponder(nil) }
-        if !text.isEmpty { field?.setString("") }
+        text = ""
+        applyEditorString("")
     }
 
     func applyEditorString(_ string: String) {
@@ -112,6 +113,10 @@ open class LoomSearchFieldBase {
 
     private func textChanged() {
         let raw = editor.view.runtime.value(of: "query")?.asString ?? ""
+        if text.isEmpty, !raw.isEmpty, field?.validateReplacement(raw, in: NSRange(location: 0, length: 0), isEmpty: true) == false {
+            applyEditorString("")
+            return
+        }
         let next = LoomSearchFieldText.query(LoomSearchChromeState.trimmed(LoomSingleLine.joined(raw) ?? raw))
         guard next != text, let field else { return }
         text = next

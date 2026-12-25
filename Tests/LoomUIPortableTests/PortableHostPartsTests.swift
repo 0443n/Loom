@@ -150,9 +150,39 @@ final class PortableHostPartsTests: XCTestCase {
         XCTAssertEqual(texts, ["two words"])
         XCTAssertEqual(field.query, "two words")
         XCTAssertEqual(field.snapshot.query, "two words")
+        let editor = try XCTUnwrap((field.textInput as? LoomViewInput)?.view)
         field.cancel(false)
         XCTAssertEqual(states, [.focus, .none])
+        XCTAssertEqual(texts, ["two words"])
+        XCTAssertEqual(editor.runtime.value(of: "query"), .string(""))
         XCTAssertTrue(field.isEmpty && !field.isResponder)
+    }
+
+    func testTheSearchFieldRefusesABlankTypedIntoAnEmptyField() throws {
+        let image = try XCTUnwrap(LoomBitmap.image([UInt8](repeating: 255, count: 16), width: 2, height: 2, bytesPerRow: 8, space: LoomRasterSpace.sRGB))
+        for allowed in [nil, false, true] {
+            let field = LoomSearchField(frame: CGRect(x: 0, y: 0, width: 200, height: 30),
+                                        style: .init(background: .clear, searchImage: image, clearImage: image, placeholder: "Search", textColor: .clear, placeholderColor: .clear))
+            if let allowed { field.installEditorPolicy(try LoomCompiler.compile("state allowsReplacement = false\non searchValidateReplacement(start, blank, newline, empty) { allowsReplacement = \(allowed) || !blank }\nRect()")) }
+            let view = field.makeLoomPresentation(document: try LoomCompiler.compile("state chrome = null\non searchChrome(value, animated) { chrome = value }\nMedia(\"search.editor\").fillWidth().fillHeight()"))
+            window.root.addSubview(view)
+            var texts: [String] = []
+            field.onText = { texts.append($0) }
+            let editor = try XCTUnwrap((field.textInput as? LoomViewInput)?.view)
+            func type(_ text: String) {
+                editor.runtime.set("query", .string(text))
+                editor.updateNow()
+            }
+            type(" ")
+            XCTAssertEqual(field.query, "")
+            XCTAssertEqual(editor.runtime.value(of: "query"), .string(allowed == true ? " " : ""))
+            XCTAssertEqual(texts, [])
+            type("a")
+            type("a ")
+            XCTAssertEqual(editor.runtime.value(of: "query"), .string("a "))
+            XCTAssertEqual(texts, ["a"])
+            view.removeFromSuperview()
+        }
     }
 
     func testTheSearchFieldTakesItsTextsFromTheViewThatShowsIt() throws {
