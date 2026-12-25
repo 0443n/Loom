@@ -62,6 +62,13 @@ final class InteractionProxyTests: XCTestCase {
         XCTAssertFalse(layer.isHidden)
     }
 
+    func testAProtectedElementGivesNoPicture() throws {
+        let view = try makeView("VStack(spacing: 0) { VStack { Rect().frame(width: 30, height: 10).background(.red).id(\"inside\") }.preventsCapture().id(\"secret\"); Rect().frame(width: 30, height: 10).background(.red).id(\"open\") }")
+        XCTAssertNil(view.snapshot(id: "secret"))
+        XCTAssertNil(view.snapshot(id: "inside"))
+        XCTAssertNotNil(view.snapshot(id: "open"))
+    }
+
     func testAPictureIsItsOwnSnapshot() throws {
         let picture = try XCTUnwrap(LoomRaster.image(in: CGRect(x: 0, y: 0, width: 8, height: 8), scale: 1) { context in
             context.setFillColor(CGColor(gray: 1, alpha: 1))

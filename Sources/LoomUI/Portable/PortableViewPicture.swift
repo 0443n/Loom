@@ -7,12 +7,36 @@ import LoomNavigation
 extension LoomHostView {
     func picture(in region: CGRect) -> LoomPixelImage? {
         guard let proxy = self as? LoomInteractionView, let document = proxy.host else { return LoomViewPicture.image(of: self, in: region) }
-        return document.whileShown(proxy.elementId) { LoomViewPicture.image(of: document, in: region.offsetBy(dx: frame.minX, dy: frame.minY)) }
+        return document.whileShown(document.element(id: proxy.elementId)) { LoomViewPicture.image(of: document, in: region.offsetBy(dx: frame.minX, dy: frame.minY)) }
     }
 }
 
 extension LoomView {
     func capture(scale: CGFloat) -> LoomPixelImage? { LoomViewPicture.image(of: self, in: bounds, scale: scale) }
+
+    func interactionPicture(of element: Element) -> LoomInteractionPicture<LoomPixelImage> {
+        let mounted = mountedLayers.first { $0.element === element && $0.isCurrent }
+        guard mounted?.layer?.isHeldFromCapture != true, !sequence(first: self as LoomHostView, next: \.superview).contains(where: \.isHeldFromCapture) else { return .supplied(nil) }
+        let source = mounted?.hosted as? LoomInteractionSnapshotSource
+        return LoomInteractionPicture(supplied: source.map(\.interactionSnapshot), hasChildren: element.hasChildren,
+                                      contents: element.showsItsPictureUnchanged ? context.theme.images?(element.style.image) : nil)
+    }
+
+    func drawnPicture(of element: Element, on canvas: LoomInteractionCanvas) -> LoomPixelImage? {
+        whileShown(element) {
+            if let presented = presentation(of: element)?.element {
+                return surface.picture(of: presented, in: place(of: element).offsetBy(dx: presented.frame.minX, dy: presented.frame.minY), scale: canvas.scale)
+            }
+            return LoomViewPicture.image(of: self, in: canvas.region, scale: canvas.scale)
+        }
+    }
+}
+
+private extension Element {
+    var showsItsPictureUnchanged: Bool {
+        kind == .image && style.checkmark.isEmpty && style.tint == nil && style.hoverTint == nil && style.hoverImage.isEmpty && style.pressTint == nil && style.pressImage.isEmpty
+            && !style.linearGray && LoomImageTransform.nine(style.contentMode) == nil
+    }
 }
 
 private extension LoomHostView {
@@ -24,11 +48,9 @@ private extension LoomHostView {
 }
 
 private extension LoomView {
-    func whileShown<Result>(_ id: String, _ draw: () -> Result) -> Result {
-        guard interactionHidden.contains(id), let element = element(id: id) else { return draw() }
-        surface.conceal(element, false)
-        defer { surface.conceal(element, true) }
-        return draw()
+    func whileShown<Result>(_ element: Element?, _ draw: () -> Result) -> Result {
+        guard let element else { return draw() }
+        return LoomInteractionRules.whileShown(interactionHidden.contains(element.style.id), { surface.conceal(element, $0) }, draw)
     }
 }
 

@@ -45,8 +45,8 @@ final class PortableLoomViewTests: XCTestCase {
         func setPointerRoll(_ roll: Double, reference: String) { events.append("roll \(roll) \(reference)") }
         var snapshotWidth: CGFloat = 1
 
-        func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? {
-            events.append("picture " + element.style.id)
+        func picture(in area: CGRect, scale: CGFloat) -> LoomPixelImage? {
+            events.append("picture \(Int(area.minX)) \(Int(area.minY)) \(Int(area.width)) \(Int(area.height))")
             return snapshot(scale: scale)
         }
         func snapshot(scale: CGFloat) -> LoomPixelImage? {
@@ -546,7 +546,7 @@ final class PortableLoomViewTests: XCTestCase {
         XCTAssertNotNil(proxy.elementSnapshot)
         view.setInteractionHidden(false, id: "field")
         XCTAssertNil(proxy.elementSnapshot)
-        XCTAssertEqual(surface.events, ["picture field"])
+        XCTAssertEqual(surface.events, ["picture 0 20 100 20"])
     }
 
     func testAnAnchorMovedToAnotherHostIsNotTakenBack() throws {

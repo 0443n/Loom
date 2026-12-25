@@ -15,7 +15,6 @@ public extension LoomView {
         return host
     }
 
-    func snapshot(id: String) -> LoomPixelImage? { element(id: id).flatMap { surface.picture(of: $0, scale: max(1, window?.backingScaleFactor ?? 1)) } }
     func setPointerCursor(_ name: ((CGPoint) -> String?)?) { surface.pointerCursor = name }
     func isLifted(_ element: Element) -> Bool { surface.isLifted(element) || unprojectedFrame(of: element) != nil }
 

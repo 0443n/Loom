@@ -4,15 +4,6 @@ import XCTest
 @testable import LoomUI
 
 final class InteractionSnapshotTests: XCTestCase {
-    private final class Layer: LoomHostLayer {
-        var frame = CGRect.zero
-        var bounds = CGRect.zero
-        var isHidden: Bool { didSet { changes += 1 } }
-        var changes = 0
-        init(isHidden: Bool) { self.isHidden = isHidden }
-        func removeFromSuperlayer() {}
-    }
-
     func testAHoldChangesOnceAndOnlyForAnAttachedProxy() {
         var hold = LoomInteractionHold()
         XCTAssertNil(hold.change(isHidden: false, opacity: 1, isAttached: true))
@@ -27,8 +18,13 @@ final class InteractionSnapshotTests: XCTestCase {
     func testTheCanvasCoversTheElementAndTurnsItUpright() throws {
         let canvas = try XCTUnwrap(LoomInteractionCanvas(CGRect(x: 10, y: 20, width: 30.25, height: 8), scale: 2))
         XCTAssertEqual([canvas.width, canvas.height], [61, 16])
+        XCTAssertEqual(canvas.region, CGRect(x: 10, y: 20, width: 30.5, height: 8))
+        XCTAssertEqual(LoomInteractionCanvas(CGRect(x: 10, y: 20.25, width: 30, height: 7.75), scale: 1)?.region, CGRect(x: 10, y: 20, width: 30, height: 8))
         XCTAssertEqual(CGPoint(x: 10, y: 20).applying(canvas.transform), CGPoint(x: 0, y: 16))
         XCTAssertEqual(CGPoint(x: 40, y: 28).applying(canvas.transform), CGPoint(x: 60, y: 0))
+        let uneven = try XCTUnwrap(LoomInteractionCanvas(CGRect(x: 0, y: 0, width: 34.8, height: 65.7), scale: 1.75))
+        XCTAssertEqual([uneven.width, uneven.height], [61, 115])
+        XCTAssertEqual([LoomBitmapPlan.side(uneven.region.width, scale: 1.75), LoomBitmapPlan.side(uneven.region.height, scale: 1.75)], [61, 115])
         XCTAssertNil(LoomInteractionCanvas(CGRect(x: 0, y: 0, width: 0, height: 8), scale: 2))
         XCTAssertNil(LoomInteractionCanvas(CGRect(x: 0, y: 0, width: 8, height: 0), scale: 2))
     }
@@ -44,14 +40,17 @@ final class InteractionSnapshotTests: XCTestCase {
         XCTAssertEqual(image(supplied: nil, contents: nil), "drawn")
     }
 
-    func testAHiddenLayerIsShownOnlyWhileItIsDrawn() {
-        var seen: [Bool] = []
-        let hidden = Layer(isHidden: true), shown = Layer(isHidden: false)
-        LoomInteractionRules.whileShown(hidden) { seen.append(hidden.isHidden) }
-        LoomInteractionRules.whileShown(shown) { seen.append(shown.isHidden) }
-        LoomInteractionRules.whileShown(nil) { seen.append(true) }
-        XCTAssertEqual(seen, [false, false, true])
-        XCTAssertTrue(hidden.isHidden)
-        XCTAssertEqual([hidden.changes, shown.changes], [2, 0])
+    func testAHiddenElementIsShownOnlyWhileItIsDrawn() {
+        var steps: [String] = []
+        func draw(isHidden: Bool) -> Int {
+            LoomInteractionRules.whileShown(isHidden, { steps.append($0 ? "hide" : "show") }) {
+                steps.append("draw")
+                return 7
+            }
+        }
+        XCTAssertEqual(draw(isHidden: true), 7)
+        XCTAssertEqual(steps, ["show", "draw", "hide"])
+        XCTAssertEqual(draw(isHidden: false), 7)
+        XCTAssertEqual(steps, ["show", "draw", "hide", "draw"])
     }
 }

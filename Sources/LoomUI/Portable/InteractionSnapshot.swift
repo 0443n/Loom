@@ -16,16 +16,24 @@ struct LoomInteractionHold: Equatable {
 struct LoomInteractionCanvas: Equatable {
     let width: Int
     let height: Int
+    let scale: CGFloat
+    let region: CGRect
     let transform: CGAffineTransform
 
     init?(_ frame: CGRect, scale: CGFloat) {
         guard let pixels = LoomInteractionRules.pixels(frame.size, scale: scale) else { return nil }
-        width = pixels.width
-        height = pixels.height
+        (width, height, self.scale) = (pixels.width, pixels.height, scale)
+        let size = CGSize(width: Self.side(width, scale), height: Self.side(height, scale))
+        region = CGRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height)
         transform = CGAffineTransform(scaleX: scale, y: scale)
             .translatedBy(x: 0, y: frame.height)
             .scaledBy(x: 1, y: -1)
             .translatedBy(x: -frame.minX, y: -frame.minY)
+    }
+
+    private static func side(_ pixels: Int, _ scale: CGFloat) -> CGFloat {
+        let side = CGFloat(pixels) / scale
+        return side * scale < CGFloat(pixels) ? side.nextUp : side
     }
 }
 
@@ -54,10 +62,10 @@ enum LoomInteractionPicture<Image> {
 }
 
 extension LoomInteractionRules {
-    static func whileShown(_ layer: LoomHostLayer?, _ draw: () -> Void) {
-        guard let layer, layer.isHidden else { return draw() }
-        layer.isHidden = false
-        draw()
-        layer.isHidden = true
+    static func whileShown<Result>(_ isHidden: Bool, _ hide: (Bool) -> Void, _ draw: () -> Result) -> Result {
+        guard isHidden else { return draw() }
+        hide(false)
+        defer { hide(true) }
+        return draw()
     }
 }

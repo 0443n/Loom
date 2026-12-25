@@ -287,6 +287,7 @@ public extension LoomView {
 }
 
 extension LoomView: LoomInteractionHost {
+    var interactionScale: CGFloat { max(1, window?.backingScaleFactor ?? 1) }
     func interactionFrame(_ element: Element) -> CGRect { renderedFrame(element) }
     func interactionDidChange() {
         dropRenderedText()

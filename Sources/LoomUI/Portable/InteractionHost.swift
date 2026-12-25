@@ -13,6 +13,7 @@ protocol LoomInteractionHost: AnyObject {
 
     var interactionRoot: Element { get }
     var interactionBounds: CGRect { get }
+    var interactionScale: CGFloat { get }
     var interactionProxies: [String: Proxy] { get set }
     var interactionHidden: Set<String> { get set }
 
@@ -22,6 +23,8 @@ protocol LoomInteractionHost: AnyObject {
     func makeInteractionProxy(_ id: String) -> Proxy
     func attachInteractionProxy(_ proxy: Proxy)
     func concealElement(_ element: Element, _ hidden: Bool)
+    func interactionPicture(of element: Element) -> LoomInteractionPicture<LoomPixelImage>
+    func drawnPicture(of element: Element, on canvas: LoomInteractionCanvas) -> LoomPixelImage?
     func interactionDidChange()
 }
 
@@ -74,6 +77,15 @@ extension LoomInteractionHost {
         concealElement(held, id: id)
     }
 
+    func interactionSnapshot(id: String) -> LoomPixelImage? {
+        guard let element = interactionElement(id) else { return nil }
+        let picture = interactionPicture(of: element)
+        guard !sequence(first: element, next: \.parent).contains(where: { $0.style.preventsCapture }) else { return nil }
+        return picture.image {
+            LoomInteractionCanvas(interactionFrame(element), scale: interactionScale).flatMap { drawnPicture(of: element, on: $0) }
+        }
+    }
+
     func applyInteractionHidden() {
         for id in interactionHidden { concealElement(true, id: id) }
     }
@@ -92,5 +104,12 @@ extension LoomInteractionHost {
 
     private func concealElement(_ hidden: Bool, id: String) {
         if let element = interactionElement(id) { concealElement(element, hidden) }
+    }
+}
+
+public extension LoomView {
+    func snapshot(id: String) -> LoomPixelImage? {
+        prepareRenderedImage()
+        return interactionSnapshot(id: id)
     }
 }

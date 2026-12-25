@@ -29,9 +29,9 @@ final class ProfileMembersTests: XCTestCase {
         func setSecretText(_ text: String?, for name: String) {}
         func snapshot(scale: CGFloat) -> LoomPixelImage? { nil }
 
-        func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? {
-            asked.append("\(element.style.id) \(scale)")
-            let width = Int(element.frame.width * scale), height = Int(element.frame.height * scale)
+        func picture(in area: CGRect, scale: CGFloat) -> LoomPixelImage? {
+            asked.append("\(Int(area.minX)) \(Int(area.minY)) \(scale)")
+            let width = Int(area.width * scale), height = Int(area.height * scale)
             return LoomBitmap.image([UInt8](repeating: 200, count: width * height * 4), width: width, height: height, bytesPerRow: width * 4, space: LoomRasterSpace.sRGB)
         }
     }
@@ -102,6 +102,33 @@ final class ProfileMembersTests: XCTestCase {
         XCTAssertNil(plain.landingLayer)
     }
 
+    private func photo(_ look: String, states: String = "") throws -> (view: LoomView, surface: Pictures, image: LoomPixelImage) {
+        let view = try page().view, image = try XCTUnwrap(LoomBitmap.image([0, 0, 255, 255], width: 1, height: 1, bytesPerRow: 4, space: LoomRasterSpace.sRGB))
+        var context = view.context
+        context.theme.images = { $0 == "photo" ? image : nil }
+        view.update(context: context, document: try LoomCompiler.compile("\(states)\nVStack { Image(\"photo\")\(look).frame(width: 40, height: 40).id(\"photo\") }"))
+        return (view, try XCTUnwrap(view.surface as? Pictures), image)
+    }
+
+    func testAPictureIsItsOwnSnapshotUnlessItLooksDifferent() throws {
+        let plain = try photo("")
+        XCTAssertTrue(plain.view.snapshot(id: "photo") === plain.image)
+        XCTAssertTrue(plain.surface.asked.isEmpty)
+        for look in [".tint(\"accent\")", ".grayscale(linear: true)", ".contentMode(\"nine 0\")"] {
+            let changed = try photo(look)
+            XCTAssertEqual(changed.view.snapshot(id: "photo")?.width, 40, look)
+            XCTAssertEqual(changed.surface.asked.count, 1, look)
+        }
+    }
+
+    func testAPictureThatWasJustProtectedIsNotGiven() throws {
+        let (view, surface, image) = try photo(".preventsCapture(secret)", states: "state secret = false")
+        XCTAssertTrue(view.snapshot(id: "photo") === image)
+        view.runtime.set("secret", .bool(true))
+        XCTAssertNil(view.snapshot(id: "photo"))
+        XCTAssertTrue(surface.asked.isEmpty)
+    }
+
     func testAnInteractionViewShowsThePictureOfItsElement() throws {
         let (view, surface) = try page()
         let proxy = try XCTUnwrap(view.interactionView(id: "body") as? LoomInteractionView)
@@ -109,7 +136,7 @@ final class ProfileMembersTests: XCTestCase {
         XCTAssertEqual(proxy.frame, view.renderedFrame(try XCTUnwrap(view.element(id: "body"))))
         let image = try XCTUnwrap(proxy.elementSnapshot)
         XCTAssertEqual([image.width, image.height], [100, 30])
-        XCTAssertEqual(surface.asked, ["body 1.0"])
+        XCTAssertEqual(surface.asked, ["0 25 1.0"])
         XCTAssertIdentical(view.interactionView(id: "body"), proxy)
         XCTAssertNil((view.interactionView(id: "missing") as? LoomInteractionView)?.elementSnapshot)
     }

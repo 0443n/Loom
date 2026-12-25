@@ -233,10 +233,10 @@ extension Screen: LoomViewSurface {
         guard measuresText, let root = runtime.root else { return nil }
         if paintingWindow == nil { images.beginFrame() }
         defer { images.endFrame() }
-        return picture(of: root, in: CGRect(origin: .zero, size: hostingView?.frame.size ?? size), scale: scale)
+        return picture(of: root, in: CGRect(origin: .zero, size: hostingView?.frame.size ?? size), over: nil, scale: scale)
     }
 
-    public func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { picture(of: element, in: element.frame, scale: scale) }
+    public func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { picture(of: element, in: element.frame, over: nil, scale: scale) }
 
     public func tokenRect(_ element: Element, token id: Int64) -> CGRect? {
         guard element.kind == .tokenField else { return nil }
@@ -244,7 +244,7 @@ extension Screen: LoomViewSurface {
         return list.tokens.first { Int64($0.id) == id && !list.removed.contains($0.part) }?.frame.offsetBy(dx: origin.x, dy: origin.y)
     }
 
-    public func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? { picture(of: element, in: frame, over: nil, scale: scale) }
+    public func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? { leavingOutProtected { picture(of: element, in: frame, over: nil, scale: scale) } }
 
     private func picture(of element: Element, in frame: CGRect, over background: Ink?, scale: CGFloat) -> LoomPixelImage? {
         guard canCapture(element) else { return nil }

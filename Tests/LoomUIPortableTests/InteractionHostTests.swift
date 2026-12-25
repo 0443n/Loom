@@ -17,10 +17,13 @@ final class InteractionHostTests: XCTestCase {
     private final class Host: LoomInteractionHost {
         let runtime: LoomRuntime
         let interactionBounds = CGRect(x: 0, y: 0, width: 200, height: 200)
+        let interactionScale: CGFloat = 2
         var interactionProxies: [String: Proxy] = [:]
         var interactionHidden: Set<String> = []
         var frames: [String: CGRect] = [:]
         var concealed: [String] = []
+        var pictures: [String: LoomInteractionPicture<LoomPixelImage>] = [:]
+        var drawn: [String] = []
         var changes = 0
 
         init(_ source: String) throws {
@@ -38,6 +41,11 @@ final class InteractionHostTests: XCTestCase {
         func makeInteractionProxy(_ id: String) -> Proxy { Proxy() }
         func attachInteractionProxy(_ proxy: Proxy) {}
         func concealElement(_ element: Element, _ hidden: Bool) { concealed.append("\(element.style.id) \(hidden)") }
+        func interactionPicture(of element: Element) -> LoomInteractionPicture<LoomPixelImage> { pictures[element.style.id] ?? .drawn }
+        func drawnPicture(of element: Element, on canvas: LoomInteractionCanvas) -> LoomPixelImage? {
+            drawn.append("\(element.style.id) \(canvas.width) \(canvas.height)")
+            return LoomBitmap.image([UInt8](repeating: 255, count: canvas.width * canvas.height * 4), width: canvas.width, height: canvas.height, bytesPerRow: canvas.width * 4, space: LoomRasterSpace.sRGB)
+        }
         func interactionDidChange() { changes += 1 }
     }
 
@@ -48,6 +56,23 @@ final class InteractionHostTests: XCTestCase {
         Rect().frame(width: 40, height: 20).id("b")
     }
     """
+
+    func testASnapshotUsesTheHostScaleUnlessTheElementProvidesItsPicture() throws {
+        let host = try Host(page)
+        XCTAssertNil(host.interactionSnapshot(id: "missing"))
+        let image = try XCTUnwrap(host.interactionSnapshot(id: "a"))
+        host.pictures["a"] = .contents(image)
+        XCTAssertTrue(host.interactionSnapshot(id: "a") === image)
+        host.pictures["a"] = .supplied(nil)
+        XCTAssertNil(host.interactionSnapshot(id: "a"))
+        XCTAssertEqual(host.drawn, ["a 80 40"])
+    }
+
+    func testAProtectedAncestorStopsTheSnapshotBeforeDrawing() throws {
+        let host = try Host(page + ".preventsCapture()")
+        XCTAssertNil(host.interactionSnapshot(id: "a"))
+        XCTAssertTrue(host.drawn.isEmpty)
+    }
 
     func testAProxyIsReusedAndFollowsItsElement() throws {
         let host = try Host(page)
