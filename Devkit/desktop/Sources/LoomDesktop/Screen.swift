@@ -1134,12 +1134,12 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func screen(in e: Element, takes p: CGPoint, under passed: [Screen] = []) -> Bool {
-        if e.kind == .media, let layer = raised[Painter.source(e)] {
-            guard !passed.contains(where: { $0 === layer.screen }) else { return false }
-            return layer.presented.map { $0.isForeground && $0.takes(p) } ?? layer.screen.takesAboveNatives(layer.screen.local(p))
-        }
-        if e.kind == .media, let child = lifted[Painter.source(e)] { return !passed.contains { $0 === child } && child.takesOverSunk(child.local(p)) }
-        guard e.kind == .media, let child = nested[Painter.source(e)], !passed.contains(where: { $0 === child }), child.isReached?(p) != false else { return false }
+        guard e.kind == .media else { return false }
+        let source = Painter.source(e), layer = raised[source]
+        if layer?.presented == nil, (layer?.screen ?? lifted[source] ?? nested[source])?.isReached?(p) == false { return false }
+        if let layer { return !passed.contains { $0 === layer.screen } && (layer.presented.map { $0.isForeground && $0.takes(p) } ?? layer.screen.takesAboveNatives(layer.screen.local(p))) }
+        if let child = lifted[source] { return !passed.contains { $0 === child } && child.takesOverSunk(child.local(p)) }
+        guard let child = nested[source], !passed.contains(where: { $0 === child }) else { return false }
         return !child.passesThroughNonInteractive || child.hit(child.local(p), Self.interactive) != nil || child.child(child.local(p)) != nil
     }
 
