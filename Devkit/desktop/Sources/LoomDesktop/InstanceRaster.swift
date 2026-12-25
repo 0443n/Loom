@@ -1,5 +1,6 @@
 import Foundation
 import LoomCore
+@_spi(LoomDesktop) import LoomUI
 
 struct InstancePixels {
     let width: Int
@@ -58,6 +59,7 @@ struct InstanceQuad {
     let index: Int
     let cell: Float
     var cellRect = SIMD4<Float>(0, 0, 1, 1)
+    var cellBox = SIMD4<Float>.zero
     let args: SIMD4<Float>
 
     func box(width: Int, height: Int, scale: SIMD2<Float>) -> (x: Range<Int>, y: Range<Int>)? {
@@ -74,11 +76,12 @@ struct InstanceQuad {
 }
 
 extension InstanceQuad {
-    init?(_ instance: LoomShaderInstanceSpec, values v: [Float], index: Int, grid: LoomShaderInstanceGrid?) {
-        guard v.count == LoomShaderInstanceSpec.fieldCount, v.allSatisfy(\.isFinite) else { return nil }
-        self.init(center: SIMD2(v[0], v[1]), size: SIMD2(v[2], v[3]) * v[4], angle: v[5] * .pi / 180, opacity: max(0, min(1, v[6])),
-                  index: index, cell: Float(instance.cell), cellRect: (instance.glyph == nil ? grid?.rect(at: instance.cell) : nil) ?? SIMD4(0, 0, 1, 1),
-                  args: SIMD4(v[7], v[8], v[9], v[10]))
+    init?(_ packed: [Float], at index: Int) {
+        let start = index * LoomShaderInstanceSpec.floatsPerInstance
+        let v = Array(packed[start ..< start + LoomShaderInstanceSpec.floatsPerInstance])
+        guard v.allSatisfy(\.isFinite) else { return nil }
+        self.init(center: SIMD2(v[0], v[1]), size: SIMD2(v[2], v[3]) * v[4], angle: v[5], opacity: v[6], index: index, cell: v[7],
+                  cellRect: SIMD4(v[8], v[9], v[10], v[11]), cellBox: SIMD4(v[16], v[17], v[18], v[19]), args: SIMD4(v[12], v[13], v[14], v[15]))
     }
 }
 
@@ -136,7 +139,7 @@ final class InstanceRaster {
             fragment.set(.instanceIndex, SIMD4(Float(quad.index), 0, 0, 0))
             fragment.set(.instanceArgs, quad.args)
             fragment.set(.instanceCellRect, rect)
-            fragment.set(.instanceCellBox, .zero)
+            fragment.set(.instanceCellBox, quad.cellBox)
         }
         var color: [SIMD4<Float>] = []
         swap(&color, &self.color)
@@ -179,14 +182,14 @@ final class InstanceRaster {
         return SIMD4<Float>.one.replacing(with: positive, where: positive .< 1)
     }
 
-    static func bgra(_ color: [SIMD4<Float>]) -> [UInt8] {
+    static func bgra(_ color: [SIMD4<Float>], covers: Bool = true) -> [UInt8] {
         func byte(_ v: Float) -> UInt8 { UInt8(min(max(v, 0), 1) * 255 + 0.5) }
         var result = [UInt8](repeating: 0, count: color.count * 4)
         for (at, v) in color.enumerated() where v != .zero {
-            let a = min(v.w, 1)
-            result[at * 4] = byte(min(v.z, a))
-            result[at * 4 + 1] = byte(min(v.y, a))
-            result[at * 4 + 2] = byte(min(v.x, a))
+            let a = min(v.w, 1), most = covers ? a : 1
+            result[at * 4] = byte(min(v.z, most))
+            result[at * 4 + 1] = byte(min(v.y, most))
+            result[at * 4 + 2] = byte(min(v.x, most))
             result[at * 4 + 3] = byte(a)
         }
         return result
