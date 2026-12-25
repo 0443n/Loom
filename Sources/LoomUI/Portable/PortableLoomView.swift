@@ -25,7 +25,7 @@ public protocol LoomViewSurface: AnyObject {
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage?
     func reveal(_ element: Element, animated: Bool) -> Bool
     func wantShake(_ id: String, silent: Bool)
-    func pointerMoved(_ event: LoomInputEvent?)
+    func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool
     func secretField(_ name: String) -> LoomSecretField
     var secretTexts: [String: String] { get }
     func setSecretText(_ text: String?, for name: String)
@@ -41,6 +41,7 @@ public protocol LoomViewSurface: AnyObject {
     func stopGlide(of element: Element)
     func skipNextAppearances()
     func textLink(at point: CGPoint) -> (element: Element, target: String)?
+    func segmentFrames(of element: Element) -> [CGRect]
     func pinRows(of source: LoomViewSurface?)
     func holdRowPins()
     func releaseRowPins(duration: Double, timing: LoomTiming)
@@ -114,10 +115,11 @@ public extension LoomViewSurface {
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { nil }
     func reveal(_ element: Element, animated: Bool) -> Bool { false }
     func wantShake(_ id: String, silent: Bool) {}
-    func pointerMoved(_ event: LoomInputEvent?) {}
+    func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool { event.eventKind == .scroll && scroll(event, at: point) }
     func secretField(_ name: String) -> LoomSecretField { LoomSecretField() }
     var secretTexts: [String: String] { [:] }
     func setSecretText(_ text: String?, for name: String) {}
+    func segmentFrames(of element: Element) -> [CGRect] { [] }
     func report(to view: LoomRuntimeDelegate) { session.runtime.delegate = view }
     var holdsSwipedRow: Bool { false }
     var isReordering: Bool { false }
@@ -282,7 +284,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     weak var scrollContentHost: LoomHostView?
     var viewportFollowers = LoomWeakSet<LoomHostView>()
     var viewportSlide: (end: Double, timing: LoomTiming)?
-    public var needsLayout = false { didSet { if needsLayout { enqueue() } } }
+    public override var needsLayout: Bool { didSet { if needsLayout { enqueue() } } }
+    var explicitLayoutDirection: LoomInterfaceDirection?
     public private(set) weak var activeElement: Element?
     public var onKeyboardFocus: ((Bool) -> Void)?
     public var onRevealChange: ((String?) -> Void)? { didSet { adoptSwipeHooks() } }
@@ -473,7 +476,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     public override func scrollWheel(with event: LoomInputEvent) {
-        if !surface.scroll(event, at: convert(event.locationInWindow, from: nil)), onUnconsumedScrollWheel?(event) != true { super.scrollWheel(with: event) }
+        if !takesHostEvent(event), onUnconsumedScrollWheel?(event) != true { super.scrollWheel(with: event) }
     }
 
     public override func magnify(with event: LoomInputEvent) {
@@ -803,6 +806,11 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         (view.cornerRadius, view.masksToBounds) = (radius, masked || radius > 0)
     }
 
+    public override func layoutSubtreeIfNeeded() {
+        updateIfPending()
+        for view in subviews { view.layoutSubtreeIfNeeded() }
+    }
+
     public override func frameSizeDidChange(from previous: CGSize) {
         super.frameSizeDidChange(from: previous)
         runtime.publishViewSize(frame.size)
@@ -813,6 +821,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private func adoptHostSettings() {
         if structuralAnimation > 0 { surface.session.structuralAnimation = structuralAnimation }
         surface.measuresMedia = mediaMeasure
+        if let explicitLayoutDirection { _ = turnLayout(rightToLeft: explicitLayoutDirection == .rightToLeft) }
     }
 
     public func setInteractionHidden(_ hidden: Bool, id: String) {
@@ -853,6 +862,28 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         observeVisibleRect()
         plugins.forEach { $0.windowChanged(self) }
         onWindowChange?(.attachment(window))
+    }
+
+    public override func rightMouseDown(with event: LoomInputEvent) {
+        if !takesSecondaryPress(event) { super.rightMouseDown(with: event) }
+    }
+
+    public override func deliver(_ event: LoomInputEvent) {
+        if [.secondaryDown, .scroll, .magnify].contains(event.eventKind) || !takesHostEvent(event) { super.deliver(event) }
+    }
+
+    private weak var declinedEvent: LoomInputEvent?
+
+    func takesOffered(_ event: LoomInputEvent) -> Bool {
+        let isTaken = takesPointer(event)
+        declinedEvent = isTaken ? nil : event
+        return isTaken
+    }
+
+    private func takesHostEvent(_ event: LoomInputEvent) -> Bool {
+        let isDeclined = declinedEvent === event
+        declinedEvent = nil
+        return (!isDeclined && takesPointer(event)) || surfaceTakes(event)
     }
 
     public override func hitTest(_ point: CGPoint) -> LoomHostView? {

@@ -59,7 +59,7 @@ extension LoomViewWindow: LoomRoutedWindow {
         if event.eventKind == .secondaryDown { router.abortSwipe() }
         if router.pointer(event, blocksSwipe: { blocksSwipe?(self) == true }) || swiped || (scrolls && router.isSwiping) { return true }
         if let taken = takesTextPress(event) { return taken }
-        let hit = sequence(first: root.hitTest(event.locationInWindow)) { $0?.chosenResponder.map(Optional.some) }.prefix(Self.longestChain).first { ($0 as? LoomView)?.takesPointer(event) == true }
+        let hit = sequence(first: root.hitTest(event.locationInWindow)) { $0?.chosenResponder.map(Optional.some) }.prefix(Self.longestChain).first { ($0 as? LoomView)?.takesOffered(event) == true }
         if event.eventKind == .primaryDown { LoomPortableInput.shared.pressedText = (hit as? LoomView).flatMap { $0.documentTextInput == nil ? nil : $0 } }
         return hit != nil
     }

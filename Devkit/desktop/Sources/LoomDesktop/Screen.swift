@@ -36,7 +36,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private let scenario: Scenario?
     private var state: [String: Value]
     private let libraries: LoomLibraries
-    let rightToLeft: Bool
+    private let opensRightToLeft: Bool
+    var rightToLeft: Bool { openedSession?.engine.rightToLeft ?? opensRightToLeft }
     let trust: LoomTrust
     var maximumElements = LoomRuntimeLimits.elements
     let clock: Clock
@@ -129,6 +130,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var routesKeys = true
     var routesShortcutKeys = true
     var isAccessibilityHidden = false
+    var isSecret = false
     var inputCaptureHint: String?
     var textFieldInset: CGFloat {
         get { type.textFieldInset }
@@ -233,7 +235,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #endif
     var resized: ((CGSize) -> Void)?
     var arranged: ((CGSize, Double, Double) -> Void)?
-    let title: String
+    var title: String
     let initialSize: CGSize
     private(set) var fixtureSteps: [Options.Step] = []
 
@@ -347,7 +349,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         state = scenario.state.merging(extra) { $1 }
         registry = clock.install(in: registry, for: document)
         libraries = fixture == nil ? (host ?? mock).libraries(registry, for: document) : registry
-        rightToLeft = scenario.rightToLeft
+        opensRightToLeft = scenario.rightToLeft
         updates = options.isFixture ? [:] : scenario.update
         shade = options.background ?? document.meta["background"]?.asString
         title = options.title ?? (document.title.isEmpty ? screenURL.deletingPathExtension().lastPathComponent : document.title)
@@ -378,7 +380,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter = Painter(type: type, images: images, clock: clock, document: document)
         environment.type = type
         shade = document.meta["background"]?.asString
-        (self.document, self.title, self.state, self.libraries, self.rightToLeft, updates) = (document, title, state, clock.install(in: libraries, for: document), rightToLeft, [:])
+        (self.document, self.title, self.state, self.libraries, opensRightToLeft, updates) = (document, title, state, clock.install(in: libraries, for: document), rightToLeft, [:])
         (self.size, initialSize) = (size, size)
         painter.changingNodes = document.contentTransitionNodes
         painter.swappingNodes = document.containerTransitionNodes
@@ -1013,6 +1015,15 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if mask & 16 != 0 { flags.insert(.command) }
         if mask & 2 != 0, mask & 24 != 16 { flags.insert(.control) }
         return flags
+    }
+
+    static func mask(_ flags: LoomModifierFlags) -> UInt32 {
+        #if os(macOS)
+        let command: UInt32 = 24
+        #else
+        let command: UInt32 = flags.contains(.control) ? 24 : 18
+        #endif
+        return ([(.shift, 1), (.control, 2), (.option, 4), (.command, command)] as [(LoomModifierFlags, UInt32)]).reduce(0) { flags.contains($1.0) ? $0 | $1.1 : $0 }
     }
 
     private static func draggable(_ e: Element) -> Bool { e.style.onDrag != nil && !e.style.disabled }
@@ -4053,7 +4064,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func accessNodes(readsSensitive: Bool = loom_access_screen_reader(), in area: CGRect? = nil) -> [Access.Node] {
         if let screen = menuScreen, let nodes = screen.painter.hostMenu?.accessNodes(for: screen) ?? screen.painter.menu?.accessNodes(for: screen) { return nodes }
         let current = focused ?? painter.field?.element ?? painter.timeEntry?.element, shown = placement.bounds(CGRect(origin: .zero, size: size))
-        var nodes = Access(screen: self, type: type, field: painter.field, timeEntry: painter.timeEntry, focus: current, texts: painter.texts, strings: environment.strings, readsSensitive: readsSensitive, place: { self.stableLayer($0).then(self.placement) },
+        var nodes = Access(screen: self, type: type, field: painter.field, timeEntry: painter.timeEntry, focus: current, texts: painter.texts, strings: environment.strings, readsSensitive: readsSensitive,
+                           hidesText: sequence(first: self, next: \.parent).contains(where: \.isSecret), place: { self.stableLayer($0).then(self.placement) },
                            embedded: { $0.kind == .media ? self.nested[Painter.source($0)].flatMap { $0.isAccessibilityHidden ? nil : $0 } : nil }).nodes(runtime.root, in: area?.intersection(shown) ?? shown)
         if !nodes.contains(where: \.focused), let current {
             for e in sequence(first: current, next: \.parent) {

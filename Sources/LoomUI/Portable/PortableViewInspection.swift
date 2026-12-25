@@ -118,13 +118,6 @@ extension LoomView: LoomHitRoutingHost {
     var isHosted: Bool { superview != nil }
 }
 
-public extension LoomHostView {
-    func layoutSubtreeIfNeeded() {
-        (self as? LoomView)?.updateIfPending()
-        for view in subviews { view.layoutSubtreeIfNeeded() }
-    }
-}
-
 public extension LoomView {
     func update(theme context: LoomUIContext) { theme = context.theme }
 
@@ -161,7 +154,7 @@ public extension LoomView {
     }
 
     func hideFromAccessibility() { isAccessibilityHidden = true }
-
+    var hidesElementsFromAccessibility: Bool { isAccessibilityHidden || usesAppKitAccessibility }
 
     func snapshotImage(scale: CGFloat) -> LoomPixelImage? {
         updateIfPending()
@@ -203,6 +196,11 @@ public extension LoomView {
         case .scroll: return shouldScroll?(event) == false || onHostScrollWheel?(event) == true
         default: return false
         }
+    }
+
+    internal func surfaceTakes(_ event: LoomInputEvent) -> Bool {
+        updateIfPending()
+        return surface.deliver(event, at: convert(event.locationInWindow, from: nil))
     }
 
     func showInputCaptureHint() { surface.showInputCaptureHint() }
