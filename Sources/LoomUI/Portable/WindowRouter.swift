@@ -60,10 +60,16 @@ extension LoomViewWindow: LoomRoutedWindow {
         let taken = router.pointer(event, blocksSwipe: { blocksSwipe?(self) == true }) || swiped || (scrolls && router.isSwiping)
         LoomPointerTracking.track(event, in: self, reportsMoves: !taken)
         if taken { return true }
+        if event.eventKind == .primaryDown { router.dropsPress = !(isKeyWindow && LoomPortableInput.shared.isActive) && viewUnder(event)?.takesFirstPress(event) == false }
+        if router.dropsPress, [.primaryDown, .primaryDragged, .primaryUp].contains(event.eventKind) { return true }
         if let taken = takesTextPress(event) { return taken }
         let hit = sequence(first: LoomPointerTracking.receiver(of: event, in: self)) { $0?.chosenResponder.map(Optional.some) }.prefix(Self.longestChain).first { ($0 as? LoomView)?.takesOffered(event) == true }
         if event.eventKind == .primaryDown { LoomPortableInput.shared.pressedText = (hit as? LoomView).flatMap { $0.documentTextInput == nil ? nil : $0 } }
         return hit != nil
+    }
+
+    private func viewUnder(_ event: LoomInputEvent) -> LoomView? {
+        sequence(first: root.hitTest(event.locationInWindow)) { $0?.chosenResponder.map(Optional.some) }.prefix(Self.longestChain).lazy.compactMap { $0 as? LoomView }.first
     }
 }
 #endif

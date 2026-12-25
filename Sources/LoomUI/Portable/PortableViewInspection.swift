@@ -227,6 +227,12 @@ public extension LoomView {
         return surface.deliver(event, at: convert(event.locationInWindow, from: nil))
     }
 
+    internal func takesFirstPress(_ event: LoomInputEvent) -> Bool {
+        guard let firstMouse else { return true }
+        let keyed: Set<NodeKind> = [.timePicker, .codeField, .keyEntry]
+        return deepestElement(at: convert(event.locationInWindow, from: nil)) { keyed.contains($0.kind) } != nil || firstMouse(event)
+    }
+
     func showInputCaptureHint() { surface.showInputCaptureHint() }
 
     func releasePointerLock() { surface.releasePointerLock() }
