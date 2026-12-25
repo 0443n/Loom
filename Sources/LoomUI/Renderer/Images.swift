@@ -178,7 +178,10 @@ public final class Images {
     }
 
     public func art(_ name: String) -> Art? {
-        if hostHandles(name) { return nil }
+        hostHandles(name) ? nil : themeArt(name)
+    }
+
+    func themeArt(_ name: String) -> Art? {
         if let known = arts[name] { return known }
         if let note = note(name) { return note.art }
         if name.hasPrefix(LoomFlightRecord.ghostPrefix) { return nil }

@@ -86,7 +86,7 @@ extension Painter {
 
     func imageMask(_ fields: [String: Value]?) -> ElementMask? {
         guard let fields, let name = fields["image"]?.asString else { return nil }
-        let art = images.picture(name).map { Images.Art.bitmap($0, scale: 1) } ?? images.art(name)
+        let art = images.picture(name).map { Images.Art.bitmap($0, scale: 1) } ?? images.themeArt(name)
         switch art {
         case let .bitmap(id, scale)?:
             let assetScale = max(1, fields["assetScale"]?.asDouble ?? scale)

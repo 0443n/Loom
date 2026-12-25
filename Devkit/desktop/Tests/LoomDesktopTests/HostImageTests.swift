@@ -123,6 +123,27 @@ final class HostImageTests: XCTestCase {
         XCTAssertTrue(restored.rgb(24, 30) == (220, 30, 20))
     }
 
+    func testAMaskTakesThePictureOfTheThemeAlsoWhenTheSourceClaimsItsName() throws {
+        let window = LoomViewWindow(size: size)
+        try DesktopStage(window, title: "Mask").show()
+        let half = (0 ..< 48 * 24).flatMap { [UInt8](repeating: $0 % 48 < 24 ? 255 : 0, count: 4) }
+        let stencil = try XCTUnwrap(LoomPixelImage.made(width: 48, height: 24, bytesPerRow: 48 * 4, pixels: half))
+        var theme = LoomTheme.light
+        theme.imageScale = 2
+        theme.images = { $0 == "portrait" ? stencil : nil }
+        let source = """
+        ZStack(alignment: .topLeading) {
+            Rect().background("#dc1e14").frame(width: 24, height: 12).mask(image: "portrait", slice: "slice 0 0 0 0", assetScale: 2)
+            ZStack { Rect().background("#141edc") }.frame(width: 24, height: 12).mask(image: "portrait", slice: "slice 0 0 0 0", assetScale: 2).offset(x: 40)
+        }.fillWidth().fillHeight()
+        """
+        _ = try show(theme, Pending(), in: window, source: source)
+        let picture = try capture()
+        XCTAssertTrue(picture.rgb(12, 12) == (220, 30, 20))
+        XCTAssertTrue(picture.rgb(92, 12) == (20, 30, 220))
+        for x in [36, 116] { XCTAssertTrue(picture.rgb(x, 12) == (255, 255, 255), "\(x)") }
+    }
+
     private final class Distant: LoomImageSource {
         private let picture: LoomPixelImage?
         private let trips: Int?
