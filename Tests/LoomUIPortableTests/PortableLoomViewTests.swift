@@ -509,12 +509,20 @@ final class PortableLoomViewTests: XCTestCase {
         XCTAssertEqual(scroll.scrollOffset.y, 400)
     }
 
-    func testReleasingTheViewCancelsAllScrollRequests() throws {
-        let scroll = try makeScroll()
+    func testReleasingTheViewCancelsAllScrollRequestsOnTheNextTurn() throws {
+        let scroll = try makeScroll(), ended = expectation(description: "ended")
+        ended.expectedFulfillmentCount = 2
         var results: [Bool] = []
-        for _ in 0..<2 { view.scroll(scroll, toOffset: 400, animated: true) { results.append($0) } }
+        for _ in 0..<2 {
+            view.scroll(scroll, toOffset: 400, animated: true) {
+                results.append($0)
+                ended.fulfill()
+            }
+        }
         view.removeFromSuperview()
         view = nil
+        XCTAssertEqual(results, [])
+        wait(for: [ended], timeout: 5)
         XCTAssertEqual(results, [false, false])
     }
 
