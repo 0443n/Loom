@@ -471,7 +471,7 @@ public enum LoomTextMeasure {
         guard string.length > 0 else { return .list([]) }
         guard string.length <= linesLimit, let base = string.font else { return .null }
         let baseline = Double(LoomTextBaseline.first(base))
-        let breaker = LoomTypesetter.Breaker(string.typesetter, length: string.length), characters = string.string as NSString, width = width(maxWidth)
+        let breaker = LoomTypesetter.Breaker(string.bridged), characters = string.string as NSString, width = width(maxWidth)
         var lines: [Value] = []
         var start = 0
         while start < string.length {

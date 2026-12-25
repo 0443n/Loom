@@ -156,6 +156,7 @@ extension LoomTypesetter {
         public let length: Int
         public let offset: Double
         private let textStart: Int
+        private var letters: LetterLineBreaks?
 
         public init(_ typesetter: CTTypesetter, length: Int, offset: Double = 0) {
             self.typesetter = typesetter
@@ -173,10 +174,12 @@ extension LoomTypesetter {
             length = text.length
             offset = 0
             textStart = start
+            letters = LetterLineBreaks(tail)
         }
 
         public init(_ text: NSAttributedString, offset: Double = 0) {
             self.init(CTTypesetterCreateWithAttributedString(text), length: text.length, offset: offset)
+            letters = LetterLineBreaks(text)
         }
 
         public func paragraphEndLine(_ text: NSAttributedString, from start: Int, maxWidth: CGFloat, truncation: CTLineTruncationType,
@@ -185,7 +188,8 @@ extension LoomTypesetter {
         }
 
         public func suggestedCount(at start: Int, width: CGFloat) -> Int {
-            CTTypesetterSuggestLineBreak(typesetter, start - textStart, Double(width))
+            let start = start - textStart, width = Double(width)
+            return letters?.count(at: start, width: width, in: typesetter) ?? CTTypesetterSuggestLineBreak(typesetter, start, width)
         }
 
         public func count(at start: Int, width: CGFloat) -> Int {
@@ -365,7 +369,7 @@ extension LoomTypesetter {
                              token: (TokenSite) -> CTLine) -> Lines? {
         guard text.length > 0, maxWidth.isFinite, maxWidth > 0,
               let font = LoomFont.attribute(text.attribute(.font, at: 0, effectiveRange: nil)) else { return nil }
-        let breaker = Breaker(CTTypesetterCreateWithAttributedString(text), length: text.length, offset: 100)
+        let breaker = Breaker(text, offset: 100)
         let metrics = lineHeight(font)
         let string = text.string as NSString
         let length = text.length
