@@ -2514,6 +2514,141 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(try colors(), [true, true, true, true, false])
     }
 
+    private func filmPage(_ source: String, heard: @escaping (String) -> Void) throws -> LoomView {
+        let inks = ["film": "#0000ff", "bar": "#00ff00"]
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app)
+        view.onEmit = { name, _ in heard(name) }
+        let context = context(.standard)
+        view.media = { slot, _ in
+            let name = slot.style.image
+            guard let document = try? LoomCompiler.compile("Rect().fill(\"\(inks[name] ?? "")\").fillWidth().fillHeight().onTap { emit(\"\(name)\") }") else { return nil }
+            let content = LoomView(document: document, context: context, trust: .app)
+            content.onEmit = { name, _ in heard(name) }
+            return LoomViewSlot(content)
+        }
+        try show(view)
+        return view
+    }
+
+    private func inks(_ points: [(Int, Int)]) throws -> [String] {
+        let names: [[UInt8]: String] = [[0, 0, 255]: "red", [255, 0, 0]: "blue", [0, 255, 0]: "green", [0, 255, 255]: "yellow", [255, 0, 255]: "pink", [255, 255, 255]: "paper"]
+        settle()
+        let screen = stage.screen, image = try XCTUnwrap(screen.picture(of: try XCTUnwrap(screen.runtime.root), scale: 1))
+        return points.map { x, y in
+            let pixel = Array(image.pixels[(y * image.bytesPerRow + x * 4)...].prefix(3))
+            return names[pixel] ?? "\(pixel)"
+        }
+    }
+
+    private func press(_ x: Float, _ y: Float) {
+        for kind: UInt32 in 0...2 { mouse(kind, x, y, 0, kind == 0 ? 0 : 1, 0) }
+    }
+
+    func testContentOverAHostedViewOfAScrollLiesOverItAndTakesItsPresses() throws {
+        let drew = Desktop.drawsFrames
+        defer { Desktop.drawsFrames = drew }
+        Desktop.drawsFrames = true
+        var heard: [String] = []
+        let view = try filmPage("""
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Rect().fill("#ffff00").frame(width: 80, height: 10)
+                    ZStack(alignment: .topLeading) {
+                        Media("film").frame(width: 80, height: 50)
+                        Rect().fill("#ff0000").frame(width: 20, height: 20).onTap { emit("label") }
+                        Rect().fill("#ff00ff").frame(width: 20, height: 20).margin(top: 30)
+                    }.frame(width: 80, height: 50)
+                    Rect().fill("#ffff00").frame(width: 80, height: 100)
+                }
+            }.id("page").frame(width: 80, height: 60).margin(top: 10)
+            Media("bar").frame(width: 80, height: 15).margin(top: 55)
+        }.fillWidth().fillHeight()
+        """) { heard.append($0) }
+        let points = [(10, 30), (40, 30), (10, 52), (10, 62)]
+        XCTAssertEqual(try inks(points), ["blue", "blue", "blue", "green"])
+        press(10, 30)
+        XCTAssertEqual(heard, ["film"])
+        view.mediaFollowsScroll = true
+        XCTAssertEqual(try inks(points), ["blue", "blue", "blue", "green"])
+        view.liftsContentOverMedia = true
+        XCTAssertEqual(try inks(points), ["red", "blue", "pink", "green"])
+        heard = []
+        for (x, y) in [(10, 30), (40, 30), (10, 52), (10, 62)] as [(Float, Float)] { press(x, y) }
+        XCTAssertEqual(heard, ["label", "film", "bar"])
+        view.scroll(id: "page", toOffset: 15, animated: false)
+        XCTAssertEqual(try inks([(10, 5), (10, 15), (10, 30), (10, 40), (10, 62)]), ["paper", "red", "blue", "pink", "green"])
+        heard = []
+        press(10, 5)
+        press(10, 15)
+        press(10, 30)
+        XCTAssertEqual(heard, ["label", "film"])
+        view.scroll(id: "page", toOffset: 0, animated: false)
+        view.liftsContentOverMedia = false
+        XCTAssertEqual(try inks(points), ["blue", "blue", "blue", "green"])
+    }
+
+    func testRowsDrawnBeforeAreLiftedOverTheirHostedViewsToo() throws {
+        let drew = Desktop.drawsFrames
+        defer { Desktop.drawsFrames = drew }
+        Desktop.drawsFrames = true
+        let view = try filmPage("""
+        state rows = [1, 2, 3, 4]
+        state shown = true
+        ScrollView {
+            List(spacing: 0) {
+                for r in rows key r {
+                    ZStack(alignment: .topLeading) {
+                        if shown { Media("film").frame(width: 80, height: 30) }
+                        Rect().fill("#ff0000").frame(width: 20, height: 10)
+                    }.frame(width: 80, height: 40)
+                }
+            }
+        }.id("page").frame(width: 80, height: 80)
+        """) { _ in }
+        let points = [(10, 5), (40, 5), (10, 45), (40, 45)]
+        XCTAssertEqual(try inks(points), ["blue", "blue", "blue", "blue"])
+        view.mediaFollowsScroll = true
+        view.liftsContentOverMedia = true
+        XCTAssertEqual(try inks(points), ["red", "blue", "red", "blue"])
+        view.scroll(id: "page", toOffset: 20, animated: false)
+        XCTAssertEqual(try inks([(10, 5), (10, 25), (10, 65)]), ["blue", "red", "red"])
+        view.runtime.set("shown", .bool(false))
+        XCTAssertEqual(try inks([(10, 25), (40, 25)]), ["red", "paper"])
+        view.runtime.set("shown", .bool(true))
+        XCTAssertEqual(try inks([(10, 25), (40, 25)]), ["red", "blue"])
+    }
+
+    func testAPartAboveTheNativesOfAScrollIsRaisedOnlyWhenTheViewAllowsIt() throws {
+        let drew = Desktop.drawsFrames
+        defer { Desktop.drawsFrames = drew }
+        Desktop.drawsFrames = true
+        var heard: [String] = []
+        let view = try filmPage("""
+        ZStack(alignment: .topLeading) {
+            Media("film").frame(width: 80, height: 80)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Rect().fill("#ff0000").frame(width: 20, height: 20).onTap { emit("label") }.aboveNatives()
+                    Spacer().frame(width: 80, height: 100)
+                }
+            }.id("page").frame(width: 80, height: 60).margin(top: 10)
+            Media("bar").frame(width: 80, height: 10)
+            Rect().fill("#ff00ff").frame(width: 10, height: 10).margin(leading: 70).aboveNatives()
+        }.fillWidth().fillHeight()
+        """) { heard.append($0) }
+        let points = [(10, 15), (40, 15), (10, 5), (75, 5)]
+        XCTAssertEqual(try inks(points), ["blue", "blue", "green", "pink"])
+        press(10, 15)
+        view.aboveNativesInScrolls = true
+        XCTAssertEqual(try inks(points), ["red", "blue", "green", "pink"])
+        press(10, 15)
+        press(40, 15)
+        XCTAssertEqual(heard, ["film", "label", "film"])
+        view.scroll(id: "page", toOffset: 10, animated: false)
+        XCTAssertEqual(try inks([(10, 5), (10, 15), (10, 25)]), ["green", "red", "blue"])
+    }
+
     func testAViewRoundsOnlyTheCornersItsMaskNames() throws {
         let drew = Desktop.drawsFrames
         defer { Desktop.drawsFrames = drew }

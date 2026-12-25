@@ -811,7 +811,7 @@ final class DesktopStage: LoomWindowSystem {
         var own: LoomCornerGeometry?
         let opacity: Double
         var turn = 0.0
-        var raises = false
+        var raises: RaisedPlane?
         var lifts = false
         var presented: RaisedLayer.Presented?
         var mirror = CGPoint(x: 1, y: 1)
@@ -1120,7 +1120,8 @@ final class DesktopStage: LoomWindowSystem {
         hosted = [:]
         order = []
         (screen.raised, screen.lifted, screen.painter.dusts) = ([:], [:], [:])
-        let raising = Set(all.compactMap { item in item.raises && item.presented == nil ? item.document.map(ObjectIdentifier.init) : nil })
+        var raising: [ObjectIdentifier: Set<RaisedPlane>] = [:]
+        for item in all where item.presented == nil { if let plane = item.raises, let view = item.document { raising[ObjectIdentifier(view), default: []].insert(plane) } }
         let lifting = Set(all.compactMap { item in item.lifts ? item.document.map(ObjectIdentifier.init) : nil })
         var drawn: [String: Picture] = [:]
         painted = [:]
@@ -1158,9 +1159,9 @@ final class DesktopStage: LoomWindowSystem {
                 let size = CGRect(origin: .zero, size: item.frame.size)
                 screen.painter.dusts[id] = LayerPart(shape: size, pictureFrame: size, dust: dust.painted(in: size))
                 raises = true
-            } else if item.raises || item.lifts {
+            } else if item.raises != nil || item.lifts {
                 if let view = item.document, view.paintsDocument, let surface = view.surface as? Screen {
-                    if item.lifts { screen.lifted[id] = surface } else { screen.raised[id] = RaisedLayer(screen: surface, presented: item.presented) }
+                    if let plane = item.raises { screen.raised[id] = RaisedLayer(screen: surface, plane: plane, presented: item.presented) } else { screen.lifted[id] = surface }
                     raises = true
                 }
             } else if let view = item.document {
@@ -1174,7 +1175,13 @@ final class DesktopStage: LoomWindowSystem {
                     if surface.viewSpeech == nil { surface.viewSpeech = { [weak view] in (view?.accessibilityRole(), view?.accessibilityLabel()) } }
                     surface.isSecret = view.isInSecureTextField
                     hosted[id] = surface
-                    surface.painter.holdsRaised = raising.contains(ObjectIdentifier(view))
+                    let planes = raising[ObjectIdentifier(view)]
+                    surface.painter.holdRaised(planes != nil, over: planes ?? [])
+                    surface.painter.overMedia = planes == nil ? [:] : Dictionary(view.contentOverMedia.map { (ObjectIdentifier($0), $0) }, uniquingKeysWith: { $1 })
+                    surface.painter.raisedPlane = { [weak view] in
+                        guard let space = view?.raisedSpace(of: $0) else { return nil }
+                        return space.host.map { .scroll(ObjectIdentifier($0)) } ?? .view
+                    }
                     surface.painter.holdsContent = lifting.contains(ObjectIdentifier(view))
                     surface.painter.layers = Dictionary((inPlace[ObjectIdentifier(view)] ?? []).map { (ObjectIdentifier($0.element), ($0.element, $0.parts.map(part))) }, uniquingKeysWith: { $1 })
                     order.append(view)
@@ -1260,7 +1267,7 @@ final class DesktopStage: LoomWindowSystem {
         defer { if view.masksToBounds, view.shownCornerRadius > 0 { Self.round(&placed[first...], by: Cut(shape)) } }
         let own = frame.intersection(clip), standing = (view as? LoomView).map { putInPlace($0) } ?? []
         let subviews = standing.isEmpty ? view.paintedSubviews : view.paintedSubviews.filter { !standing.contains(ObjectIdentifier($0)) }
-        var raisedDocument: Placed?, liftedDocument: Placed?, raisedLevel: CGFloat = 1
+        var raisedDocument: Placed?, liftedDocument: Placed?, raisedLevel: CGFloat = 1, scrollDocuments: [ObjectIdentifier: [Placed]] = [:]
         defer { raisedDocument.map { placed.append($0) } }
         if !own.isNull, own.width > 0, own.height > 0 {
             if view.preventsCapture { screen.isShielded = true }
@@ -1271,7 +1278,12 @@ final class DesktopStage: LoomWindowSystem {
             } else {
                 placed.append(Placed(id: Self.id(view), fill: view.shownColor, document: view as? LoomView, picture: picture, fade: view.contentsFade, pane: view as? PlacedPane, frame: whole, ground: ground, scale: scale, clip: own, radius: radius, corners: corners, opacity: opacity))
                 if let document = view as? LoomView, subviews.contains(where: { !$0.isHidden }) {
-                    raisedDocument = Placed(id: Self.id(view) + ".raised", fill: .clear, document: document, frame: whole, scale: scale, clip: own, radius: radius, corners: corners, opacity: opacity, raises: true)
+                    raisedDocument = Placed(id: Self.id(view) + ".raised", fill: .clear, document: document, frame: whole, scale: scale, clip: own, radius: radius, corners: corners, opacity: opacity, raises: .view)
+                    for raise in document.scrollRaises {
+                        guard let last = subviews.last(where: { raise.views.contains(ObjectIdentifier($0)) && !Self.isSunk($0) }) else { continue }
+                        let scroll = ObjectIdentifier(raise.scroll)
+                        scrollDocuments[ObjectIdentifier(last), default: []].append(Placed(id: Self.id(view) + ".over\(UInt(bitPattern: scroll))", fill: .clear, document: document, frame: whole, scale: scale, clip: own, radius: radius, corners: corners, opacity: opacity, raises: .scroll(scroll)))
+                    }
                     if subviews.contains(where: { !$0.isHidden && Self.isSunk($0) }) {
                         liftedDocument = Placed(id: Self.id(view) + ".lifted", fill: .clear, document: document, frame: whole, scale: scale, clip: own, radius: radius, corners: corners, opacity: opacity, lifts: true)
                     }
@@ -1286,7 +1298,7 @@ final class DesktopStage: LoomWindowSystem {
             let corners = shape.shared(with: inner), radius = corners.isEmpty ? 0 : shape.radius
             func layer(_ isForeground: Bool) -> Placed {
                 let presented = RaisedLayer.Presented(element: element, origin: origin, isForeground: isForeground, parts: parts, takes: { [weak host] in host?.takesForeground(at: $0) == true })
-                return Placed(id: Self.id(view) + (isForeground ? ".foreground" : ".presented"), fill: .clear, document: document, frame: inner, scale: scale, clip: inner, radius: radius, corners: corners, opacity: opacity, raises: true, presented: presented)
+                return Placed(id: Self.id(view) + (isForeground ? ".foreground" : ".presented"), fill: .clear, document: document, frame: inner, scale: scale, clip: inner, radius: radius, corners: corners, opacity: opacity, raises: .view, presented: presented)
             }
             placed.append(layer(false))
             if document.runtime.document.uses(.aboveNatives) { raisedDocument = layer(true) }
@@ -1309,6 +1321,7 @@ final class DesktopStage: LoomWindowSystem {
                 raisedDocument = nil
             }
             collectTurned(child, at: whole.origin, scale: scale, clip: inner, rounding: rounding, opacity: opacity, into: &placed)
+            scrollDocuments[ObjectIdentifier(child)].map { placed.append(contentsOf: $0) }
         }
         liftedDocument.map { placed.append($0) }
         for layer in view.paintedOverlays { collect(layer, at: frame.origin, scale: scale, clip: inner, opacity: opacity, into: &placed) }

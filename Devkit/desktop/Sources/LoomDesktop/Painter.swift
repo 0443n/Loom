@@ -132,6 +132,9 @@ final class Painter {
     var reorder: Reorder?
     private var liftedCanvas: Canvas?
     var holdsRaised = false
+    private var scrollPlanes: Set<RaisedPlane> = []
+    var overMedia: [ObjectIdentifier: Element] = [:]
+    var raisedPlane: ((Element) -> RaisedPlane?)?
     var holdsContent = false
     var blendsStandAlone = false
     private var held: [Held] = []
@@ -153,6 +156,7 @@ final class Painter {
         let canvas: Canvas
         let visible: Area
         let clips: [Clip]
+        var plane = RaisedPlane.view
     }
     private var hidesDividers = false
     private var isCalm = false
@@ -427,10 +431,21 @@ final class Painter {
 
     func isPresented(_ e: Element) -> Bool { presented.contains(ObjectIdentifier(e)) }
 
-    func paintRaised(in rect: CGRect, _ radii: Radii, on canvas: Canvas) {
-        paint(held, holdingRaised: false, in: rect, radii, on: canvas) {}
-        held = []
-        if presented.isEmpty { finishRaised() }
+    func holdRaised(_ holds: Bool, over scrolls: Set<RaisedPlane> = []) {
+        if holds != holdsRaised || scrolls != scrollPlanes { rows.removeAll() }
+        (holdsRaised, scrollPlanes) = (holds, scrolls)
+    }
+
+    func plane(of e: Element) -> RaisedPlane? {
+        guard e.style.aboveNatives || overMedia[ObjectIdentifier(e)] != nil else { return nil }
+        guard let raisedPlane else { return .view }
+        return raisedPlane(e).flatMap { $0 == .view || scrollPlanes.contains($0) ? $0 : nil }
+    }
+
+    func paintRaised(_ plane: RaisedPlane = .view, in rect: CGRect, _ radii: Radii, on canvas: Canvas) {
+        paint(held.filter { $0.plane == plane }, holdingRaised: false, in: rect, radii, on: canvas) {}
+        held.removeAll { $0.plane == plane }
+        if held.isEmpty, presented.isEmpty { finishRaised() }
     }
 
     func paint(_ presented: RaisedLayer.Presented, in rect: CGRect, _ radii: Radii, on canvas: Canvas) -> Bool {
@@ -952,7 +967,7 @@ final class Painter {
     }
 
     private func drawAfresh(_ e: Element, _ look: Look, _ canvas: Canvas, _ visible: Area, raised: Bool = false) {
-        let isUndisturbed = restsDirectly && isSettled && look.changes == nil && rowMoves.isEmpty && !holdsContent && (!holdsRaised || raised || !e.style.aboveNatives)
+        let isUndisturbed = restsDirectly && isSettled && look.changes == nil && rowMoves.isEmpty && !holdsContent && (!holdsRaised || raised || !e.style.aboveNatives && (overMedia.isEmpty || overMedia[ObjectIdentifier(e)] == nil))
         if isUndisturbed, isAtRest(e, look, canvas) {
             rested &+= 1
             return drawAtRest(e, look, canvas, visible)
@@ -963,10 +978,10 @@ final class Painter {
     private func drawMoving(_ e: Element, _ look: Look, _ canvas: Canvas, _ visible: Area, raised: Bool, mayRest: Bool) {
         if look.holdsBody, isUnseen(e) { return }
         if !raised, !isPresenting, !presented.isEmpty, isPresented(e) { return }
-        if holdsRaised, !raised, e.style.aboveNatives, !drawsGone {
+        if holdsRaised, !raised, !drawsGone, let plane = plane(of: e) {
             spoil()
             if canvas.isFlat, canvas.place.isStraight { needsWindow = true }
-            held.append(Held(element: e, canvas: canvas, visible: visible, clips: heldClips))
+            held.append(Held(element: e, canvas: canvas, visible: visible, clips: heldClips, plane: plane))
             return
         }
         let holdsParts = holdsContent

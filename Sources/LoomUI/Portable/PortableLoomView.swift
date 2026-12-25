@@ -525,9 +525,11 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         }
     }
     public var hostedViewsFollowScroll = true
-    public var aboveNativesInScrolls = false
-    public var mediaFollowsScroll = false
-    public var liftsContentOverMedia = false
+    public var aboveNativesInScrolls = false { didSet { if aboveNativesInScrolls != oldValue { raisesAgain() } } }
+    public var mediaFollowsScroll = false { didSet { if mediaFollowsScroll != oldValue { raisesAgain() } } }
+    public var liftsContentOverMedia = false { didSet { if liftsContentOverMedia != oldValue { raisesAgain() } } }
+    var overMedia = LoomOverMediaMarks()
+    @_spi(LoomDesktop) public internal(set) var scrollRaises: [LoomScrollRaise] = []
     public var copyText: LoomTextCopier? { didSet { surface.textRules.copies = copyText } }
     public var copyAttributedText: LoomAttributedTextCopier?
     public var textMenu: LoomTextMenuPresenter?
@@ -1217,6 +1219,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         keyframeStarts.keep(keyframed, samples: trust != .untrusted)
         followKeyframes()
         stackHostedViews()
+        syncRaisedContent(over: mounted.lazy.filter { $0.kind == .media }, hosted: hostedViews)
         if hasLayers { syncHostedPlayback() } else { syncNativePlayback() }
     }
 
@@ -1330,6 +1333,19 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         for route in presentationRoutes.values {
             if let element = route.element, let host = route.host { stackHostedViews(of: element, in: host) }
         }
+    }
+
+    private var hostedViews: [(element: Element, view: LoomHostView)] {
+        let placed = mounted.map { ($0, slots?.host(of: $0)?.hostView) } + mountedLayers.map { ($0.element, $0.view) }
+        return placed.compactMap { element, view in
+            guard let view, view.superview === self else { return nil }
+            return (element, view)
+        }
+    }
+
+    private func raisesAgain() {
+        overMedia.removeAll()
+        if committed { updateNow() }
     }
 
     private func stackHostedViews(of root: Element, in parent: LoomHostView) {
@@ -1606,9 +1622,16 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     private func liesUnderAnElement(_ hit: LoomHostView, at local: CGPoint) -> Bool {
-        guard hit !== self, !isPresented(hit), runtime.document.uses(.aboveNatives), LoomStillPoses.foregroundHit(runtime.root, local) else { return false }
+        guard hit !== self, !isPresented(hit) else { return false }
+        if liesUnderRaisedContent(hit, at: local) { return true }
+        guard runtime.document.uses(.aboveNatives), LoomStillPoses.foregroundHit(runtime.root, local, isRaised: isRaisedOverAll) else { return false }
         guard let slot = mounted.first(where: { nativeView(for: $0).map(hit.isDescendant) == true }) else { return true }
-        return !sequence(first: slot, next: \.parent).contains { $0.style.aboveNatives }
+        return !sequence(first: slot, next: \.parent).contains(where: isRaisedOverAll)
+    }
+
+    private func isRaisedOverAll(_ e: Element) -> Bool {
+        guard case .root? = raisedSpace(of: e) else { return false }
+        return true
     }
 
     func acceptsNativeHit(_ child: LoomHostView, _ hit: LoomHostView, in root: LoomHostView) -> Bool {

@@ -852,7 +852,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func uncoveredHit(_ p: CGPoint, _ match: (Element, CGPoint) -> Bool) -> (element: Element, local: CGPoint)? {
-        var cover = LoomNativeCover(in: runtime.document)
+        var cover = LoomNativeCover(in: runtime.document, isRaised: hostRaises)
         return hit(runtime.root, p) { !cover.hides($0) && match($0, $1) }
     }
 
@@ -1130,8 +1130,9 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             && hit(p) { Self.interactive($0) || Self.draggable($0) || Self.scrollable($0) || Field.takes($0) } == nil
     }
 
-    private func takesAboveNatives(_ p: CGPoint) -> Bool {
-        hit(p) { e in (Self.interactive(e) || Self.draggable(e)) && sequence(first: e, next: \.parent).contains { $0.style.aboveNatives } } != nil
+    private func takesRaised(_ p: CGPoint, in plane: RaisedPlane) -> Bool {
+        if case let .scroll(scroll) = plane { return hostTakesRaised(p, over: scroll) }
+        return hit(p) { e in (Self.interactive(e) || Self.draggable(e)) && sequence(first: e, next: \.parent).contains { painter.plane(of: $0) == plane } } != nil
     }
 
     private func takesOverSunk(_ p: CGPoint) -> Bool {
@@ -1142,7 +1143,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard e.kind == .media else { return false }
         let source = Painter.source(e), layer = raised[source]
         if layer?.presented == nil, let child = layer?.screen ?? lifted[source] ?? nested[source], child.isReached?(child.local(p)) == false { return false }
-        if let layer { return !passed.contains { $0 === layer.screen } && (layer.presented.map { $0.isForeground && $0.takes(p) } ?? layer.screen.takesAboveNatives(layer.screen.local(p))) }
+        if let layer { return !passed.contains { $0 === layer.screen } && (layer.presented.map { $0.isForeground && $0.takes(p) } ?? layer.screen.takesRaised(layer.screen.local(p), in: layer.plane)) }
         if let child = lifted[source] { return !passed.contains { $0 === child } && child.takesOverSunk(child.local(p)) }
         guard let child = nested[source], !passed.contains(where: { $0 === child }) else { return false }
         return !child.passesThroughNonInteractive || child.hit(child.local(p), Self.interactive) != nil || child.child(child.local(p)) != nil
