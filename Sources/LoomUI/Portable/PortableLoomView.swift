@@ -721,6 +721,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             if runtime.readsImageSizes { runtime.refreshEnvironment() }
         }
         applyScrollInsets()
+        let paused = scrolling.pause()
         rebaseHeldRows()
         let started = LoomHostClock.now, measured = layoutEngine.measureCount
         surface.session.hostRules = hostRules
@@ -730,6 +731,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         settleLayout()
         scrolling.held.removeAll(where: \.once)
         insetScrollers()
+        scrolling.resume(paused, now: LoomHostMotion.now())
         let laidOut = LoomHostClock.now
         metrics.lastFlush = (flushed - started) * 1000
         metrics.lastLayout = (laidOut - flushed) * 1000
