@@ -25,6 +25,7 @@ public protocol LoomViewSurface: AnyObject {
     func snapshot(scale: CGFloat) -> LoomPixelImage?
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage?
     func tokenRect(_ element: Element, token id: Int64) -> CGRect?
+    func elementInspector(in bounds: CGRect, isInteractive: @escaping (Element) -> Bool) -> LoomElementInspector?
     func reveal(_ element: Element, animated: Bool) -> Bool
     func wantShake(_ id: String, silent: Bool)
     func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool
@@ -120,6 +121,7 @@ public extension LoomViewSurface {
     func snapshot(scale: CGFloat) -> LoomPixelImage? { nil }
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { nil }
     func tokenRect(_ element: Element, token id: Int64) -> CGRect? { nil }
+    func elementInspector(in bounds: CGRect, isInteractive: @escaping (Element) -> Bool) -> LoomElementInspector? { nil }
     func reveal(_ element: Element, animated: Bool) -> Bool { false }
     func wantShake(_ id: String, silent: Bool) {}
     func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool { event.eventKind == .scroll && scroll(event, at: point) }
@@ -295,7 +297,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     var viewportSlide: (end: Double, timing: LoomTiming)?
     public override var needsLayout: Bool { didSet { if needsLayout { enqueue() } } }
     var explicitLayoutDirection: LoomInterfaceDirection?
-    public private(set) weak var activeElement: Element?
+    public internal(set) weak var activeElement: Element?
     public var onKeyboardFocus: ((Bool) -> Void)?
     public var onRevealChange: ((String?) -> Void)? { didSet { adoptSwipeHooks() } }
     public var makeRevealIcon: LoomRevealIconFactory? { didSet { adoptSwipeHooks() } }
@@ -530,16 +532,22 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         rebaseHeldRows()
         let started = LoomHostClock.now, measured = layoutEngine.measureCount
         _ = surface.session.layout(in: frame.size)
+        let flushed = surface.session.lastUpdate
         if placeHeldRows() { _ = surface.session.layout(in: frame.size) }
         scrolling.held.removeAll(where: \.once)
         insetScrollers()
-        metrics.lastLayout = (LoomHostClock.now - started) * 1000
+        let laidOut = LoomHostClock.now
+        metrics.lastFlush = (flushed - started) * 1000
+        metrics.lastLayout = (laidOut - flushed) * 1000
+        metrics.elements = runtime.liveElements
         metrics.measures = layoutEngine.measureCount - measured
         committed = true
         mountSlots()
         mountHostedLayers()
         for id in concealed { element(id: id).map { surface.conceal($0, true) } }
         syncKeyframeMirrors()
+        metrics.lastRender = (LoomHostClock.now - laidOut) * 1000
+        metrics.liveLayers = mountedLayers.count
         isUpdating = false
         renderPasses += 1
         LoomHostMotion.requestFrame()
