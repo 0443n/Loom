@@ -512,6 +512,7 @@ final class Painter {
         if e.kind == .codeField { made.digits = (kept as? Look)?.digits ?? CodeDigits(e) }
         if changingNodes.indices.contains(Int(e.node)), changingNodes[Int(e.node)] { made.changes = (kept as? Look)?.changes ?? ShownContent(e) }
         made.roll = (kept as? Look)?.roll
+        made.tiles = (kept as? Look)?.tiles
         if e.kind == .image, e.style.holdsFirst {
             let first = (kept as? Look)?.first
             made.first = first?.link === e.link ? first : FirstPicture(e)
@@ -1870,7 +1871,7 @@ final class Painter {
             let placed = HostedText.Placed(hosted: hosted, origin: HostedText.origin(of: hosted.size, e, in: inner), view: view)
             return c.cut(to: placed.cut) { c in
                 drawSelection(e, c)
-                draw(hosted, at: placed.origin, ink: palette.ink(e.effectiveForeground, "text"), c)
+                draw(hosted, e, look, c, at: placed.origin, visible)
             }
         }
         let s = e.style, text = look.text(e, type, width: inner.width, ink: s.counter.isEmpty ? state(of: e)?.tint : nil, isGone: drawsGone), content = text.content, block = text.block

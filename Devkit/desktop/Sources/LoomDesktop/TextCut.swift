@@ -24,7 +24,7 @@ extension Typesetter.Placed {
 }
 
 extension HostedText.Placed {
-    var cut: CGRect? { LoomTextOutset.cut(area, in: view) }
+    var cut: CGRect? { LoomTextOutset.cut(hosted.bounds.offsetBy(dx: origin.x, dy: origin.y), in: view) }
 }
 
 extension Canvas {

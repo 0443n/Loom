@@ -9,6 +9,14 @@ struct HostedText {
         let baseline: Double
     }
 
+    enum Step {
+        case fill(CGRect, Ink)
+        case letters(Piece)
+    }
+
+    typealias Tile = (picture: FlightPicture, frame: CGRect)
+    typealias Tiles = (_ visible: CGRect, _ scale: Double, _ ink: Ink, _ selection: () -> [CGRect]) -> [Tile]?
+
     struct Placed: SelectableText {
         let hosted: HostedText
         let origin: CGPoint
@@ -49,10 +57,11 @@ struct HostedText {
     let character: (CGPoint) -> (nearest: Int, under: Int, isInside: Bool)
     let frames: (NSRange) -> [CGRect]
     let size: CGSize
+    let bounds: CGRect
     let baseline: CGFloat?
     let lines: Int
-    let fills: [(rect: CGRect, ink: Ink)]
-    let pieces: [Piece]
+    let steps: [Step]
+    let tiles: (() -> Tiles)?
     let links: [(text: String, target: String, range: Range<Int>, frames: [CGRect])]
     let actions: [Action]
     let spoilers: [CGRect]
@@ -80,19 +89,45 @@ struct HostedText {
 
 extension HostedText {
     func draw(on c: Canvas, at origin: CGPoint, type: Typesetter, current: Ink) {
-        for fill in fills { c.fill(fill.rect.offsetBy(dx: origin.x, dy: origin.y), fill.ink) }
-        for piece in pieces {
-            var span = piece.span
-            span.ink = piece.ink ?? current
-            let block = type.block(Typesetter.Key(spans: [span], width: .infinity, limit: 1))
-            c.struckText(block, x: Double(origin.x) + piece.x, y: Double(origin.y) + piece.baseline - (block.baselines.first ?? 0), width: Double(block.size.width), align: .start, tint: nil)
+        for step in steps {
+            switch step {
+            case let .fill(rect, ink): c.fill(rect.offsetBy(dx: origin.x, dy: origin.y), ink)
+            case let .letters(piece):
+                var span = piece.span
+                span.ink = piece.ink ?? current
+                let block = type.block(Typesetter.Key(spans: [span], width: .infinity, limit: 1))
+                c.struckText(block, x: Double(origin.x) + piece.x, y: Double(origin.y) + piece.baseline - (block.baselines.first ?? 0), width: Double(block.size.width), align: .start, tint: nil)
+            }
         }
     }
 }
 
 extension Painter {
-    func draw(_ text: HostedText, at origin: CGPoint, ink base: Ink, _ c: Canvas) {
-        text.draw(on: c, at: origin, type: type, current: base)
+    func draw(_ text: HostedText, _ e: Element, _ look: Look, _ c: Canvas, at origin: CGPoint, _ visible: Area) {
+        let ink = palette.ink(e.effectiveForeground, "text")
+        draw(text, at: origin, ink: ink, c, tiles: tiles(of: text, e, look, at: origin, ink: ink, c, visible))
+    }
+
+    private func tiles(of text: HostedText, _ e: Element, _ look: Look, at origin: CGPoint, ink: Ink, _ c: Canvas, _ visible: Area) -> [HostedText.Tile]? {
+        if look.tiles?.generation != text.generation { look.tiles = text.tiles.map { (text.generation, $0()) } }
+        guard let draw = look.tiles?.draw, let back = c.t.inverse else { return nil }
+        var place = origin
+        if c.t.isStraight {
+            let corner = c.t.apply(origin)
+            place = back.apply(CGPoint(x: (corner.x * c.scale).rounded() / c.scale, y: (corner.y * c.scale).rounded() / c.scale))
+        }
+        let tiles = draw(back.bounds(visible.rect).offsetBy(dx: -place.x, dy: -place.y), c.scale, ink) {
+            selection.map { $0.element === e ? text.frames(text.text.units($0.range)) : [] } ?? []
+        }
+        return tiles?.map { ($0.picture, $0.frame.offsetBy(dx: place.x, dy: place.y)) }
+    }
+
+    func draw(_ text: HostedText, at origin: CGPoint, ink base: Ink, _ c: Canvas, tiles: [HostedText.Tile]? = nil) {
+        if let tiles {
+            for tile in tiles { _ = c.image(recorded(tile.picture.id), tile.frame, picture: tile.frame, Radii(), time: 0, tint: nil) }
+        } else {
+            text.draw(on: c, at: origin, type: type, current: base)
+        }
         cover(text.spoilers.map { $0.offsetBy(dx: origin.x, dy: origin.y) }, c, text.spoilerInk ?? base)
     }
 }
@@ -144,13 +179,25 @@ extension HostedText {
         size = layout.size
         baseline = layout.origins.first?.y
         lines = layout.lines.count
-        fills = (layout.backgroundFills + layout.fills + layout.lineFills.flatMap { $0 }).compactMap { fill in Ink(fill.color).map { (fill.rect, $0) } }
-        pieces = layout.pieces.map { piece in
-            var span = Span(text: piece.text, face: palette.face(FontSpec(piece.style.font)), kern: Double(piece.style.kern))
-            if piece.style.font.isItalic { span.flags |= 1 }
-            if piece.style.underline { span.flags |= 2 }
-            if piece.style.strikethrough { span.flags |= 4 }
-            return Piece(span: span, ink: piece.style.color.flatMap(Ink.init), x: Double(piece.frame.minX), baseline: Double(piece.baseline))
+        bounds = layout.drawnBounds
+        steps = layout.steps.flatMap { step -> [Step] in
+            switch step {
+            case let .fill(rect, color): return Ink(color).map { [.fill(rect, $0)] } ?? []
+            case let .letters(pieces):
+                return pieces.map { piece in
+                    var span = Span(text: piece.text, face: palette.face(FontSpec(piece.style.font)), kern: Double(piece.style.kern))
+                    if piece.style.font.isItalic { span.flags |= 1 }
+                    if piece.style.underline { span.flags |= 2 }
+                    if piece.style.strikethrough { span.flags |= 4 }
+                    return .letters(Piece(span: span, ink: piece.style.color.flatMap(Ink.init), x: Double(piece.frame.minX), baseline: Double(piece.baseline)))
+                }
+            }
+        }
+        tiles = !layout.needsTiles ? nil : {
+            let tiles = LoomHostTextTiles(layout) { FlightPicture($0) }
+            return { visible, scale, ink, selection in
+                tiles.tiles(in: visible, scale: CGFloat(scale), color: .loomSRGB(red: ink.r, green: ink.g, blue: ink.b, alpha: ink.a), selection: selection)
+            }
         }
         links = layout.links.compactMap { link in
             guard let range = string.bytes(link.range) else { return nil }

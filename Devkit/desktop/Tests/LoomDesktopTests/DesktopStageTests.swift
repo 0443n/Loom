@@ -3614,8 +3614,10 @@ final class DesktopStageTests: XCTestCase {
         let element = try XCTUnwrap(view.element(id: "label")), screen = try XCTUnwrap(view.surface as? Screen)
         XCTAssertEqual(element.frame.size, CGSize(width: 90, height: 33))
         let text = try XCTUnwrap(screen.type.hosted(element))
-        XCTAssertEqual(text.pieces.map(\.span.text), ["open the "])
-        XCTAssertEqual(text.fills.count, 1)
+        XCTAssertEqual(text.steps.map { step -> String in
+            if case let .letters(piece) = step { return piece.span.text }
+            return "fill"
+        }, ["open the ", "fill"])
         XCTAssertEqual(screen.type.links(element).map(\.target), ["loom:open"])
         XCTAssertEqual(screen.type.marks(element, at: CGPoint(x: 3, y: 6), slop: 2).compactMap(\.link), ["loom:open"])
         XCTAssertEqual(screen.type.marks(element, at: CGPoint(x: 60, y: 6)).map(\.spoiler), [true])
