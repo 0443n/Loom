@@ -12,11 +12,6 @@ public struct LoomMenuKeyPress {
         self.init(key: key, characters: "", command: modifiers.contains(.command), isRepeat: isRepeat, returnKey: LoomMenuNavigation.ReturnKey(modifiers), shortcut: nil)
     }
 
-    public init(command characters: String) {
-        self.init(key: nil, characters: characters, command: true, isRepeat: false, returnKey: nil,
-                  shortcut: LoomMenuNavigation.commandKey(characters: characters, fallback: nil))
-    }
-
     package init(key: String?, characters: String, command: Bool, isRepeat: Bool, returnKey: LoomMenuNavigation.ReturnKey?, shortcut: String?) {
         self.key = key
         self.characters = characters

@@ -6,7 +6,7 @@ import LoomNavigation
 import LoomRenderer
 import LoomUI
 
-final class DocumentCard: OpenedDocument, LoomDocumentModalContent {
+class DocumentCard: OpenedDocument, LoomDocumentModalContent {
     private static let inset: CGFloat = 46
     private static let header: CGFloat = 56
     private static let footer: CGFloat = 60
@@ -67,6 +67,7 @@ final class DocumentCard: OpenedDocument, LoomDocumentModalContent {
     private var look: [String: Value] = [:]
     private var modal: LoomDocumentModal?
     private var rise = 0 { didSet { room.comingSlide = rise > 0 ? CGPoint(x: 0, y: Self.lift) : nil } }
+    var edges: CGFloat { 130 }
     override var chrome: LoomView? { modal?.rootView.loomView }
 
     override func replace(with next: Screen) {
@@ -114,7 +115,7 @@ final class DocumentCard: OpenedDocument, LoomDocumentModalContent {
         let title = screen.document.title, closes = screen.meta("closeButton")?.isTruthy == true, button = screen.meta("button")?.asString
         let hasHeader = screen.meta("header")?.isTruthy ?? (!title.isEmpty || closes), edged = screen.meta("headerEdge")?.isTruthy != false
         let footer = button == nil ? 0 : Self.footer, width = max(1, min(Self.width(screen), size.width - 2 * Self.margin))
-        let limit = min(900, max(100, size.height - 130 - footer))
+        let limit = min(900, max(100, size.height - edges - footer))
         let natural = screen.measure(width: width, limit: limit, inset: hasHeader ? Self.inset : 0, scale: scale, time: time)
         let top = hasHeader && natural.list == nil ? Self.header : 0
         let height = min(limit, natural.list == nil ? Self.length("height", screen) ?? natural.height + top : natural.height) + footer

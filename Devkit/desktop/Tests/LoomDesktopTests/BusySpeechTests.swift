@@ -119,15 +119,6 @@ final class BusySpeechTests: XCTestCase {
         XCTAssertEqual(words(window, at: 5), ["Loading"])
     }
 
-    func testAnAnswerIsAskedWithoutDone() throws {
-        let screen = try open("state waiting = true\nVStack { Text(\"Send\").busy(waiting) }")
-        XCTAssertEqual(words(screen, at: 0), [])
-        XCTAssertEqual(words(screen, at: 1), ["Loading"])
-        XCTAssertTrue(screen.confirm([.string("Failed"), .string("Try again?"), .string("OK")]) { _ in })
-        wait(screen, false)
-        XCTAssertEqual(words(screen, at: 2), [])
-    }
-
     func testItSpeaksTheWordsOfTheHost() throws {
         let screen = try open("state waiting = true\nVStack { Text(\"Send\").busy(waiting) }")
         screen.environment.strings = ["VoiceOver.Common.Loading": "Lädt", "VoiceOver.Common.Done": "Fertig"]

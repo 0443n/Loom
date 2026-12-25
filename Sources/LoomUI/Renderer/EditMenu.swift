@@ -110,12 +110,6 @@ struct EditMenu {
 }
 
 extension Painter {
-    func paintMenuPanel(_ frame: CGRect, radius: Double, drop: Double, palette: Palette, on canvas: Canvas) {
-        let radii = Radii(radius).clamped(frame.size)
-        canvas.shadow(frame, radius: radii.tl, dx: 0, dy: drop, blur: 14, Ink(0, 0, 0, 0.24))
-        canvas.fill(frame, radii, palette.ink(.token("card"), "card").opaque(1), border: 0.5, borderInk: palette.ink(.token("separator"), "separator"))
-    }
-
     func editMenus(on canvas: Canvas) {
         closingMenu?.close(at: time)
         menu?.open(at: time)
@@ -138,7 +132,8 @@ extension Painter {
 
     private func paint(_ menu: EditMenu, radius: Double, on canvas: Canvas) {
         let type = menu.owner?.type ?? type, palette = type.palette, face = palette.face(.init())
-        paintMenuPanel(menu.frame, radius: radius, drop: 4, palette: palette, on: canvas)
+        canvas.shadow(menu.frame, radius: radius, dx: 0, dy: 4, blur: 14, Ink(0, 0, 0, 0.24))
+        canvas.fill(menu.frame, Radii(radius), palette.ink(.token("card"), "card").opaque(1), border: 0.5, borderInk: palette.ink(.token("separator"), "separator"))
         for (command, title, frame) in menu.rows {
             if command.opensGroup, command != menu.rows.first?.command {
                 canvas.fill(CGRect(x: frame.minX + 5, y: frame.minY - CGFloat(EditMenu.gap / 2), width: frame.width - 10, height: 1), palette.ink(.token("separator"), "separator"))
@@ -168,6 +163,12 @@ extension Screen {
         return layer(target).then(placement).bounds(CGRect(origin: .zero, size: target.layerFrame.size))
     }
 
+    public func makeWay() {
+        settlePress()
+        hideTooltips()
+        closeEditMenus()
+    }
+
     func closeStaleMenu() {
         let active = Screen.isWindowActive(), left = wasActive && !active
         wasActive = active
@@ -176,8 +177,6 @@ extension Screen {
             cancelTabs()
         }
         if let menu = painter.menu, menu.owner.map(contains) != true { closeEditMenus() }
-        guard let menu = painter.hostMenu, left && !menu.staysInBackground || menu.opener.map(contains) != true else { return }
-        menu.finish(nil)
     }
 
     private func cancelTabs() {

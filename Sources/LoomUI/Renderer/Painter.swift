@@ -209,7 +209,6 @@ public final class Painter {
     let hasCharts: Bool
     let stateContent: Bool
     public var fades = PressFades()
-    var hostMenu: HostPanel?
     var segmentStrips: [ObjectIdentifier: SegmentStrip] = [:]
     var scrolled: (element: Element, at: Double)?
     let bar = ScrollBar()
@@ -391,7 +390,6 @@ public final class Painter {
         if let next = overlays?(canvas) { again(next) }
         flightsPaint?(canvas)
         editMenus(on: canvas)
-        hostMenu?.paint(with: self, over: root, on: canvas)
     }
 
     func paintLifted(in rect: CGRect, _ radii: Radii, on canvas: Canvas) {

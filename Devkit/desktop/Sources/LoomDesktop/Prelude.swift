@@ -211,8 +211,8 @@ struct Prelude {
         let registry = LoomLibraries().merged(with: libraries)
         #if LOOM_PORTABLE
         DocumentMenu.implement(in: registry)
+        DocumentQuestion.implement(in: registry)
         #endif
-        Screen.implementConfirm(in: registry)
         if registry.function("ui.focus", kind: .action) != nil {
             registry.implementAction("ui.focus") { arguments, call in
                 guard let id = arguments.first?.asString else { return }

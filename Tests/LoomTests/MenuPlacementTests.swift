@@ -97,13 +97,10 @@ final class MenuPlacementTests: XCTestCase {
         XCTAssertEqual(LoomMenuPlacement.constrained(frame, to: visible, topPanel: true).origin, CGPoint(x: 100, y: 20))
     }
 
-    func testFitAndHorizontalMirror() {
+    func testAMenuTurnsBackAtTheEdgeOfItsWindow() {
         XCTAssertEqual(LoomMenuPlacement.fit(40, length: 120, limit: 400), 40)
         XCTAssertEqual(LoomMenuPlacement.fit(350, length: 120, limit: 400), 230)
         XCTAssertEqual(LoomMenuPlacement.fit(80, length: 120, limit: 150, margin: 4), 26)
-        let row = CGRect(x: 20, y: 10, width: 200, height: 28)
-        XCTAssertEqual(LoomMenuPlacement.horizontal(14, width: 30, in: row, rightToLeft: false), 34)
-        XCTAssertEqual(LoomMenuPlacement.horizontal(14, width: 30, in: row, rightToLeft: true), 176)
     }
 
     func testFlippedTopPanelContentCentersHorizontally() {

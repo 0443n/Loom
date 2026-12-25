@@ -1136,7 +1136,6 @@ public final class DesktopStage: LoomWindowSystem {
     private func edit(_ input: LoomDocumentTextInput, _ sent: UInt32, range: Range<Int>?, text: String, selected: Range<Int>?) -> Bool {
         let kind = sent == Screen.repeatedText ? 0 : sent, none = NSRange(location: NSNotFound, length: 0), place = range.map { NSRange($0) } ?? none
         let isComposing = input.markedRange.location != NSNotFound
-        if [0, 1, 4].contains(kind), !isComposing, RenderWindows.current.screen?.painter.hostMenu != nil { return false }
         defer {
             inputMethodComposes = input.markedRange.location != NSNotFound
             loom_host_redraw()
@@ -1858,7 +1857,7 @@ public final class DesktopStage: LoomWindowSystem {
         offersInput && LoomPortableInput.shared.offer(Self.pinch(kind, in: window, at: p, by: amount, phase) { _ in })
     }
 
-    private var isCovered: Bool { RenderWindows.current.screen !== screen || screen.painter.menu != nil || screen.painter.hostMenu != nil }
+    private var isCovered: Bool { RenderWindows.current.screen !== screen || screen.painter.menu != nil }
 
     private func pane(at p: CGPoint) -> PaintedPane? {
         guard !panes.isEmpty, !isCovered else { return nil }
@@ -1902,7 +1901,7 @@ public final class DesktopStage: LoomWindowSystem {
     private var offeredKey: Input?
 
     private var typing: (pane: PaintedPane, text: PaneText)? {
-        guard screen.painter.menu == nil, screen.painter.hostMenu == nil, let pane = window.focusTarget as? PaintedPane, pane.window === window, let text = pane.text else { return nil }
+        guard screen.painter.menu == nil, let pane = window.focusTarget as? PaintedPane, pane.window === window, let text = pane.text else { return nil }
         return (pane, text)
     }
 
@@ -1943,7 +1942,7 @@ public final class DesktopStage: LoomWindowSystem {
             defer { publish(edited.input, of: edited.view) }
             return edit(edited.input, kind, range: range, text: text, selected: selected)
         }
-        if asked == 0, kind == 0 || kind == Screen.repeatedText, text.count == 1, screen.painter.menu == nil, screen.painter.hostMenu == nil {
+        if asked == 0, kind == 0 || kind == Screen.repeatedText, text.count == 1, screen.painter.menu == nil {
             let name = text.lowercased()
             if !holdsText, takesKey(name, modifiers: (name == text ? 0 : 1) | (kind == 0 ? 0 : 32)) { return true }
             if let editing { return edit(editing.input, kind, range: nil, text: text, selected: nil) }

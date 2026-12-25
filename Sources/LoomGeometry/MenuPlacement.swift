@@ -10,10 +10,6 @@ public enum LoomMenuPlacement {
         max(margin, at + length <= limit - margin ? at : at - length >= margin ? at - length : limit - length - margin)
     }
 
-    public static func horizontal(_ offset: CGFloat, width: CGFloat, in rect: CGRect, rightToLeft: Bool) -> CGFloat {
-        rightToLeft ? rect.maxX - offset - width : rect.minX + offset
-    }
-
     package static func rootFrame(trigger: CGPoint, button: CGRect?, size: CGSize, bottomAnchor: Bool, rtl: Bool) -> CGRect {
         let origin = button.map { CGPoint(x: $0.minX, y: $0.minY - 5) } ?? trigger
         let x = rtl ? (button?.maxX ?? trigger.x) + 18 - size.width : origin.x - 18

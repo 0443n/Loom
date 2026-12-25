@@ -1452,24 +1452,6 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(scales, [1, 0.5, 1, 1])
     }
 
-    func testASwipeLeavesThePageUnderAQuestionAlone() throws {
-        let root = try startList()
-        try click("first", in: root.document)
-        settle()
-        let page = try XCTUnwrap(navigation.controller as? Page), screen = try XCTUnwrap(page.document.surface as? Screen)
-        func swipe() {
-            for dx in [5, 120, 120] as [Float] { scroll(200, 300, dx, 0, true); draw(after: 0.05) }
-            _ = stage.endScroll(.ended)
-            settle()
-        }
-        XCTAssertTrue(screen.confirm([.string("Delete?"), .string("It can't be undone.")]) { _ in })
-        swipe()
-        XCTAssertTrue(navigation.controller === page, "a question")
-        stage.screen.confirmation?.finish(nil)
-        swipe()
-        XCTAssertTrue(navigation.controller === root)
-    }
-
     private func shown(_ key: String) -> [LoomRecord] {
         guard case let .list(items)? = stage.screen.runtime.value(of: "views") else { return [] }
         return items.compactMap { item in

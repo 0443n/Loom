@@ -96,14 +96,32 @@ final class Documents {
             navigation.push(page.host, moves && !next.reducesMotion)
             add(page)
         case .card:
-            let card = DocumentCard(next)
-            add(card)
-            if drawn { card.present(in: window, animated: moves, scale: scale, time: time) }
+            open(DocumentCard(next), animated: moves)
         case .popover:
             let popover = try DocumentPopover(next, at: origin.frame, anchor: origin.anchor)
             add(popover)
             popover.present(in: window, animated: moves)
             if let pointer, let point = pointer.point, origin.frame?.contains(point) == true { popover.track(pointer) }
+        }
+    }
+
+    private func open(_ card: DocumentCard, animated: Bool) {
+        add(card)
+        if drawn { card.present(in: window, animated: animated, scale: scale, time: time) }
+    }
+
+    func ask(_ question: DocumentQuestion) {
+        let covered = layers
+        covered.forEach { $0.release(except: question.screen) }
+        open(question, animated: !PressFades.areInstant)
+        cover(covered)
+    }
+
+    private func cover(_ covered: [OpenedDocument]) {
+        menu?.close()
+        for screen in [stage.screen] + covered.flatMap(\.screens) {
+            screen.makeWay()
+            screen.exit()
         }
     }
 
@@ -116,11 +134,7 @@ final class Documents {
         let covered = layers
         if kind != .popover || next.meta("acceptsFocus")?.isTruthy == true { layers.forEach { $0.release(except: next) } }
         try open(next, as: kind, at: origin, animated: asPage, goesBack: asPage)
-        menu?.close()
-        for screen in [stage.screen] + covered.flatMap(\.screens) {
-            screen.makeWay()
-            screen.exit()
-        }
+        cover(covered)
     }
 
     private func origin(in opener: OpenedDocument, of document: Screen) -> (frame: CGRect?, anchor: DocumentPopover.Anchor?) {
@@ -154,6 +168,7 @@ final class Documents {
     }
 
     private func makeWay() {
+        while let question = top as? DocumentQuestion, close(question, animated: false) {}
         menu?.close()
         for screen in [stage.screen] + layers.flatMap(\.screens) { screen.makeWay() }
     }

@@ -1571,7 +1571,7 @@ final class FieldTests: XCTestCase {
         XCTAssertEqual(window.accessNodes().map(\.label), ["Note"])
         window.down(try point(child, field, on: 1), button: 1, clicks: 1, modifiers: 0)
         XCTAssertNotNil(child.openMenu)
-        window.confirm([.null, .string("Sure?")]) { _ in }
+        window.makeWay()
         XCTAssertNil(child.openMenu)
     }
 

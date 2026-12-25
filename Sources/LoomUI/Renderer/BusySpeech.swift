@@ -37,8 +37,7 @@ struct BusySpeech {
 
 extension Screen {
     private func isCovered(readsSensitive: Bool) -> Bool {
-        guard top.confirmation == nil else { return true }
-        return sequence(first: self, next: \.parent).contains { screen in
+        sequence(first: self, next: \.parent).contains { screen in
             screen.isWithheld(readsSensitive) || screen.hosting.map { LoomFocusTraversal.isWithheld($0.element, readsSensitive: readsSensitive) } ?? false
         }
     }
