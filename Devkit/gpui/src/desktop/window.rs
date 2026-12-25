@@ -2,10 +2,10 @@ use super::{access, drag_out, drops, field, glass, glide::{Glide, Momentum}, hel
 #[cfg(target_os = "linux")]
 use super::webkit;
 use gpui::{
-    App, AppContext, Bounds, ClipboardItem, Context, FocusHandle, InteractiveElement, IntoElement,
+    App, AppContext, AsyncApp, Bounds, ClipboardItem, Context, FocusHandle, InteractiveElement, IntoElement,
     KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Render, ScrollDelta, ScrollEvent, Styled, Subscription, TaskExt, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowKind, WindowOptions, Pixels, canvas, div, px, size,
+    ParentElement, Render, ScrollDelta, ScrollEvent, Styled, Subscription, Task, TaskExt, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowHandle, WindowKind, WindowOptions, Pixels, canvas, div, px, size,
 };
 use futures::{StreamExt, channel::mpsc::UnboundedSender};
 use safer_ffi::prelude::*;
@@ -1086,17 +1086,25 @@ pub(super) fn open_asked(cx: &mut App) {
             Some((frame, kind)) => floating_options(frame, kind),
             None => options(asked.id, asked.title, place::extent(asked.width, asked.height), near, cx),
         };
-        let made = cx.open_window(options, move |window, cx| cx.new(|cx| pane_view(asked.id, window, cx)));
-        cx.spawn(async move |cx| {
-            let made = made.await;
-            cx.update(|cx| match made {
-                Ok(_) => change_windows(cx),
-                Err(_) => panes::failed(asked.id),
-            });
-            made.map(|_| ())
-        })
-        .detach_and_log_err(cx);
+        let window = cx.open_window(options, move |window, cx| cx.new(|cx| pane_view(asked.id, window, cx)));
+        await_later(asked.id, window, cx);
     }
+}
+
+fn await_later(id: u32, window: Task<gpui::Result<WindowHandle<Screen>>>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let window = opened(window, cx).await;
+        cx.update(|cx| {
+            if window.is_some() {
+                return change_windows(cx);
+            }
+            panes::failed(id);
+            if panes::windows().is_empty() && !panes::is_opening() {
+                refuse(cx);
+            }
+        });
+    })
+    .detach();
 }
 
 fn floating_options(frame: Bounds<Pixels>, kind: WindowKind) -> WindowOptions {
@@ -1125,6 +1133,25 @@ fn options(id: u32, title: String, extent: gpui::Size<Pixels>, near: Option<gpui
     }
 }
 
+thread_local! {
+    static REFUSED: Cell<bool> = const { Cell::new(false) };
+}
+
+async fn opened(window: Task<gpui::Result<WindowHandle<Screen>>>, cx: &mut AsyncApp) -> Option<WindowHandle<Screen>> {
+    let window = match cx.update(|cx| cx.compositor_name()) {
+        "headless" if std::env::var_os("GPUI_HEADLESS").is_none() => {
+            Err("there is no display, neither WAYLAND_DISPLAY nor DISPLAY names one".to_owned())
+        }
+        _ => window.await.map_err(|error| format!("{error:#}")),
+    };
+    window.inspect_err(|reason| eprintln!("Loom window: {reason}")).ok()
+}
+
+fn refuse(cx: &mut App) {
+    REFUSED.set(true);
+    cx.quit();
+}
+
 #[ffi_export]
 pub fn loom_host_run(
     title: char_p::Ref<'_>,
@@ -1140,7 +1167,8 @@ pub fn loom_host_run(
     super::trace::install();
     let title = title.to_str().to_owned();
     let extent = place::extent(width, height);
-    std::panic::catch_unwind(|| {
+    REFUSED.set(false);
+    let ended = std::panic::catch_unwind(|| {
         let platform = gpui_platform::current_platform(false);
         text::install_platform(platform.text_system());
         let app = gpui::Application::with_platform(platform).with_quit_mode(gpui::QuitMode::LastWindowClosed);
@@ -1167,7 +1195,10 @@ pub fn loom_host_run(
             let window = cx.open_window(first, screen);
             let mut ready = futures::stream::select(media::notify().map(|_| false), signals().map(|_| true));
             cx.spawn(async move |cx| {
-                let window = window.await?;
+                let Some(window) = opened(window, cx).await else {
+                    cx.update(refuse);
+                    return Ok(());
+                };
                 window.update(cx, |_, window, _| glass::prepare(window))?;
                 #[cfg(target_os = "linux")]
                 window.update(cx, |_, window, cx| super::activation::follow(window, cx))?;
@@ -1209,8 +1240,8 @@ pub fn loom_host_run(
             .detach_and_log_err(cx);
             cx.activate(true);
         });
-    })
-    .is_ok()
+    });
+    ended.is_ok() && !REFUSED.get()
 }
 
 #[cfg(feature = "capture")]
@@ -1629,6 +1660,8 @@ pub fn loom_host_quit() {
     PENDING.with_borrow_mut(|p| p.quit = true);
 }
 
+#[cfg(all(test, target_os = "linux"))]
+mod start_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod sway_tests;
 #[cfg(all(test, target_os = "linux"))]
