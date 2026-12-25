@@ -788,6 +788,33 @@ final class PortableLoomViewTests: XCTestCase {
         XCTAssertEqual(view.runtime.value(of: "height"), .int(40))
     }
 
+    func testAResizedViewIsLaidOutOnceWhateverItsHostDoesThen() throws {
+        let document = try LoomCompiler.compile("""
+        state height = 20
+        VStack(alignment: .leading, spacing: 0) { Rect().frame(height: height).fillWidth().id("bar") }
+        """)
+        let hosts: [(height: CGFloat, resized: ((LoomView) -> Void)?)] = [
+            (20, nil),
+            (30, { $0.runtime.set("height", .int(30)) }),
+            (40, { view in
+                view.runtime.set("height", .int(40))
+                view.updateNow()
+            }),
+        ]
+        for (height, resized) in hosts {
+            let view = LoomView(document: document, context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 100, height: 100), trust: .app)
+            view.onFrameSizeChange = resized.map { resized in { [unowned view] _, _ in resized(view) } }
+            let bar = try XCTUnwrap(view.element(id: "bar")), passes = view.renderPasses
+            view.frame.size.width = 140
+            XCTAssertEqual(view.renderPasses, passes + 1, "\(height)")
+            XCTAssertEqual(bar.frame.size, CGSize(width: 140, height: height))
+            view.keepsLayoutOnResize = true
+            view.onFrameSizeChange = nil
+            view.frame.size.width = 180
+            XCTAssertEqual(view.renderPasses, passes + 1)
+        }
+    }
+
     func testTheFocusedInputIsTheOneTheViewAnswersWith() throws {
         var changes = 0
         window.onFocusChange = { _ in changes += 1 }

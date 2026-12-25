@@ -1475,8 +1475,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public override func frameSizeDidChange(from previous: CGSize) {
         super.frameSizeDidChange(from: previous)
         runtime.publishViewSize(frame.size)
-        if committed, !keepsLayoutOnResize { updateNow() }
+        let change = LoomSizeChange(keepsLayout: keepsLayoutOnResize, committed: committed, passes: renderPasses)
         onFrameSizeChange?(previous, frame.size)
+        guard committed, !keepsLayoutOnResize, change.needsUpdate(hasHost: onFrameSizeChange != nil, passes: renderPasses) else { return }
+        updateNow()
     }
 
     private static var defaultHostRules: LoomHostRules {
