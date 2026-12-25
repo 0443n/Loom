@@ -1978,6 +1978,13 @@ final class Renderer {
 
     private func snapY(_ y: CGFloat) -> CGFloat { (y * scale).rounded() / scale }
 
+    private var pinnedPart: (views: [Element], dy: CGFloat)?
+
+    private func pinnedOffset(of e: Element, _ offset: CGPoint) -> CGPoint {
+        guard let part = pinnedPart, part.views.contains(where: { $0 === e }) else { return offset }
+        return CGPoint(x: offset.x, y: offset.y + part.dy)
+    }
+
     private func applyPin(_ e: Element, _ pin: (row: Element, dy: CGFloat)?, host: CALayer, offset: CGPoint, visible v: CGRect, forced: Bool = false) {
         let old = e.pinnedRow
         if let o = old?.row, o !== pin?.row {
@@ -1997,11 +2004,19 @@ final class Renderer {
         for c in p.row.children { Renderer.touchTops(c) }
         walkingPin = true
         pinning = true
-        walk(p.row, host: host, offset: CGPoint(x: offset.x, y: offset.y + p.dy), forced: forced, visible: nil, revisit: true)
+        let views = e.pinnedViews
+        if views.first === p.row {
+            walk(p.row, host: host, offset: CGPoint(x: offset.x, y: offset.y + p.dy), forced: forced, visible: nil, revisit: true)
+        } else {
+            pinnedPart = (views, p.dy)
+            walk(p.row, host: host, offset: offset, forced: forced, visible: nil, revisit: true)
+            pinnedPart = nil
+            setPinnedZ(p.row, 0)
+        }
+        for view in views { setPinnedZ(view, 1) }
         pinning = false
         walkingPin = false
-        setPinnedZ(p.row, 1)
-        if let sl = scrollLayer, sl.content === host, !sl.counterKeys.isEmpty { sl.syncPinned(Renderer.topLayers(p.row), unpinned: []) }
+        if let sl = scrollLayer, sl.content === host, !sl.counterKeys.isEmpty { sl.syncPinned(views.flatMap(Renderer.topLayers), unpinned: []) }
     }
 
     private func updateStickyPins(in list: Element, scroll: ScrollLayer, visible: CGRect) {
@@ -2354,7 +2369,7 @@ final class Renderer {
                         if e.isLazy, revisit, !forced, visible != nil, skipsUnchangedLazyCell(c, rows: e, keep: e.renderedRange) {
                             counters.skippedRevisits &+= 1
                         } else {
-                            walk(c, host: host, offset: offset, forced: forced || (pagers && createsPage(c)), visible: visible, revisit: revisit, shallow: shallow, cull: cull)
+                            walk(c, host: host, offset: walkingPin ? pinnedOffset(of: c, offset) : offset, forced: forced || (pagers && createsPage(c)), visible: visible, revisit: revisit, shallow: shallow, cull: cull)
                         }
                     }
                     i += 1
