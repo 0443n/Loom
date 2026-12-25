@@ -1,7 +1,10 @@
 import Foundation
 
 public struct LoomShaderTextureSpec: Equatable {
-    public enum Source: Equatable {
+    public static let sideLimit = LoomTexturePixels.shaderSideLimit
+    public static let pixelLimit = LoomTexturePixels.shaderPixelLimit
+
+    public enum Source: Hashable {
         case asset(String)
         case noise(UInt32, Int, Int)
         case element(String)
@@ -9,8 +12,17 @@ public struct LoomShaderTextureSpec: Equatable {
         case values([Float], Int, Int)
     }
 
-    public enum Wrap: String {
+    public enum Wrap: String, CaseIterable {
         case clamp, `repeat`, mirror, zero
+
+        public var rawIndex: UInt32 {
+            switch self {
+            case .clamp: return 0
+            case .repeat: return 1
+            case .mirror: return 2
+            case .zero: return 3
+            }
+        }
     }
 
     public enum Filter: String {
@@ -20,13 +32,14 @@ public struct LoomShaderTextureSpec: Equatable {
     public let source: Source
     public let wrap: Wrap
     public let filter: Filter
+    public let columns: Int
+    public let rows: Int
     public var mipmapped: Bool { filter == .trilinear }
+    public var linear: Bool { filter != .nearest }
     public var asset: String? {
         guard case let .asset(name) = source else { return nil }
         return name
     }
-    public var columns = 1
-    public var rows = 1
 
     public init?(_ value: Value) {
         guard case let .record(fields) = value else { return nil }
@@ -34,8 +47,9 @@ public struct LoomShaderTextureSpec: Equatable {
             guard let list = grid.asList, list.count == 2,
                   let c = list[0].asDouble.flatMap(Int.init(exactly:)), let r = list[1].asDouble.flatMap(Int.init(exactly:)),
                   let layout = LoomShaderInstanceGrid(columns: c, rows: r) else { return nil }
-            columns = layout.columns
-            rows = layout.rows
+            (columns, rows) = (layout.columns, layout.rows)
+        } else {
+            (columns, rows) = (1, 1)
         }
         guard let wrap = Wrap(rawValue: fields["wrap"]?.asString ?? "clamp"),
               let filter = Filter(rawValue: fields["filter"]?.asString ?? "linear") else { return nil }
@@ -75,6 +89,10 @@ public struct LoomShaderTextureSpec: Equatable {
         }
     }
 
+    public static func valid(_ width: Int, _ height: Int) -> Bool {
+        LoomTexturePixels.validShaderSize(width, height)
+    }
+
     public static func noise(seed: UInt32, count: Int) -> [UInt8] {
         var rng = seed
         return (0..<count).map { _ in
@@ -83,8 +101,8 @@ public struct LoomShaderTextureSpec: Equatable {
         }
     }
 
-    public static func valid(_ width: Int, _ height: Int) -> Bool {
-        LoomTexturePixels.validShaderSize(width, height)
+    public static func noiseFloats(seed: UInt32, count: Int) -> [Float] {
+        noise(seed: seed, count: count).map { Float($0) / 255 }
     }
 
     public static func list(_ value: Value) -> [Self]? {

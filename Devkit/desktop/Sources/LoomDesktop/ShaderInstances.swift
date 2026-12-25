@@ -2,24 +2,6 @@ import CLoomHost
 import Foundation
 import LoomCore
 
-struct InstanceAsset {
-    let name: String
-    let columns: Int
-    let rows: Int
-    let linear: Bool
-
-    init?(_ fields: LoomRecord) {
-        guard let spec = LoomShaderTextureSpec(.record(fields)),
-              case let .asset(asset) = spec.source,
-              spec.wrap == .clamp,
-              spec.filter != .trilinear else { return nil }
-        name = asset
-        columns = spec.columns
-        rows = spec.rows
-        linear = spec.filter == .linear
-    }
-}
-
 struct InstanceImage: Hashable {
     let id: UInt32
     let stamp: UInt32
@@ -50,7 +32,7 @@ final class ShaderInstances {
     private var own = false
     private var targets: [LoomShaderInstanceSpec] = []
     private var glyphs: LoomGlyphAtlasSpec?
-    private var asset: InstanceAsset?
+    private var asset: LoomShaderTextureSpec?
     private lazy var clock = ShaderTime()
     private var names = Set<String>()
     private var previous = 0.0
@@ -66,7 +48,7 @@ final class ShaderInstances {
             guard trusted, let inputs = textures.asList, inputs.count <= (own ? 2 : 1) else { return [] }
             if own {
                 if case let .record(input)? = inputs.first {
-                    if input["glyphs"] == nil { asset = InstanceAsset(input) } else { glyphs = Self.glyphs(input) }
+                    if input["glyphs"] == nil { asset = Self.asset(input) } else { glyphs = Self.glyphs(input) }
                 }
             } else if let value = inputs.first {
                 guard name != "quad", case let .record(input) = value else { return [] }
@@ -75,7 +57,7 @@ final class ShaderInstances {
                     glyphs = spec
                     names = Set(spec.glyphs)
                 } else {
-                    guard let image = InstanceAsset(input) else { return [] }
+                    guard let image = Self.asset(input) else { return [] }
                     asset = image
                 }
             }
@@ -85,9 +67,15 @@ final class ShaderInstances {
         return LoomShaderInstanceSpec.list(fields["instances"] ?? .null, limit: limit) ?? []
     }
 
+    static func asset(_ fields: LoomRecord) -> LoomShaderTextureSpec? {
+        guard let spec = LoomShaderTextureSpec(.record(fields)), spec.asset != nil, spec.wrap == .clamp, !spec.mipmapped else { return nil }
+        return spec
+    }
+
     private static func glyphs(_ input: LoomRecord) -> LoomGlyphAtlasSpec? {
-        guard input["filter"] ?? "linear" == "linear", input["wrap"] ?? "clamp" == "clamp" else { return nil }
-        return LoomGlyphAtlasSpec(input)
+        guard let spec = LoomShaderTextureSpec(.record(input)), spec.wrap == .clamp, spec.filter == .linear,
+              case let .glyphs(atlas) = spec.source else { return nil }
+        return atlas
     }
 
     private func update(_ e: Element, _ fields: LoomRecord, _ painter: Painter) {
@@ -130,14 +118,14 @@ final class ShaderInstances {
             let running = own && !painter.reducesMotion && fields["animated"]?.isTruthy == true
             let ticking = clock.sample(fields["clock"] ?? .null, running: running, in: painter)
             let seconds = Float(clock.seconds.truncatingRemainder(dividingBy: 3600))
-            let host = asset.flatMap { painter.images.host?($0.name, bounds.size) }
-            if let asset {
-                if let host { painter.recordPicture(host.id, hosted: (asset.name, bounds.size)) }
+            let host = asset?.asset.flatMap { painter.images.host?($0, bounds.size) }
+            if let name = asset?.asset {
+                if let host { painter.recordPicture(host.id, hosted: (name, bounds.size)) }
                 else { painter.spoil() }
             }
             if let next = host?.next { painter.pace(next) }
             let atlas = glyphs.flatMap { painter.portableFills.atlases.atlas($0, scale: CGFloat(c.scale), in: painter) }
-            let image = host?.id ?? asset.flatMap { painter.images.picture($0.name) }
+            let image = host?.id ?? asset?.asset.flatMap { painter.images.picture($0) }
             let drawn = painter.portableFills.records(name, targets: targets, positions: motion.shown, asset: asset, image: image.map(InstanceImage.init), atlas: atlas, passes: passes,
                                                       for: e, size: bounds.size, magnitude: Double(c.t.magnitude * c.scale), arguments: arguments,
                                                       time: seconds, moving: ticking || motion.isMoving || host?.next != nil, turn: turn)
