@@ -1340,6 +1340,39 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(heard, 1)
     }
 
+    func testEscapeCancelsADragBeforeTheHostedPageGoesBack() throws {
+        let root = try startList()
+        let source = """
+        state on = false
+        state moves = 0
+        VStack(spacing: 0, alignment: .leading) {
+            Toggle(isOn: $on).id("toggle")
+            for row in ["a", "b", "c"] key row { Rect().frame(width: 200, height: 40).onTap {}.id(row) }.onMove { moves = moves + 1 }
+        }
+        """
+        let page = Page("Rows", try LoomCompiler.compile(source), context(.standard))
+        navigation.push(page)
+        settle()
+        let screen = try XCTUnwrap(page.document.surface as? Screen), escape = UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: "escape")))
+        func drag(_ id: String, _ dx: CGFloat, _ dy: CGFloat, isActive: () -> Bool) throws {
+            let p = try screen.tapPoint(id), end = CGPoint(x: p.x + dx, y: p.y + dy)
+            mouse(1, Float(p.x), Float(p.y), 0, 1, 0)
+            mouse(0, Float(end.x), Float(end.y), 1, 1, 0)
+            XCTAssertTrue(isActive(), id)
+            key(0, escape, 0)
+            XCTAssertFalse(isActive(), id)
+            mouse(2, Float(end.x), Float(end.y), 0, 1, 0)
+            settle()
+            XCTAssertTrue(navigation.controller === page, id)
+        }
+        try drag("toggle", 14, 0) { screen.painter.toggleDrag != nil }
+        try drag("a", 0, 60) { screen.reorder?.drag.isActive == true }
+        XCTAssertEqual([page.document.runtime.value(of: "on"), page.document.runtime.value(of: "moves")], [.bool(false), .int(0)])
+        key(0, escape, 0)
+        settle()
+        XCTAssertTrue(navigation.controller === root)
+    }
+
     func testEscapeAndASwipeGoBackAndAShortSwipeDoesNot() throws {
         let root = try startList()
         try click("first", in: root.document)

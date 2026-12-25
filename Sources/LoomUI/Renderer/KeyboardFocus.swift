@@ -17,8 +17,10 @@ extension Screen {
         focused.flatMap { LoomFocusTraversal.ring(around: $0, in: runtime) { self.stableWindow($0).bounds(CGRect(origin: .zero, size: $0.frame.size)) } }
     }
 
+    public func cancelDrag() -> Bool { cancelTextDrag() || cancelReorder() || cancelToggle() }
+
     public func endsOwnStep() -> Bool {
-        cancelTextDrag() || cancelReorder() || cancelToggle() || closeSwipes() || operate("escape")
+        cancelDrag() || closeSwipes() || operate("escape")
     }
 
     func operate(_ name: String) -> Bool {

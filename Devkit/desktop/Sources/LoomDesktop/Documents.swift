@@ -224,6 +224,8 @@ final class Documents {
         return popover.screen.takes("escape", modifiers: modifiers) || close(popover)
     }
 
+    func contentTakesEscape() -> Bool { !stage.isTyping && !stage.screen.editing && stage.screen.takes("escape", modifiers: 0) }
+
     func takesTab(_ modifiers: UInt32) -> Bool {
         guard modifiers & 30 == 0, let page = top as? DocumentPage, let sections = page.sections, !stage.screen.keepsShortcuts else { return false }
         return sections.selectNext()

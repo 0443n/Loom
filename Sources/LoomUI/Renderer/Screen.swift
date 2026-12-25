@@ -3859,7 +3859,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return loom_host_redraw()
         }
         if painter.menu == nil, openMenu != nil { return top.key(name, modifiers: modifiers) }
-        if name == "escape", cancelTextDrag() || cancelReorder() || cancelToggle() { return }
+        if name == "escape", cancelDrag() { return }
         let extending = modifiers & 1 != 0, command = modifiers & 16 != 0, word = modifiers & 4 != 0 || (modifiers & 2 != 0 && modifiers & 16 != 0)
         loom_host_redraw()
         if let action = painter.menu?.press(Self.documented[name]) {

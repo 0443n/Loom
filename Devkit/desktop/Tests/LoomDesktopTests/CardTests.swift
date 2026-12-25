@@ -209,6 +209,14 @@ final class CardTests: DocumentsCase {
         XCTAssertEqual(Desktop.layers.map { $0.screen.runtime.value(of: "sent") }, [.int(2), .int(0)])
     }
 
+    func testAModalTakesEscapeBeforeItCloses() throws {
+        _ = try openModal("state text = \"\"\non key(name) { text = name }\nRect().frame(height: 60)")
+        try press("escape")
+        XCTAssertEqual(top?.runtime.value(of: "text"), .string("escape"))
+        XCTAssertNotNil(Desktop.card)
+        XCTAssertEqual(page?.runtime.value(of: "keys"), .int(0))
+    }
+
     func testEscapeLeavesAFieldAndThenClosesTheModal() throws {
         _ = try openModal("state text = \"\"\nVStack { TextField(\"Text\", text: $text).id(\"field\") }")
         try tap("field")
