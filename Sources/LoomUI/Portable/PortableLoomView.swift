@@ -660,7 +660,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         isUpdating = false
         renderPasses += 1
         LoomHostMotion.requestFrame()
-        onHostLayout?()
+        layOutHost()
         plugins.forEach { $0.didRender(self) }
         onUpdate?(metrics)
         if surface.session.listsChanged {
@@ -681,6 +681,15 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             guard runtime.publishGeometry(feedback: .heldUntilSettled) || surface.session.runAppearanceHandlers() else { return }
             layOut()
         }
+    }
+
+    private var laysOutHost = false
+
+    private func layOutHost() {
+        guard !laysOutHost else { return }
+        laysOutHost = true
+        onHostLayout?()
+        laysOutHost = false
     }
 
     public func updateNow(quietAppears: Bool) {
