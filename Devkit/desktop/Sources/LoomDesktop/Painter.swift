@@ -958,9 +958,9 @@ final class Painter {
         if let offset = moving?.offset { canvas.t = canvas.t.moved(Double(offset.x), Double(offset.y)) }
         if raisedTabs == nil, let tabs, e === tabs.container, e !== tabs.group { drawMarker(tabs, canvas.moved(Double(e.frame.minX), Double(e.frame.minY), opacity: 1)) }
         let leaf = !e.hasChildren
-        let (shown, wakesUnlessCulled) = oldSide(e).map { ($0, false) } ?? animated(e, deferringWake: leaf)
+        let (shown, wakeUnlessCulled) = oldSide(e).map { ($0, nil) } ?? animated(e, deferringWake: leaf)
         var culled = false
-        defer { if wakesUnlessCulled, !culled { again(1.0 / 60) } }
+        defer { if let wakeUnlessCulled, !culled { again(wakeUnlessCulled) } }
         let swipe = swipes.swipe(e), tab = tabs?.pose(of: e, at: time), pin = rowPins?.pose(of: e, at: time)
         if tab?.moves == true || pin?.moves == true { again(1.0 / 60) }
         if look.oneSided, (shown?.turn ?? Turn(e)).facesAway { return }
@@ -1464,22 +1464,23 @@ final class Painter {
 
     func animated(_ e: Element) -> Moving? { animated(e, deferringWake: false).look }
 
-    private func animated(_ e: Element, deferringWake: Bool) -> (look: Moving?, wakesUnlessCulled: Bool) {
+    private func animated(_ e: Element, deferringWake: Bool) -> (look: Moving?, wakeUnlessCulled: Double?) {
         animations.follow(e)
-        guard animations.covers(e), !isFixture || e.style.scrub != nil else { return (nil, false) }
+        guard animations.covers(e), !isFixture || e.style.scrub != nil else { return (nil, nil) }
         let rest = rest(of: e), known = animations.known(e)
-        if animations.rests(known, rest) { return (nil, false) }
+        if animations.rests(known, rest) { return (nil, nil) }
         let shown = animations.shown(e, known, rest, palette: palette, reduced: reducesMotion) { model(e) }
         guard shown.running || e.style.scrub != nil || shown.look.revealMask != nil || shown.look.rectMask != nil || shown.look.reveal != nil else {
             animations.settle(e, rest)
-            return (nil, false)
+            return (nil, nil)
         }
         animations.play(e, rest, opacity: shown.look.opacity)
         if shown.running, !animations.stands(e) {
-            if deferringWake, animations.canSleepWhenCulled(e) { return (shown.look, true) }
-            again(1.0 / 60)
+            let wake = max(1.0 / 60, animations.pause(of: e) ?? 0)
+            if deferringWake, animations.canSleepWhenCulled(e) { return (shown.look, wake) }
+            again(wake)
         }
-        return (shown.look, false)
+        return (shown.look, nil)
     }
 
     func shown(_ e: Element) -> (look: Shown, running: Bool) {

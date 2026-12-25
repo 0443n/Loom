@@ -541,6 +541,7 @@ private final class DesktopKeyframes {
     let path: PathTrack?
     let source: LoomKeyframes
     let onlyOpacityAndRectMask: Bool
+    private let onlyNumbers: Bool
     let clock: LoomKeyframeClock
     let tracks: [String: LoomKeyframeTrack]
     let fill: KeyframeFill?
@@ -612,10 +613,22 @@ private final class DesktopKeyframes {
             }
         }
         tracks = channels
+        onlyNumbers = !k.sampled && k.timeline == nil && k.colors.isEmpty && k.lists.isEmpty && k.params.isEmpty && k.events.isEmpty &&
+            k.values.keys.allSatisfy { channels[$0] != nil }
         letters = LetterTrack(k, for: element, isSampled: isSampled, y: channels["y"])
     }
 
     func isPlayed(at now: Double) -> Bool { clock.progress(at: now) == nil && retiming?.isRunning != true }
+
+    func rest(at now: Double) -> Double? {
+        guard onlyNumbers, let progress = clock.progress(at: now) else { return nil }
+        var end = 1.0
+        for track in tracks.values {
+            guard let rest = track.rest(from: progress) else { return nil }
+            end = min(end, rest)
+        }
+        return clock.wait(for: end, at: now)
+    }
 
     func apply(_ e: Element, to look: inout Shown, palette: Palette, at now: Double, host: Double, ends: Bool) -> Bool {
         let scrub = e.style.scrub.map { Double($0) }, own = scrub ?? clock.progress(at: now)
@@ -1071,6 +1084,11 @@ final class Animations {
     func canSleepWhenCulled(_ e: Element) -> Bool {
         guard let motion = found(e), !motion.running, motion.settling == nil else { return false }
         return motion.frames?.onlyOpacityAndRectMask == true
+    }
+
+    func pause(of e: Element) -> Double? {
+        guard timed.isEmpty, lag == 0, let motion = motions[ObjectIdentifier(e)], !motion.running, motion.settling == nil else { return nil }
+        return motion.frames?.rest(at: time)
     }
 
     func settle(_ e: Element, _ rest: Rest) {
