@@ -754,7 +754,9 @@ final class DesktopStageTests: XCTestCase {
         var view: LoomPlatformView { document }
         var modalFrame = CGRect(x: 0, y: 0, width: 200, height: 120)
         var modalSize = CGSize(width: 200, height: 120)
-        let modalTraits = LoomDocumentModal.Traits(), modalCornerRadius: CGFloat = 10, modalBackgroundColor: LoomColor? = nil
+        let modalCornerRadius: CGFloat = 10, modalBackgroundColor: LoomColor? = nil
+        var modalTraits = LoomDocumentModal.Traits()
+        weak var filling: LoomDocumentModal?
 
         init(_ document: LoomView, _ chrome: Document) {
             (self.document, self.chrome) = (document, chrome)
@@ -770,7 +772,7 @@ final class DesktopStageTests: XCTestCase {
         func modalDidAppear(_ animated: Bool) {}
         func modalWillDisappear() {}
         func modalDidDisappear() {}
-        func modalMeasure(_ size: CGSize) {}
+        func modalMeasure(_ size: CGSize) { filling?.resize(to: size, animated: false) }
         func modalLayout(_ frame: CGRect, duration: Double?, curve: String) { document.frame = frame }
         func modalDidResize(_ size: CGSize, animated: Bool) {}
         func modalPerform(_ action: String, _ arguments: [Value], in modal: LoomDocumentModal) -> LoomDocumentModal.KeyResult? {
@@ -815,6 +817,25 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertFalse(stage.screen.nestedScreens.contains { $0 === button.surface })
         XCTAssertTrue(modal.isClosing)
         XCTAssertNil(button.window)
+    }
+
+    func testAModalShownBeforeTheFirstFrameFillsTheWindowWithItsContent() throws {
+        _ = try startList()
+        let content = LoomView(document: try LoomCompiler.compile("Text(\"Scan\").id(\"scan\")"), context: context(.standard), trust: .app, rendersInitially: false)
+        let card = Card(content, try LoomCompiler.compile(Self.chrome))
+        card.modalTraits.dynamicSize = true
+        Desktop.drawsFrames = false
+        let modal = LoomDocumentModal(content: card, window: window, animated: false)
+        card.filling = modal
+        content.frame = window.root.bounds
+        modal.show()
+        XCTAssertEqual(content.frame, window.root.bounds)
+        Desktop.drawsFrames = true
+        settle()
+        XCTAssertEqual(content.frame, window.root.bounds)
+        XCTAssertGreaterThan(content.rect(of: try XCTUnwrap(content.element(id: "scan"))).height, 0)
+        XCTAssertEqual(modal.size, window.root.bounds.size)
+        modal.dismiss(.noneDelayed(duration: 0))
     }
 
     private static let growing = """
