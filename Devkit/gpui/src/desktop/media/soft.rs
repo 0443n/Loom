@@ -1,5 +1,6 @@
 use super::super::{
     blur::{self, blur},
+    image_cache::sweep_vec,
     stage::{self, corners, rect},
 };
 use super::{Decoded, Draw, Job, Media, Pixmap, STORE, frame, playback_tick, prepare, submit};
@@ -57,20 +58,7 @@ impl Media {
 
     pub(super) fn retire_soft(&mut self, retired: &mut Vec<Arc<RenderImage>>) {
         self.soft.retain_mut(|soft| {
-            let mut keep = 0;
-            let len = soft.images.len();
-            for index in 0..len {
-                if soft.images[index].used {
-                    soft.images[index].used = false;
-                    if keep != index {
-                        soft.images.swap(keep, index);
-                    }
-                    keep += 1;
-                }
-            }
-            for known in soft.images.drain(keep..) {
-                retired.push(known.image);
-            }
+            sweep_vec(&mut soft.images, |known| std::mem::take(&mut known.used), |known| retired.push(known.image));
             !soft.images.is_empty()
         });
     }

@@ -14,63 +14,6 @@ fn mix(base: [f32; 4], delta: [f32; 4], f: f32) -> [f32; 4] {
     ]
 }
 
-#[cfg(any(feature = "desktop", test))]
-#[inline(always)]
-fn lerp_stops(lo: &Stop, hi: &Stop, t: f32) -> [f32; 4] {
-    let f = (t - lo.location) / (hi.location - lo.location);
-    let delta = [
-        hi.color[0] - lo.color[0],
-        hi.color[1] - lo.color[1],
-        hi.color[2] - lo.color[2],
-        hi.color[3] - lo.color[3],
-    ];
-    mix(lo.color, delta, f)
-}
-
-#[cfg(any(feature = "desktop", test))]
-pub(crate) fn interpolate(stops: &[Stop], t: f32) -> [f32; 4] {
-    let len = stops.len();
-    if len == 1 {
-        return stops[0].color;
-    }
-    if len == 2 {
-        let lo = &stops[0];
-        let hi = &stops[1];
-        return if t < hi.location {
-            if lo.location <= t {
-                lerp_stops(lo, hi, t)
-            } else {
-                lo.color
-            }
-        } else if hi.location <= t {
-            hi.color
-        } else {
-            lo.color
-        };
-    }
-    let first = &stops[0];
-    if first.location <= t {
-        let last = &stops[len - 1];
-        if last.location <= t {
-            return last.color;
-        }
-        let inner = &stops[1..len - 1];
-        let offset = if inner.len() <= 16 {
-            let mut i = 0;
-            while i < inner.len() && inner[i].location <= t {
-                i += 1;
-            }
-            i
-        } else {
-            inner.partition_point(|s| s.location <= t)
-        };
-        lerp_stops(&stops[offset], &stops[offset + 1], t)
-    } else {
-        first.color
-    }
-}
-
-#[cfg(any(test, all(target_os = "macos", has_effects)))]
 mod sampler {
     use super::{Stop, mix};
 
@@ -308,7 +251,6 @@ mod sampler {
     }
 }
 
-#[cfg(any(test, all(target_os = "macos", has_effects)))]
 pub(crate) use sampler::{Eval, Sampler, SamplerBuilder};
 
 #[cfg(test)]
@@ -426,9 +368,41 @@ mod tests {
             let mut sampler = builder.finish().unwrap();
             for &t in &ts {
                 let expected = reference_interpolate(stops, t);
-                assert_same_bits(interpolate(stops, t), expected);
                 assert_same_bits(sample_with(&mut sampler, t), expected);
             }
         }
+    }
+
+    #[test]
+    fn sampler_builder_selects_each_variant() {
+        let build = |stops: &[Stop]| {
+            let mut builder = SamplerBuilder::default();
+            for &s in stops {
+                builder.push(s);
+            }
+            builder.finish()
+        };
+        assert!(build(&[]).is_none());
+        assert!(matches!(build(&[stop(0.3, 0xff102080)]), Some(Sampler::Constant(_))));
+        assert!(matches!(
+            build(&[stop(0., 0xff102080), stop(1., 0xff102080)]),
+            Some(Sampler::Constant(_))
+        ));
+        assert!(matches!(
+            build(&[stop(0.5, 0xff0000ff), stop(0.5, 0x0000ffff)]),
+            Some(Sampler::Step(_))
+        ));
+        assert!(matches!(
+            build(&[stop(0., 0xff0000ff), stop(1., 0x0000ffff)]),
+            Some(Sampler::Unit(_))
+        ));
+        assert!(matches!(
+            build(&[stop(0.2, 0xff0000ff), stop(0.8, 0x0000ffff)]),
+            Some(Sampler::Single(_))
+        ));
+        assert!(matches!(
+            build(&[stop(0., 0xff0000ff), stop(0.5, 0x00ff00ff), stop(1., 0x0000ffff)]),
+            Some(Sampler::Many(_))
+        ));
     }
 }

@@ -1,6 +1,9 @@
-use super::super::stage::snapped;
-use gpui::{Along, Axis, BgraImage, Bounds, DevicePixels, ImageFrame, Pixels, RenderImage, Size, Window, point, px};
-use std::{ops::Range, sync::Arc, time::Duration};
+use super::super::{
+    image_cache::{premultiplied, sweep_vec},
+    stage::snapped,
+};
+use gpui::{Along, Axis, Bounds, DevicePixels, Pixels, RenderImage, Size, Window, point, px};
+use std::{ops::Range, sync::Arc};
 
 const LEAST_PIXELS: usize = 1 << 14;
 const MOST_PIXELS: usize = 1 << 22;
@@ -114,8 +117,7 @@ impl Held {
         let texels: Vec<_> = texels.iter().map(|texel| u32::from_le_bytes(*texel)).collect();
         let width = self.source.size(0).width.0 as usize;
         let [across, down] = self.spans.each_ref().map(|span| span.seen.len() as u32);
-        let image = BgraImage::keep_premultiplied(across, down, enlarge(&texels, width, &self.spans)).ok()?;
-        Some(Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }])))
+        premultiplied(across, down, enlarge(&texels, width, &self.spans))
     }
 }
 
@@ -127,13 +129,7 @@ pub struct Enlarged {
 
 impl Enlarged {
     pub fn sweep(&mut self, retired: &mut Vec<Arc<RenderImage>>) {
-        self.held.retain_mut(|held| {
-            let painted = std::mem::take(&mut held.painted);
-            if !painted {
-                retired.extend(held.image.take());
-            }
-            painted
-        });
+        sweep_vec(&mut self.held, |held| std::mem::take(&mut held.painted), |held| retired.extend(held.image));
     }
 
     pub fn find(&mut self, source: &Arc<RenderImage>, bounds: Bounds<Pixels>, image: Bounds<Pixels>, window: &Window) -> Option<(Bounds<Pixels>, Arc<RenderImage>)> {
@@ -194,8 +190,7 @@ mod tests {
     }
 
     fn picture(width: u32, height: u32, bytes: Vec<u8>) -> Arc<RenderImage> {
-        let image = BgraImage::from_bgra(width, height, bytes).unwrap();
-        Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }]))
+        crate::desktop::image_cache::straight(width, height, bytes).unwrap()
     }
 
     fn area([x, y, width, height]: [f32; 4]) -> Bounds<Pixels> {

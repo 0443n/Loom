@@ -65,11 +65,7 @@ pub fn loom_image_visible(id: u32) -> bool {
 }
 
 fn image_from_bgra(bgra: &[u8], width: u32) -> Option<Media> {
-    let row = width as usize * 4;
-    if row == 0 || bgra.is_empty() || !bgra.len().is_multiple_of(row) {
-        return None;
-    }
-    let height = u32::try_from(bgra.len() / row).ok()?;
+    let height = super::super::image_cache::bgra_height(width, bgra, usize::MAX)?;
     let pixels = Pixmap::from_bgra(width, height, bgra.to_vec())?;
     Some(Media { size: (width, height), pixels: Some(pixels), ..Media::default() })
 }

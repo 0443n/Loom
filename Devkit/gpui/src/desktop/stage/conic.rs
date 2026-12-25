@@ -1,8 +1,11 @@
-use super::{KeyHasher, Shape, Stop, corners, keep_thin, media, rect, snapped, stage};
-use crate::gradient::{self, interpolate};
-use gpui::{ImageFrame, RenderImage, Rgba};
+use super::{Shape, Stop, corners, keep_thin, media, rect, snapped, stage};
+use crate::{
+    desktop::image_cache::{FrameBuckets, mix_word, straight},
+    gradient::{self, Eval, Sampler, SamplerBuilder},
+};
+use gpui::{RenderImage, Rgba};
 use safer_ffi::prelude::*;
-use std::{collections::HashMap, f32::consts::TAU, hash::BuildHasherDefault, sync::Arc, time::Duration};
+use std::{f32::consts::TAU, sync::Arc};
 
 const MAX_SIDE: f32 = 2048.;
 const MAX_IMAGE_PIXELS: u32 = 1 << 20;
@@ -47,19 +50,17 @@ fn dimensions(w: f32, h: f32) -> Option<[u32; 2]> {
 }
 
 fn hash_conic(size: [u32; 2], geometry: [u32; 17], transformed: bool, stops: &[Stop]) -> u64 {
-    const K: u64 = 0x517c_c1b7_2722_0a95;
-    let mut h = ((u64::from(size[0]) << 32) | u64::from(size[1])).wrapping_mul(K);
-    h = (h.rotate_left(5) ^ u64::from(transformed)).wrapping_mul(K);
+    let mut h = ((u64::from(size[0]) << 32) | u64::from(size[1])).wrapping_mul(0x517c_c1b7_2722_0a95);
+    h = mix_word(h, u64::from(transformed));
     for word in geometry {
-        h = (h.rotate_left(5) ^ u64::from(word)).wrapping_mul(K);
+        h = mix_word(h, u64::from(word));
     }
     let mut previous = 0_f32;
     for &(at, color) in stops {
         previous = at.clamp(previous, 1.);
-        let packed = (u64::from(previous.to_bits()) << 32) | u64::from(u32::from(Rgba::from(color)));
-        h = (h.rotate_left(5) ^ packed).wrapping_mul(K);
+        h = mix_word(h, (u64::from(previous.to_bits()) << 32) | u64::from(u32::from(Rgba::from(color))));
     }
-    h = (h.rotate_left(5) ^ stops.len() as u64).wrapping_mul(K);
+    h = mix_word(h, stops.len() as u64);
     h ^ (h >> 32)
 }
 
@@ -148,62 +149,21 @@ impl LoomConic {
 
     fn raster(self, key: &Key, angle: f32) -> Option<Arc<RenderImage>> {
         let [width, height] = key.size;
-        let stops: Vec<_> = key
-            .stops
-            .iter()
-            .map(|&(at, color)| gradient::Stop {
+        let mut builder = SamplerBuilder::default();
+        for &(at, color) in &key.stops {
+            builder.push(gradient::Stop {
                 location: f32::from_bits(at),
                 color: color.to_be_bytes().map(f32::from),
-            })
-            .collect();
-        let data = match stops.as_slice() {
-            [only] => {
-                let color = only.color;
-                self.raster_pixels(key.size, angle, |_| color)
-            }
-            [lo, hi] if lo.location == 0. && hi.location == 1. => {
-                let lo = lo.color;
-                let delta = std::array::from_fn::<_, 4, _>(|i| hi.color[i] - lo[i]);
-                self.raster_pixels(key.size, angle, |t| {
-                    if t.is_nan() { lo } else { std::array::from_fn(|i| lo[i] + t * delta[i]) }
-                })
-            }
-            [first, .., last] if stops.len() >= 3 => {
-                let segments: Vec<_> = stops
-                    .windows(2)
-                    .map(|pair| Segment {
-                        start: pair[0].location,
-                        end: pair[1].location,
-                        span: pair[1].location - pair[0].location,
-                        color: pair[0].color,
-                        delta: std::array::from_fn(|i| pair[1].color[i] - pair[0].color[i]),
-                    })
-                    .collect();
-                let first_loc = first.location;
-                let first_color = first.color;
-                let last_loc = last.location;
-                let last_color = last.color;
-                let mut current = 0usize;
-                self.raster_pixels(key.size, angle, |t| {
-                    if !(first_loc <= t) {
-                        return first_color;
-                    }
-                    if last_loc <= t {
-                        return last_color;
-                    }
-                    let mut seg = segments[current];
-                    if !(seg.start <= t && t < seg.end) {
-                        current = segments.partition_point(|s| s.end <= t).min(segments.len() - 1);
-                        seg = segments[current];
-                    }
-                    let f = if seg.span > 0. { (t - seg.start) / seg.span } else { 0. };
-                    std::array::from_fn(|i| seg.color[i] + f * seg.delta[i])
-                })
-            }
-            _ => self.raster_pixels(key.size, angle, |t| interpolate(&stops, t)),
+            });
+        }
+        let data = match builder.finish()? {
+            Sampler::Constant(color) => self.raster_pixels(key.size, angle, |_| color),
+            Sampler::Step(mut eval) => self.raster_pixels(key.size, angle, |t| eval.sample(t)),
+            Sampler::Unit(mut eval) => self.raster_pixels(key.size, angle, |t| eval.sample(t)),
+            Sampler::Single(mut eval) => self.raster_pixels(key.size, angle, |t| eval.sample(t)),
+            Sampler::Many(mut eval) => self.raster_pixels(key.size, angle, |t| eval.sample(t)),
         };
-        let frame = ImageFrame::from_bgra(width, height, data, Duration::ZERO).ok()?;
-        Some(Arc::new(RenderImage::from_frames([frame])))
+        straight(width, height, data)
     }
 
     fn raster_pixels(self, size: [u32; 2], angle: f32, colors: impl FnMut(f32) -> [f32; 4]) -> Vec<u8> {
@@ -350,15 +310,6 @@ impl LoomConic {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Segment {
-    start: f32,
-    end: f32,
-    span: f32,
-    color: [f32; 4],
-    delta: [f32; 4],
-}
-
 #[inline(always)]
 fn pack_bgra([r, g, b, a]: [f32; 4], cover: f32) -> [u8; 4] {
     [b, g, r, a * cover].map(super::soft::round_channel)
@@ -395,17 +346,13 @@ fn atan2_turns(y: f32, x: f32, angle_turns: f32) -> f32 {
 }
 
 struct Entry {
-    hash: u64,
-    next: Option<usize>,
     key: Key,
     image: Arc<RenderImage>,
-    painted: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Cache {
-    entries: Vec<Entry>,
-    index: HashMap<u64, usize, BuildHasherDefault<KeyHasher>>,
+    entries: FrameBuckets<Entry>,
     current_len: usize,
     pixels: u32,
 }
@@ -420,64 +367,38 @@ impl Cache {
     ) -> Option<Arc<RenderImage>> {
         let geometry = fill.geometry(angle);
         let hash = hash_conic(size, geometry, fill.transformed, stops);
-        let mut cursor = self.index.get(&hash).copied();
-        while let Some(i) = cursor {
-            let entry = &mut self.entries[i];
-            if entry.key.matches(size, geometry, fill.transformed, stops) {
-                if !entry.painted {
-                    let pixels = size[0] * size[1];
-                    if self.current_len >= FRAME_IMAGES || self.pixels + pixels > FRAME_PIXELS {
-                        return None;
-                    }
-                    entry.painted = true;
-                    self.current_len += 1;
-                    self.pixels += pixels;
-                }
-                return Some(entry.image.clone());
-            }
-            cursor = entry.next;
-        }
         let pixels = size[0] * size[1];
+        if let Some((entry, painted)) = self
+            .entries
+            .find_mut(hash, |entry| entry.key.matches(size, geometry, fill.transformed, stops))
+        {
+            if !*painted {
+                if self.current_len >= FRAME_IMAGES || self.pixels + pixels > FRAME_PIXELS {
+                    return None;
+                }
+                *painted = true;
+                self.current_len += 1;
+                self.pixels += pixels;
+            }
+            return Some(entry.image.clone());
+        }
         if self.current_len >= FRAME_IMAGES || self.pixels + pixels > FRAME_PIXELS {
             return None;
         }
         let key = fill.key(size, angle, stops);
         let image = fill.raster(&key, angle)?;
-        let slot = self.entries.len();
-        let next = self.index.insert(hash, slot);
-        self.entries.push(Entry {
-            hash,
-            next,
-            key,
-            image: image.clone(),
-            painted: true,
-        });
+        self.entries.insert(hash, Entry { key, image: image.clone() });
         self.current_len += 1;
         self.pixels += pixels;
         Some(image)
     }
 
     pub(super) fn holds(&self, data: &Arc<RenderImage>) -> bool {
-        self.entries
-            .iter()
-            .any(|entry| entry.painted && Arc::ptr_eq(&entry.image, data))
+        self.entries.any_painted(|entry| Arc::ptr_eq(&entry.image, data))
     }
 
     pub(super) fn sweep(&mut self, mut retire: impl FnMut(Arc<RenderImage>)) {
-        let mut i = 0;
-        while i < self.entries.len() {
-            if self.entries[i].painted {
-                self.entries[i].painted = false;
-                i += 1;
-            } else {
-                let removed = self.entries.swap_remove(i);
-                retire(removed.image);
-            }
-        }
-        self.index.clear();
-        for (slot, entry) in self.entries.iter_mut().enumerate() {
-            entry.next = self.index.insert(entry.hash, slot);
-        }
+        self.entries.sweep(|removed| retire(removed.image));
         self.current_len = 0;
         self.pixels = 0;
     }
@@ -568,7 +489,7 @@ mod tests {
                         location: f32::from_bits(at),
                         color: color.to_be_bytes().map(f32::from),
                     }).collect();
-                    let expected = fill.raster_pixels(size, angle, |t| interpolate(&colors, t));
+                    let expected = fill.raster_pixels(size, angle, |t| gradient::reference_interpolate(&colors, t));
                     let image = fill.raster(&key, angle).unwrap();
                     assert_eq!(image.as_bytes(0).unwrap(), expected);
                 }
@@ -594,7 +515,7 @@ mod tests {
                     location: f32::from_bits(at),
                     color: color.to_be_bytes().map(f32::from),
                 }).collect();
-                let expected = fill.raster_pixels(size, angle, |t| interpolate(&colors, t));
+                let expected = fill.raster_pixels(size, angle, |t| gradient::reference_interpolate(&colors, t));
                 let image = fill.raster(&key, angle).unwrap();
                 assert_eq!(image.as_bytes(0).unwrap(), expected);
             }
@@ -683,7 +604,7 @@ mod tests {
         let scene = end();
         stage(|s| {
             assert_eq!(s.conics.current_len, 1);
-            let data = &s.conics.entries[0].image;
+            let data = &s.conics.entries.first().unwrap().image;
             assert_eq!(data.as_bytes(0).unwrap()[3], 255);
             let clip = corners(24., 24., 24., 24.);
             assert!(
@@ -717,7 +638,7 @@ mod tests {
         let (first, _) = frame(0., 1.25);
         assert_eq!(first.len(), 1);
         assert_eq!(first.items()[0].clip, rect(0., 0., 20., 10.));
-        stage(|s| assert_eq!(s.conics.entries[0].key.size, [50, 25]));
+        stage(|s| assert_eq!(s.conics.entries.first().unwrap().key.size, [50, 25]));
         assert!(frame(0., 1.25).0 == first);
         let (second, dropped) = frame(0., 2.);
         assert!(first != second);
@@ -726,7 +647,7 @@ mod tests {
         assert_eq!(none.len(), 0);
         assert_eq!(dropped, 1);
         drop(frame(0., 1.));
-        let image = stage(|s| Arc::downgrade(&s.conics.entries[0].image));
+        let image = stage(|s| Arc::downgrade(&s.conics.entries.first().unwrap().image));
         reset();
         assert!(image.upgrade().is_none());
     }
@@ -785,7 +706,7 @@ mod tests {
                     let direction = f64::from(v - fill.cy).atan2(f64::from(u - fill.cx)) as f32;
                     (direction - angle).rem_euclid(TAU) / TAU
                 };
-                let [r, g, b, a] = interpolate(stops, t);
+                let [r, g, b, a] = gradient::reference_interpolate(stops, t);
                 let cover = if fill.transformed { fill.coverage(u, v, dx, dy) } else { 1. };
                 data.extend_from_slice(&[b, g, r, a * cover].map(super::super::soft::round_channel));
             }

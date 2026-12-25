@@ -1,4 +1,4 @@
-use super::shader::Color;
+use super::{blend::{decoded, encoded}, shader::Color};
 use std::{array::from_fn, sync::OnceLock};
 
 pub const VALUES: usize = 7;
@@ -80,12 +80,12 @@ fn relight(cells: &mut [Color], table: &[f32]) {
 
 fn to_linear() -> &'static [f32] {
     static TABLE: OnceLock<Vec<f32>> = OnceLock::new();
-    TABLE.get_or_init(|| table(|v| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }))
+    TABLE.get_or_init(|| table(decoded))
 }
 
 fn to_gamma() -> &'static [f32] {
     static TABLE: OnceLock<Vec<f32>> = OnceLock::new();
-    TABLE.get_or_init(|| table(|v| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1. / 2.4) - 0.055 }))
+    TABLE.get_or_init(|| table(encoded))
 }
 
 fn kernel(sigma: f32) -> Vec<f32> {

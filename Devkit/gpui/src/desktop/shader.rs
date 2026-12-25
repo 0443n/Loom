@@ -1,11 +1,12 @@
 use super::{
+    image_cache,
     media::{self, Draw},
     stage::{self, corners, rect, soft::round_channel},
     text::finite,
 };
-use gpui::{BgraImage, ImageFrame, RenderImage};
+use gpui::RenderImage;
 use safer_ffi::prelude::*;
-use std::{array::from_fn, cell::RefCell, collections::HashMap, mem::take, sync::Arc, time::Duration};
+use std::{array::from_fn, cell::RefCell, collections::HashMap, mem::take, sync::Arc};
 
 pub type Color = [f32; 4];
 pub type Arguments = [Color; 8];
@@ -37,21 +38,16 @@ pub fn mix<const N: usize>(from: [f32; N], to: [f32; N], amount: f32) -> [f32; N
     from_fn(|i| from[i] + (to[i] - from[i]) * amount)
 }
 
-fn gradient(arguments: &Arguments) -> impl Fn(f32, f32) -> Color {
-    let (from, to) = (premultiplied(arguments[0], INDIGO), premultiplied(arguments[1], MAGENTA));
-    let (across, up) = (number(arguments[2][0], 90.) * 0.0174533).sin_cos();
-    move |x, y| mix(from, to, ((x - 0.5) * across - (y - 0.5) * up + 0.5).clamp(0., 1.))
-}
-
-fn aurora(arguments: &Arguments, time: f32) -> impl Fn(f32, f32) -> Color {
-    let first = premultiplied(arguments[0], INDIGO);
-    let second = premultiplied(arguments[1], MAGENTA);
-    let third = premultiplied(arguments[2], SKY);
-    let time = time * number(arguments[3][0], 0.4);
-    move |x, y| {
-        let across = 0.5 + 0.5 * (x * 3.1 + time * 1.3 + (y * 2.3 + time).sin()).sin();
-        let down = 0.5 + 0.5 * (y * 3.7 - time * 0.9 + (x * 1.9 - time * 1.1).sin()).sin();
-        mix(mix(first, second, across), third, down * 0.6)
+fn scratch<'a, T: Copy + Default>(
+    n: usize,
+    stack: &'a mut [T; SHARP_SIDE as usize],
+    heap: &'a mut Vec<T>,
+) -> &'a mut [T] {
+    if n <= SHARP_SIDE as usize {
+        &mut stack[..n]
+    } else {
+        heap.resize(n, T::default());
+        heap.as_mut_slice()
     }
 }
 
@@ -66,51 +62,6 @@ fn adjusted(color: [f32; 3], brightness: f32, saturation: f32) -> [f32; 3] {
     color.map(|channel| value * (1. - gain * (1. - channel / high)))
 }
 
-fn mesh(arguments: &Arguments, time: f32) -> impl Fn(f32, f32) -> Color {
-    let [left, top, width, height] = arguments[6];
-    let [left, top, width, height] = if width > 0. && height > 0. { [left, top, width, height] } else { [0., 0., 1., 1.] };
-    let phase = (time + arguments[4][0]).rem_euclid(8.);
-    let step = phase.floor();
-    let points: [_; 4] = from_fn(|i| {
-        let from = 2 * i + step as usize;
-        (mix(MESH_PATH[from % 8], MESH_PATH[(from + 1) % 8], phase - step), arguments[i])
-    });
-    let [brightness, saturation, white, _] = arguments[5];
-    let (brightness, saturation) = (positive(brightness, 1.), positive(saturation, 1.));
-    move |x, y| {
-        let (dx, dy) = ((x - left) / width - 0.5, 0.5 - (y - top) / height);
-        let (sin, cos) = (0.784 * (dx * dx + dy * dy)).sin_cos();
-        let (x, y) = ((0.5 + dx * cos - dy * sin).clamp(0., 1.), (0.5 + dx * sin + dy * cos).clamp(0., 1.));
-        let (mut color, mut total) = ([0.; 3], 0.);
-        for ([px, py], [r, g, b, _]) in points {
-            let weight = (0.92 - ((x - px) * (x - px) + (y - py) * (y - py)).sqrt()).max(0.).powi(3);
-            total += weight;
-            color = [color[0] + weight * r, color[1] + weight * g, color[2] + weight * b];
-        }
-        let color = color.map(|channel| channel / total.max(0.00001));
-        let color = if brightness == 1. && saturation == 1. { color } else { adjusted(color, brightness, saturation) };
-        let [r, g, b] = color.map(|channel| (channel + white).min(1.));
-        [r, g, b, 1.]
-    }
-}
-
-fn raster(side: u32, opacity: f32, color: impl Fn(f32, f32) -> Color) -> Vec<u8> {
-    if side == 0 {
-        return Vec::new();
-    }
-    let at = |i: u32| (i as f32 + 0.5) / side as f32;
-    let mut pixels = vec![0u8; (side * side * 4) as usize];
-    let rows = pixels.as_chunks_mut::<4>().0.chunks_exact_mut(side as usize);
-    for (y, row) in rows.enumerate() {
-        let py = at(y as u32);
-        for (x, pixel) in row.iter_mut().enumerate() {
-            let [r, g, b, a] = color(at(x as u32), py);
-            *pixel = [b, g, r, a].map(|channel| round_channel(channel * opacity * 255.));
-        }
-    }
-    pixels
-}
-
 #[inline(never)]
 fn raster_gradient(side: u32, opacity: f32, arguments: &Arguments) -> Vec<u8> {
     if side == 0 {
@@ -121,8 +72,8 @@ fn raster_gradient(side: u32, opacity: f32, arguments: &Arguments) -> Vec<u8> {
     let delta: Color = from_fn(|i| to[i] - from[i]);
     let at = |i: u32| (i as f32 + 0.5) / side as f32;
     let n = side as usize;
-    let mut x_terms = [0f32; SHARP_SIDE as usize];
-    let x_terms = &mut x_terms[..n];
+    let (mut stack, mut heap) = ([0f32; SHARP_SIDE as usize], Vec::new());
+    let x_terms = scratch(n, &mut stack, &mut heap);
     for (x, slot) in x_terms.iter_mut().enumerate() {
         *slot = (at(x as u32) - 0.5) * across;
     }
@@ -155,8 +106,8 @@ fn raster_aurora(side: u32, opacity: f32, arguments: &Arguments, time: f32) -> V
     let time = time * number(arguments[3][0], 0.4);
     let at = |i: u32| (i as f32 + 0.5) / side as f32;
     let n = side as usize;
-    let mut phases = [[0.; 2]; SHARP_SIDE as usize];
-    let phases = &mut phases[..n];
+    let (mut stack, mut heap) = ([[0.; 2]; SHARP_SIDE as usize], Vec::new());
+    let phases = scratch(n, &mut stack, &mut heap);
     for (x, phase) in phases.iter_mut().enumerate() {
         let x = at(x as u32);
         *phase = [x * 3.1 + time * 1.3, (x * 1.9 - time * 1.1).sin()];
@@ -238,72 +189,65 @@ fn raster_mesh_mode<const ADJUSTED: bool>(
     let (brightness, saturation) = (positive(brightness, 1.), positive(saturation, 1.));
     let at = |i: u32| (i as f32 + 0.5) / side as f32;
     let n = side as usize;
-    let mut dxs = [0f32; SHARP_SIDE as usize];
-    let mut dx2s = [0f32; SHARP_SIDE as usize];
-    let mut dys = [0f32; SHARP_SIDE as usize];
-    let mut dy2s = [0f32; SHARP_SIDE as usize];
-    for i in 0..n {
+    let (mut stack, mut heap) = ([[0f32; 4]; SHARP_SIDE as usize], Vec::new());
+    let axes = scratch(n, &mut stack, &mut heap);
+    for (i, slot) in axes.iter_mut().enumerate() {
         let p = at(i as u32);
         let dx = (p - left) / width - 0.5;
         let dy = 0.5 - (p - top) / height;
-        dxs[i] = dx;
-        dx2s[i] = dx * dx;
-        dys[i] = dy;
-        dy2s[i] = dy * dy;
+        *slot = [dx, dx * dx, dy, dy * dy];
     }
     let alpha = round_channel(1. * opacity * 255.);
     let mut pixels = vec![0u8; n * n * 4];
     let rows = pixels.as_chunks_mut::<4>().0.chunks_exact_mut(n);
     let half = n / 2;
-    let sym_x = n.is_multiple_of(2) && (0..half).all(|i| dx2s[i].to_bits() == dx2s[n - 1 - i].to_bits());
-    let sym_y = n.is_multiple_of(2) && (0..half).all(|i| dy2s[i].to_bits() == dy2s[n - 1 - i].to_bits());
-    let sym_xy = sym_x && sym_y && (0..half).all(|i| dx2s[i].to_bits() == dy2s[i].to_bits());
+    let sym_x = n.is_multiple_of(2) && (0..half).all(|i| axes[i][1].to_bits() == axes[n - 1 - i][1].to_bits());
+    let sym_y = n.is_multiple_of(2) && (0..half).all(|i| axes[i][3].to_bits() == axes[n - 1 - i][3].to_bits());
+    let sym_xy = sym_x && sym_y && (0..half).all(|i| axes[i][1].to_bits() == axes[i][3].to_bits());
     if sym_xy {
         let mut trig = vec![(0f32, 0f32); half * (half + 1) / 2];
         let mut idx = 0;
-        for y in 0..half {
-            let dy2 = dy2s[y];
-            for x in 0..=y {
-                trig[idx] = (0.784 * (dx2s[x] + dy2)).sin_cos();
+        for (y, &[_, _, _, dy2]) in axes[..half].iter().enumerate() {
+            for &[_, dx2, ..] in &axes[..=y] {
+                trig[idx] = (0.784 * (dx2 + dy2)).sin_cos();
                 idx += 1;
             }
         }
         for (y, row) in rows.enumerate() {
-            let dy = dys[y];
+            let dy = axes[y][2];
             let my = if y < half { y } else { n - 1 - y };
             let row_base = my * (my + 1) / 2;
             for (x, pixel) in row.iter_mut().enumerate() {
                 let mx = if x < half { x } else { n - 1 - x };
                 let (sin, cos) = if mx <= my { trig[row_base + mx] } else { trig[mx * (mx + 1) / 2 + my] };
-                *pixel = mesh_pixel::<ADJUSTED>(dxs[x], dy, sin, cos, &points, brightness, saturation, white, opacity, alpha);
+                *pixel = mesh_pixel::<ADJUSTED>(axes[x][0], dy, sin, cos, &points, brightness, saturation, white, opacity, alpha);
             }
         }
     } else if sym_x && sym_y {
         let mut trig = vec![(0f32, 0f32); half * half];
         for y in 0..half {
-            let dy2 = dy2s[y];
+            let dy2 = axes[y][3];
             let base = y * half;
             for x in 0..half {
-                trig[base + x] = (0.784 * (dx2s[x] + dy2)).sin_cos();
+                trig[base + x] = (0.784 * (axes[x][1] + dy2)).sin_cos();
             }
         }
         for (y, row) in rows.enumerate() {
-            let dy = dys[y];
+            let dy = axes[y][2];
             let my = if y < half { y } else { n - 1 - y };
             let trig_row = &trig[my * half..my * half + half];
             for (x, pixel) in row.iter_mut().enumerate() {
                 let mx = if x < half { x } else { n - 1 - x };
                 let (sin, cos) = trig_row[mx];
-                *pixel = mesh_pixel::<ADJUSTED>(dxs[x], dy, sin, cos, &points, brightness, saturation, white, opacity, alpha);
+                *pixel = mesh_pixel::<ADJUSTED>(axes[x][0], dy, sin, cos, &points, brightness, saturation, white, opacity, alpha);
             }
         }
     } else {
         for (y, row) in rows.enumerate() {
-            let dy = dys[y];
-            let dy2 = dy2s[y];
+            let [_, _, dy, dy2] = axes[y];
             for (x, pixel) in row.iter_mut().enumerate() {
-                let (sin, cos) = (0.784 * (dx2s[x] + dy2)).sin_cos();
-                *pixel = mesh_pixel::<ADJUSTED>(dxs[x], dy, sin, cos, &points, brightness, saturation, white, opacity, alpha);
+                let (sin, cos) = (0.784 * (axes[x][1] + dy2)).sin_cos();
+                *pixel = mesh_pixel::<ADJUSTED>(axes[x][0], dy, sin, cos, &points, brightness, saturation, white, opacity, alpha);
             }
         }
     }
@@ -332,21 +276,9 @@ impl Key {
         let (time, opacity) = (f32::from_bits(self.time), f32::from(self.opacity) / 255.);
         let arguments = self.arguments.map(|argument| argument.map(f32::from_bits));
         match self.kind {
-            0 => Some(if side <= SHARP_SIDE {
-                raster_gradient(side, opacity, &arguments)
-            } else {
-                raster(side, opacity, gradient(&arguments))
-            }),
-            1 => Some(if side <= SHARP_SIDE {
-                raster_aurora(side, opacity, &arguments, time)
-            } else {
-                raster(side, opacity, aurora(&arguments, time))
-            }),
-            2 => Some(if side <= SHARP_SIDE {
-                raster_mesh(side, opacity, &arguments, time)
-            } else {
-                raster(side, opacity, mesh(&arguments, time))
-            }),
+            0 => Some(raster_gradient(side, opacity, &arguments)),
+            1 => Some(raster_aurora(side, opacity, &arguments, time)),
+            2 => Some(raster_mesh(side, opacity, &arguments, time)),
             _ => None,
         }
     }
@@ -382,8 +314,7 @@ impl Store {
             entry.frame = self.frame;
             return Some((entry.image.clone(), entry.side));
         }
-        let image = BgraImage::keep_premultiplied(side, side, key.pixels(side)?).ok()?;
-        let image = Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }]));
+        let image = image_cache::premultiplied(side, side, key.pixels(side)?)?;
         self.sharpened += usize::from(side == SHARP_SIDE);
         if let Some(coarse) = self.entries.insert(key, Entry { image: image.clone(), side, frame: self.frame }) {
             media::retire(coarse.image);
@@ -470,6 +401,52 @@ mod tests {
 
     const CLEAR: Color = [0.; 4];
     const TEXELS: [(usize, usize); 4] = [(0, 0), (100, 20), (40, 90), (127, 127)];
+
+    fn gradient(arguments: &Arguments) -> impl Fn(f32, f32) -> Color {
+        let (from, to) = (premultiplied(arguments[0], INDIGO), premultiplied(arguments[1], MAGENTA));
+        let (across, up) = (number(arguments[2][0], 90.) * 0.0174533).sin_cos();
+        move |x, y| mix(from, to, ((x - 0.5) * across - (y - 0.5) * up + 0.5).clamp(0., 1.))
+    }
+
+    fn aurora(arguments: &Arguments, time: f32) -> impl Fn(f32, f32) -> Color {
+        let first = premultiplied(arguments[0], INDIGO);
+        let second = premultiplied(arguments[1], MAGENTA);
+        let third = premultiplied(arguments[2], SKY);
+        let time = time * number(arguments[3][0], 0.4);
+        move |x, y| {
+            let across = 0.5 + 0.5 * (x * 3.1 + time * 1.3 + (y * 2.3 + time).sin()).sin();
+            let down = 0.5 + 0.5 * (y * 3.7 - time * 0.9 + (x * 1.9 - time * 1.1).sin()).sin();
+            mix(mix(first, second, across), third, down * 0.6)
+        }
+    }
+
+    fn mesh(arguments: &Arguments, time: f32) -> impl Fn(f32, f32) -> Color {
+        let [left, top, width, height] = arguments[6];
+        let [left, top, width, height] = if width > 0. && height > 0. { [left, top, width, height] } else { [0., 0., 1., 1.] };
+        let phase = (time + arguments[4][0]).rem_euclid(8.);
+        let step = phase.floor();
+        let points: [_; 4] = from_fn(|i| {
+            let from = 2 * i + step as usize;
+            (mix(MESH_PATH[from % 8], MESH_PATH[(from + 1) % 8], phase - step), arguments[i])
+        });
+        let [brightness, saturation, white, _] = arguments[5];
+        let (brightness, saturation) = (positive(brightness, 1.), positive(saturation, 1.));
+        move |x, y| {
+            let (dx, dy) = ((x - left) / width - 0.5, 0.5 - (y - top) / height);
+            let (sin, cos) = (0.784 * (dx * dx + dy * dy)).sin_cos();
+            let (x, y) = ((0.5 + dx * cos - dy * sin).clamp(0., 1.), (0.5 + dx * sin + dy * cos).clamp(0., 1.));
+            let (mut color, mut total) = ([0.; 3], 0.);
+            for ([px, py], [r, g, b, _]) in points {
+                let weight = (0.92 - ((x - px) * (x - px) + (y - py) * (y - py)).sqrt()).max(0.).powi(3);
+                total += weight;
+                color = [color[0] + weight * r, color[1] + weight * g, color[2] + weight * b];
+            }
+            let color = color.map(|channel| channel / total.max(0.00001));
+            let color = if brightness == 1. && saturation == 1. { color } else { adjusted(color, brightness, saturation) };
+            let [r, g, b] = color.map(|channel| (channel + white).min(1.));
+            [r, g, b, 1.]
+        }
+    }
 
     fn color(rgba: u32) -> Color {
         rgba.to_be_bytes().map(|channel| f32::from(channel) / 255.)
@@ -559,7 +536,7 @@ mod tests {
     fn a_scaled_grid_stays_within_two_levels() {
         let arguments = call();
         let color = mesh(&arguments, 5.3);
-        let pixels = raster(SHARP_SIDE, 1., &color);
+        let pixels = raster_mesh(SHARP_SIDE, 1., &arguments, 5.3);
         let last = SHARP_SIDE as usize - 1;
         for step in 0..90_000 {
             let (x, y) = (((step % 300) as f32 + 0.5) / 300., ((step / 300) as f32 + 0.5) / 300.);

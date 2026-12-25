@@ -94,30 +94,23 @@ pub fn area(bounds: Bounds<Pixels>, scale: f32) -> Option<Bounds<ScaledPixels>> 
     (!area.is_empty()).then_some(area)
 }
 
-fn draw(
-    shader: EffectShader,
-    fragment: &'static str,
-    area: Bounds<ScaledPixels>,
-    params: Vec<f32>,
-    extra: impl IntoIterator<Item = EffectBinding>,
-    window: &mut Window,
-) {
-    let mut bindings = vec![EffectBinding::Frame, EffectBinding::Uniform(params.into())];
-    bindings.extend(extra);
+pub(super) fn paint_effect(shader: EffectShader, vertex: &'static str, fragment: &'static str, area: Bounds<ScaledPixels>, bindings: Vec<EffectBinding>, window: &mut Window) {
     window.paint_backdrop_effect(Rc::new(BackdropEffect {
         bounds: area,
         textures: Vec::new(),
-        steps: vec![EffectStep::Draw {
-            shader,
-            vertex: "blend_vert",
-            fragment,
-            bindings,
-            target: EffectTarget::Frame,
-            blend: EffectBlend::SourceOver,
-            vertices: 0..3,
-            area: Some(area),
-        }],
+        steps: vec![EffectStep::Draw { shader, vertex, fragment, bindings, target: EffectTarget::Frame, blend: EffectBlend::SourceOver, vertices: 0..3, area: Some(area) }],
     }));
+}
+
+fn draw(shader: EffectShader, fragment: &'static str, area: Bounds<ScaledPixels>, params: Vec<f32>, extra: impl IntoIterator<Item = EffectBinding>, window: &mut Window) {
+    let mut bindings = vec![EffectBinding::Frame, EffectBinding::Uniform(params.into())];
+    bindings.extend(extra);
+    paint_effect(shader, "blend_vert", fragment, area, bindings, window);
+}
+
+pub(super) fn gradient_axis(angle: f32, width: f32, height: f32) -> (f32, f32, f32) {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    (sin, cos, (sin * width).abs() + (cos * height).abs())
 }
 
 impl Blend {
@@ -138,8 +131,7 @@ impl Blend {
         angle: f32,
         stops: &[(f32, Hsla)],
     ) -> Vec<f32> {
-        let (sin, cos) = angle.to_radians().sin_cos();
-        let length = (sin * bounds.size.width).abs() + (cos * bounds.size.height).abs();
+        let (sin, cos, length) = gradient_axis(angle, bounds.size.width, bounds.size.height);
         let mut out = vec![
             bounds.origin.x,
             bounds.origin.y,
@@ -214,11 +206,11 @@ fn display(light: f32) -> f32 {
     CURVES.encoded[low] + (CURVES.encoded[low + 1] - CURVES.encoded[low]) * along
 }
 
-fn decoded(c: f32) -> f32 {
+pub(super) fn decoded(c: f32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
-fn encoded(c: f32) -> f32 {
+pub(super) fn encoded(c: f32) -> f32 {
     if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.max(0.).powf(1. / 2.4) - 0.055 }
 }
 
@@ -475,24 +467,29 @@ impl Blend {
         !(12..=15).contains(&self.mode)
     }
 
+    fn apply_channel(self, base: f32, top: f32, mixed: f32, alpha: f32, opaque: bool) -> f32 {
+        let out = if self.linear {
+            mixed.clamp(if matches!(self.mode, 7 | 16) { 0. } else { -1e6 }, 1.)
+        } else {
+            mixed
+        };
+        match self.mode {
+            16 if !self.linear => base + alpha * (top - 1.),
+            17 if !self.linear => base + alpha * top,
+            _ if opaque => base + (out - base) * alpha,
+            _ => out,
+        }
+    }
+
     fn channel_table(self, s: f32, alpha: f32) -> [u8; 256] {
         let top = if self.linear {
             CURVES.light.get((s * 255.) as usize).copied().filter(|_| (s * 255.).fract() == 0.).unwrap_or_else(|| decoded(s))
         } else {
             s
         };
-        let limit = if matches!(self.mode, 7 | 16) { 0. } else { -1e6 };
         std::array::from_fn(|v| {
             let base = if self.linear { CURVES.light[v] } else { v as f32 / 255. };
-            let mut out = self.mixed_channel(base, top);
-            if self.linear {
-                out = out.clamp(limit, 1.);
-            }
-            out = match self.mode {
-                16 if !self.linear => base + alpha * (top - 1.),
-                17 if !self.linear => base + alpha * top,
-                _ => base + (out - base) * alpha,
-            };
+            let out = self.apply_channel(base, top, self.mixed_channel(base, top), alpha, true);
             let out = if self.linear { display(out) } else { out.clamp(0., 1.) };
             (out * 255. + 0.5) as u8
         })
@@ -528,17 +525,8 @@ impl Blend {
             base = if opaque { [0, 1, 2].map(|i| CURVES.light[usize::from(below[i])]) } else { base.map(decoded) };
             top = top.map(|v| CURVES.light.get((v * 255.) as usize).copied().filter(|_| (v * 255.).fract() == 0.).unwrap_or_else(|| decoded(v)));
         }
-        let mut out = self.mixed(base, top);
-        if self.linear {
-            let limit = if matches!(self.mode, 7 | 16) { 0. } else { -1e6 };
-            out = out.map(|v| v.clamp(limit, 1.));
-        }
-        match self.mode {
-            16 if !self.linear => out = [0, 1, 2].map(|i| base[i] + ink.alpha * (top[i] - 1.)),
-            17 if !self.linear => out = [0, 1, 2].map(|i| base[i] + ink.alpha * top[i]),
-            _ if opaque => out = [0, 1, 2].map(|i| base[i] + (out[i] - base[i]) * ink.alpha),
-            _ => {}
-        }
+        let mixed = self.mixed(base, top);
+        let out = [0, 1, 2].map(|i| self.apply_channel(base[i], top[i], mixed[i], ink.alpha, opaque));
         let out = out.map(|v| if self.linear { display(v) } else { v.clamp(0., 1.) });
         let (layer, share) = if opaque { (out, area) } else { ([0, 1, 2].map(|i| ink.color[i] * (1. - alpha) + out[i] * alpha), ink.alpha * area) };
         let [r, g, b] = [0, 1, 2].map(|i| layer[i] * share + under[i] * (1. - share));
@@ -556,6 +544,15 @@ impl Blend {
         out
     }
 
+    fn mix_pixel(self, last: &mut Last, drawn: [u8; 4], below: [u8; 4], opacity: f32) -> [u8; 4] {
+        let alpha = drawn[3];
+        if alpha == 0 {
+            return below;
+        }
+        let color = [0, 1, 2].map(|i| (f32::from(drawn[i]) / f32::from(alpha)).min(1.));
+        self.over_last(last, below, Ink { color, alpha: f32::from(alpha) / 255. * opacity }, 1.)
+    }
+
     pub fn mix_layer(self, opacity: f32, drawn: &mut [[u8; 4]], below: &[[u8; 4]]) {
         if drawn.is_empty() {
             return;
@@ -563,33 +560,22 @@ impl Blend {
         let mut last = None;
         if opacity == 1. && let Some(table) = self.pair_table() {
             for (drawn, below) in drawn.iter_mut().zip(below) {
-                let alpha = drawn[3];
-                if alpha == 255 && below[3] == 255 {
-                    let [r, g, b, _] = *drawn;
-                    let [br, bg, bb, _] = *below;
+                if drawn[3] == 255 && below[3] == 255 {
+                    let ([r, g, b, _], [br, bg, bb, _]) = (*drawn, *below);
                     *drawn = [
                         table[usize::from(r) << 8 | usize::from(br)],
                         table[usize::from(g) << 8 | usize::from(bg)],
                         table[usize::from(b) << 8 | usize::from(bb)],
                         255,
                     ];
-                } else if alpha == 0 {
-                    *drawn = *below;
                 } else {
-                    let color = [0, 1, 2].map(|i| (f32::from(drawn[i]) / f32::from(alpha)).min(1.));
-                    *drawn = self.over_last(&mut last, *below, Ink { color, alpha: f32::from(alpha) / 255. }, 1.);
+                    *drawn = self.mix_pixel(&mut last, *drawn, *below, 1.);
                 }
             }
             return;
         }
         for (drawn, below) in drawn.iter_mut().zip(below) {
-            let alpha = drawn[3];
-            if alpha == 0 {
-                *drawn = *below;
-            } else {
-                let color = [0, 1, 2].map(|i| (f32::from(drawn[i]) / f32::from(alpha)).min(1.));
-                *drawn = self.over_last(&mut last, *below, Ink { color, alpha: f32::from(alpha) / 255. * opacity }, 1.);
-            }
+            *drawn = self.mix_pixel(&mut last, *drawn, *below, opacity);
         }
     }
 
@@ -790,6 +776,20 @@ mod unit_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn srgb_curves_and_gradient_axis_keep_their_contracts() {
+        for v in [0., 0.01, 0.04045, 0.25, 0.5, 0.85, 1.] {
+            assert!((encoded(decoded(v)) - v).abs() < 1e-5, "round-trip failed at {v}");
+        }
+        assert_eq!(encoded(-0.25), -0.25 * 12.92);
+        let (sin0, cos0, len0) = gradient_axis(0., 80., 20.);
+        assert!(sin0.abs() < 1e-6 && (cos0 - 1.).abs() < 1e-6 && (len0 - 20.).abs() < 1e-5);
+        let (sin90, cos90, len90) = gradient_axis(90., 80., 20.);
+        assert!((sin90 - 1.).abs() < 1e-6 && cos90.abs() < 1e-6 && (len90 - 80.).abs() < 1e-5);
+        let (_, _, len45) = gradient_axis(45., 80., 20.);
+        assert!((len45 - 100. * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-4);
     }
 }
 

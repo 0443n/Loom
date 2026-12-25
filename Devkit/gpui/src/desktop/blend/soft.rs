@@ -1,9 +1,7 @@
-use super::{Blend, Pattern, decoded, encoded};
+use super::{Blend, Pattern, decoded, encoded, gradient_axis};
 use crate::desktop::stage::soft::{Look, Place, Texels};
 use gpui::{Bounds, Corners, EffectContents, Pixels, RenderImage};
 use std::sync::Arc;
-
-type Color = [f32; 3];
 
 pub struct Painted {
     pub blend: Blend,
@@ -20,8 +18,9 @@ pub struct Mixed {
     pub drawn: Arc<RenderImage>,
 }
 
-fn each(b: Color, s: Color, mix: impl Fn(f32, f32) -> f32) -> Color {
-    [0, 1, 2].map(|i| mix(b[i], s[i]))
+fn unpremultiply([r, g, b, a]: [f32; 4], opacity: f32) -> [f32; 4] {
+    let solid = a.max(1e-6);
+    [r / solid, g / solid, b / solid, a * opacity]
 }
 
 impl Blend {
@@ -30,31 +29,22 @@ impl Blend {
     }
 
     fn over_texel(self, below: [f32; 4], [r, g, b, alpha]: [f32; 4]) -> [f32; 4] {
-        let (mode, image, is_opaque) = (self.mode, self.linear, below[3] > 0.999);
+        let is_opaque = below[3] > 0.999;
         let mut base = [0, 1, 2].map(|i| (below[i] / below[3].max(1e-6)).clamp(0., 1.));
         let mut top = [r, g, b].map(|v| v.clamp(0., 1.));
-        if image {
+        if self.linear {
             (base, top) = (base.map(decoded), top.map(decoded));
         }
-        let mut out = self.mixed(base, top);
-        if image {
-            let least = if matches!(mode, 7 | 16) { 0. } else { -1e6 };
-            out = out.map(|v| v.clamp(least, 1.));
-        }
-        out = match mode {
-            16 if !image => each(base, top, |b, s| b + alpha * (s - 1.)),
-            17 if !image => each(base, top, |b, s| b + alpha * s),
-            _ if is_opaque => each(base, out, |b, s| b + (s - b) * alpha),
-            _ => out,
-        };
-        if image {
+        let mixed = self.mixed(base, top);
+        let mut out = [0, 1, 2].map(|i| self.apply_channel(base[i], top[i], mixed[i], alpha, is_opaque));
+        if self.linear {
             (out, top) = (out.map(|v| encoded(v.clamp(0., 1.))), top.map(encoded));
         }
         let out = out.map(|v| v.clamp(0., 1.));
         if is_opaque {
             return [out[0], out[1], out[2], 1.];
         }
-        let [r, g, b] = each(top, out, |top, out| (top * (1. - below[3]) + out * below[3]) * alpha);
+        let [r, g, b] = [0, 1, 2].map(|i| (top[i] * (1. - below[3]) + out[i] * below[3]) * alpha);
         [r, g, b, alpha]
     }
 
@@ -94,8 +84,8 @@ impl Look for Painted {
 
     fn change(&self, below: Texels, place: &Place) -> Texels {
         let [width, height] = [self.bounds.size.width, self.bounds.size.height].map(f32::from);
-        let (sin, cos) = self.angle.to_radians().sin_cos();
-        let length = ((sin * width).abs() + (cos * height).abs()).max(1e-6);
+        let (sin, cos, length) = gradient_axis(self.angle, width, height);
+        let length = length.max(1e-6);
         self.blend.over_each(below, place.size[0], |x, y| {
             let Some((first, last)) = self.stops.first().zip(self.stops.last()).filter(|_| self.stops.len() > 1) else {
                 return self.stops.first().map_or([0.; 4], |stop| stop.1);
@@ -148,9 +138,8 @@ impl Look for Pattern {
             let (x, y) = (px.floor(), py.floor());
             let (fx, fy) = (px - x, py - y);
             let [a, b, c, d] = [texel(x, y), texel(x + 1., y), texel(x, y + 1.), texel(x + 1., y + 1.)];
-            let [r, g, b, a]: [f32; 4] = std::array::from_fn(|i| (a[i] * (1. - fx) + b[i] * fx) * (1. - fy) + (c[i] * (1. - fx) + d[i] * fx) * fy);
-            let solid = a.max(1e-6);
-            [r / solid, g / solid, b / solid, a * self.opacity]
+            let rgba: [f32; 4] = std::array::from_fn(|i| (a[i] * (1. - fx) + b[i] * fx) * (1. - fy) + (c[i] * (1. - fx) + d[i] * fx) * fy);
+            unpremultiply(rgba, self.opacity)
         })
     }
 }
@@ -175,8 +164,7 @@ impl Look for Mixed {
         let drawn = bytes.as_chunks::<4>().0;
         self.blend.over_each(below, place.size[0], |x, y| {
             let [b, g, r, a] = drawn[y * place.size[0] + x].map(|v| f32::from(v) / 255.);
-            let solid = a.max(1e-6);
-            [r / solid, g / solid, b / solid, a * self.opacity]
+            unpremultiply([r, g, b, a], self.opacity)
         })
     }
 }

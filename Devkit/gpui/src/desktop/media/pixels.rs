@@ -1,8 +1,11 @@
-use super::super::stage::{self, KeyHasher, corners, rect};
+use super::super::{
+    image_cache::{FrameBuckets, bgra_height, mix_word, premultiplied},
+    stage::{self, corners, rect},
+};
 use super::{Draw, enlarged::Enlarged};
-use gpui::{BgraImage, Bounds, ImageFrame, Pixels, RenderImage, Window};
+use gpui::{Bounds, Pixels, RenderImage, Window};
 use safer_ffi::prelude::*;
-use std::{cell::RefCell, collections::HashMap, hash::BuildHasherDefault, sync::Arc, time::Duration};
+use std::{cell::RefCell, sync::Arc};
 
 const MAX_BYTES: usize = 1 << 22;
 
@@ -10,7 +13,7 @@ fn hash_key(width: u32, bgra: &[u8]) -> u64 {
     let pixels = bgra.as_chunks::<4>().0;
     let mut hash = (u64::from(width) << 32) | pixels.len() as u64;
     for pixel in [pixels[0], pixels[pixels.len() / 2], pixels[pixels.len() - 1]] {
-        hash = (hash.rotate_left(5) ^ u64::from(u32::from_le_bytes(pixel))).wrapping_mul(0x517c_c1b7_2722_0a95);
+        hash = mix_word(hash, u64::from(u32::from_le_bytes(pixel)));
     }
     hash
 }
@@ -18,7 +21,6 @@ fn hash_key(width: u32, bgra: &[u8]) -> u64 {
 struct Held {
     width: u32,
     image: Arc<RenderImage>,
-    painted: bool,
 }
 
 impl Held {
@@ -29,7 +31,7 @@ impl Held {
 
 #[derive(Default)]
 pub struct Cache {
-    buckets: HashMap<u64, Vec<Held>, BuildHasherDefault<KeyHasher>>,
+    buckets: FrameBuckets<Held>,
     enlarged: Enlarged,
 }
 
@@ -40,42 +42,25 @@ impl Cache {
 
     fn sweep(&mut self) -> Vec<Arc<RenderImage>> {
         let mut retired = Vec::new();
-        self.buckets.retain(|_, bucket| {
-            bucket.retain_mut(|entry| {
-                if std::mem::take(&mut entry.painted) {
-                    true
-                } else {
-                    retired.push(Arc::clone(&entry.image));
-                    false
-                }
-            });
-            !bucket.is_empty()
-        });
+        self.buckets.sweep(|entry| retired.push(entry.image));
         self.enlarged.sweep(&mut retired);
         retired
     }
 
-    fn get_or_insert(&mut self, width: u32, bgra: &[u8]) -> Option<Arc<RenderImage>> {
+    fn get_or_insert(&mut self, width: u32, height: u32, bgra: &[u8]) -> Option<Arc<RenderImage>> {
         let hash = hash_key(width, bgra);
-        if let Some(bucket) = self.buckets.get_mut(&hash)
-            && let Some(entry) = bucket.iter_mut().find(|entry| entry.matches(width, bgra))
-        {
-            entry.painted = true;
+        if let Some((entry, painted)) = self.buckets.find_mut(hash, |entry| entry.matches(width, bgra)) {
+            *painted = true;
             return Some(Arc::clone(&entry.image));
         }
-        let row = width as usize * 4;
-        let frame = BgraImage::keep_premultiplied(width, (bgra.len() / row) as u32, bgra.to_vec()).ok()?;
-        let image = Arc::new(RenderImage::from_frames([ImageFrame { image: frame, delay: Duration::ZERO }]));
-        self.buckets
-            .entry(hash)
-            .or_default()
-            .push(Held { width, image: Arc::clone(&image), painted: true });
+        let image = premultiplied(width, height, bgra.to_vec())?;
+        self.buckets.insert(hash, Held { width, image: Arc::clone(&image) });
         Some(image)
     }
 
     #[cfg(test)]
     fn len(&self) -> usize {
-        self.buckets.values().map(Vec::len).sum()
+        self.buckets.len()
     }
 }
 
@@ -105,11 +90,8 @@ pub fn with_enlarged<T>(read: impl FnOnce(&mut Enlarged) -> T) -> T {
 }
 
 fn image(width: u32, bgra: &[u8]) -> Option<Arc<RenderImage>> {
-    let row = width as usize * 4;
-    if row == 0 || bgra.is_empty() || bgra.len() > MAX_BYTES || !bgra.len().is_multiple_of(row) {
-        return None;
-    }
-    HELD.with_borrow_mut(|held| held.get_or_insert(width, bgra))
+    let height = bgra_height(width, bgra, MAX_BYTES)?;
+    HELD.with_borrow_mut(|held| held.get_or_insert(width, height, bgra))
 }
 
 #[ffi_export]
@@ -187,22 +169,16 @@ mod tests {
         let first = image(1, &first_bgra).unwrap();
         assert!(Arc::ptr_eq(&first, &image(1, &first_bgra).unwrap()));
 
-        // Force two entries into the same bucket to confirm exact matching and partial sweep.
         HELD.with_borrow_mut(|cache| {
             let hash = hash_key(1, &first_bgra);
-            let other = BgraImage::keep_premultiplied(1, 1, second_bgra.to_vec()).unwrap();
-            let other_image = Arc::new(RenderImage::from_frames([ImageFrame { image: other, delay: Duration::ZERO }]));
-            cache.buckets.entry(hash).or_default().push(Held {
-                width: 1,
-                image: other_image,
-                painted: false,
-            });
-            assert_eq!(cache.buckets[&hash].len(), 2);
+            let other_image = premultiplied(1, 1, second_bgra.to_vec()).unwrap();
+            cache.buckets.insert_unpainted(hash, Held { width: 1, image: other_image });
+            assert_eq!(cache.buckets.bucket_len(hash), 2);
             let retired = cache.sweep();
             assert_eq!(retired.len(), 1);
             assert_eq!(retired[0].as_bytes(0), Some(&second_bgra[..]));
-            assert_eq!(cache.buckets[&hash].len(), 1);
-            assert!(cache.buckets[&hash][0].matches(1, &first_bgra));
+            assert_eq!(cache.buckets.bucket_len(hash), 1);
+            assert!(cache.buckets.first().unwrap().matches(1, &first_bgra));
         });
         reset();
     }

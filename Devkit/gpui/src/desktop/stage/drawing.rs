@@ -1,7 +1,8 @@
 use super::{KeyHasher, Shape, Stop, corners, media, rect, soft, stage};
-use gpui::{BgraImage, ImageFrame, RenderImage};
+use crate::desktop::image_cache;
+use gpui::RenderImage;
 use safer_ffi::prelude::*;
-use std::{collections::HashMap, hash::BuildHasherDefault, sync::Arc, time::Duration};
+use std::{collections::HashMap, hash::BuildHasherDefault, sync::Arc};
 use tiny_skia::{
     Color, FillRule, LinearGradient, Mask, Paint, Pixmap, PixmapPaint, Point, RadialGradient, Shader, SpreadMode, Transform,
 };
@@ -201,8 +202,7 @@ fn tinted_bitmap(width: u32, height: u32, mut pixels: Vec<u8>, tint: u32) -> Opt
     for pixel in pixels.as_chunks_mut::<4>().0 {
         *pixel = inks[usize::from(pixel[3])];
     }
-    let image = BgraImage::keep_premultiplied(width, height, pixels).ok()?;
-    Some(Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }])))
+    image_cache::premultiplied(width, height, pixels)
 }
 
 struct Held {
@@ -239,8 +239,7 @@ impl Drawings {
         }
         let size = held.whole.size(0);
         let pixels = fade(held.whole.as_bytes(0)?, opacity);
-        let image = BgraImage::keep_premultiplied(u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?, pixels).ok()?;
-        let image = Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }]));
+        let image = image_cache::premultiplied(u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?, pixels)?;
         held.retired.extend(held.faded.replace((opacity, image.clone())).map(|(_, old)| old));
         Some(image)
     }
