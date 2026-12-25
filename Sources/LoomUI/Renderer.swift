@@ -1825,37 +1825,39 @@ final class Renderer {
                 e.touched = false
             }
         }
-        for e in changed where e.dirty.rawValue != 0 {
-            observeBlendingGlassChange(e)
-            let l = e.renderObject as! LoomLayer
-            let s = e.style
-            let motion = LoomStyleMotion(s, held: tracking || suppressesLayoutAnimations)
-            if !motion.runs, !l.animating, !l.pixelSteps {
+        LoomShaders.batched {
+            for e in changed where e.dirty.rawValue != 0 {
+                observeBlendingGlassChange(e)
+                let l = e.renderObject as! LoomLayer
+                let s = e.style
+                let motion = LoomStyleMotion(s, held: tracking || suppressesLayoutAnimations)
+                if !motion.runs, !l.animating, !l.pixelSteps {
+                    paintMotion(e, l)
+                    _ = l.consumeHostChange()
+                    e.dirty = Dirty(rawValue: 0)
+                    e.touched = false
+                    continue
+                }
+                l.curve = motion.curve(s, limit: limits.duration)
+                l.geometryOnly = false
+                l.colorCurve = motion.recolor
+                l.animating = motion.runs
+                let steps = motion.stepsPixels(s, from: l.modelOpacity)
+                if l.pixelSteps != steps { l.pixelSteps = steps }
+                if motion.runs {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(false)
+                    CATransaction.setAnimationDuration(motion.duration(s))
+                }
                 paintMotion(e, l)
                 _ = l.consumeHostChange()
+                if motion.runs { CATransaction.commit() }
+                l.animating = false
+                l.pixelSteps = false
+                l.curve = nil
                 e.dirty = Dirty(rawValue: 0)
                 e.touched = false
-                continue
             }
-            l.curve = motion.curve(s, limit: limits.duration)
-            l.geometryOnly = false
-            l.colorCurve = motion.recolor
-            l.animating = motion.runs
-            let steps = motion.stepsPixels(s, from: l.modelOpacity)
-            if l.pixelSteps != steps { l.pixelSteps = steps }
-            if motion.runs {
-                CATransaction.begin()
-                CATransaction.setDisableActions(false)
-                CATransaction.setAnimationDuration(motion.duration(s))
-            }
-            paintMotion(e, l)
-            _ = l.consumeHostChange()
-            if motion.runs { CATransaction.commit() }
-            l.animating = false
-            l.pixelSteps = false
-            l.curve = nil
-            e.dirty = Dirty(rawValue: 0)
-            e.touched = false
         }
         if blendingGlassGroupCount > 0 { placeGlassGroups(blendingOnly: true) }
         if gradientSpaces.hasBindings {
