@@ -69,12 +69,12 @@ Nothing in `LoomCore` or `LoomUI` depends on the physics, 3D or audio modules (`
 | You are adding | Put it in |
 |---|---|
 | A rule or state without a view: text editing, gesture phases, layout, timing | `LoomCore` |
-| Anything on the screen: a control, a menu, selection, scrolling, motion, glass | `LoomUI`, once for all platforms |
-| How finished layers and text reach the screen | the platform's renderer, with no control logic in it |
+| Windows, modals, navigation, menus of the host | `LoomUI` |
+| How a control, text or glass is drawn | the renderer: `LoomUI` on the Mac, `Screen` and `Painter` of LoomDesktop on Linux and Windows, with as few rules of its own as possible |
 | A window, clipboard, input method, notification, file dialog, display | the platform package behind `PlatformServices` |
 | Start options, live reload, `--check`, `--shot`, document tests | `LoomDesktop` |
 
-Before you write something for one platform, look for it in LoomUI and in the Mac's code. If it exists there, make it portable and split off only the step that differs. LoomDesktop's own controls are being removed ([#3425](https://github.com/TelegramMessenger/Loom/issues/3425)); don't extend them.
+Before you write something for one platform, look for it in LoomUI and in the Mac's code. If it exists there, make it portable and split off only the step that differs. The renderer in LoomDesktop will move to LoomUI ([#3425](https://github.com/TelegramMessenger/Loom/issues/3425)).
 
 ## Host profile
 
