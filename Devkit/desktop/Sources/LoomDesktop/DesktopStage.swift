@@ -868,6 +868,7 @@ final class DesktopStage: LoomWindowSystem {
     private var painted: [String: UInt32] = [:]
     private weak var hoveredPane: PaintedPane?
     private weak var pressedPane: PaintedPane?
+    private weak var pointed: LoomHostView?
     private var order: [LoomView] = []
     private var inPlace: [ObjectIdentifier: [(element: Element, parts: [Placed])]] = [:]
     private var shown: Value?
@@ -1074,7 +1075,7 @@ final class DesktopStage: LoomWindowSystem {
                 view.updateIfPending()
                 if view.paintsDocument, let surface = view.surface as? Screen {
                     surface.passesThroughNonInteractive = view.passesThroughUnpainted || view.passesThroughNonInteractive
-                    if surface.isReached == nil { surface.isReached = { [weak view] point in view.map { $0.reachedHit(at: point) != nil } != false } }
+                    if surface.isReached == nil { surface.isReached = { [weak view] point in view.map { $0.reachedHit(at: $0.convert(point, to: nil)) != nil } != false } }
                     surface.routesKeys = view.routesKeys
                     surface.routesShortcutKeys = view.routesShortcutKeys
                     surface.isAccessibilityHidden = view.hidesElementsFromAccessibility
@@ -1433,8 +1434,10 @@ final class DesktopStage: LoomWindowSystem {
         offersInput && LoomPortableInput.shared.offer(Self.pinch(in: window, at: p, by: magnification, phase) { _ in })
     }
 
+    private var isCovered: Bool { RenderWindows.current.screen !== screen || screen.painter.menu != nil || screen.painter.hostMenu != nil }
+
     private func pane(at p: CGPoint) -> PaintedPane? {
-        guard !panes.isEmpty, RenderWindows.current.screen === screen, screen.painter.menu == nil, screen.painter.hostMenu == nil else { return nil }
+        guard !panes.isEmpty, !isCovered else { return nil }
         return window.root.hitTest(p) as? PaintedPane
     }
 
@@ -1567,6 +1570,17 @@ final class DesktopStage: LoomWindowSystem {
         return event
     }
 
+    func drawn(_ p: CGPoint, held: Bool) -> CGPoint {
+        if !held {
+            pointed = window.root.hitTest(p).map { hit in sequence(first: hit, next: \.superview).first { $0 is LoomView || $0 is LoomPresentationHost } ?? hit }
+        }
+        guard !isCovered, let pointed else { return p }
+        return sequence(first: pointed, next: \.superview).filter { $0.shownScale != CGSize(width: 1, height: 1) }.reduce(p) { p, view in
+            let at = view.convert(p, from: nil), shown = view.shownFrame, scaled = CGPoint(x: shown.minX + at.x * view.shownScale.width, y: shown.minY + at.y * view.shownScale.height)
+            return view.superview?.convert(view.centerTurn?.apply(scaled, around: CGPoint(x: shown.midX, y: shown.midY)) ?? scaled, to: nil) ?? p
+        }
+    }
+
     func settlePress() {
         if window.isPressingText { _ = window.send(Input(.primaryUp, in: window, at: window.mouseLocationOutsideOfEventStream)) }
     }
@@ -1670,6 +1684,7 @@ final class DesktopStage {
     func offersPinch(_: CGPoint, by _: Double, _: Screen.Pinch) -> Bool { false }
     func takesMouse(_: UInt32, _: CGPoint, button _: UInt32, clicks _: UInt32 = 1, modifiers _: UInt32 = 0) -> Bool { false }
     func handling(_: UInt32, _: CGPoint, button _: UInt32, clicks _: UInt32, modifiers _: UInt32, _ body: () -> Void) { body() }
+    func drawn(_ p: CGPoint, held _: Bool) -> CGPoint { p }
     func publishText(on _: Screen) -> Bool { false }
     func caret(_: UInt32, _: Range<Int>? = nil) -> CGRect? { nil }
     func takesText(_: UInt32, session _: UInt32, range _: Range<Int>? = nil, text _: String, selected _: Range<Int>? = nil) -> Bool { false }

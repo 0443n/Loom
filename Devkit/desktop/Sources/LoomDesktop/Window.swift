@@ -133,18 +133,19 @@ func mouse(_ kind: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
     guard let screen = Desktop.screen else { return }
     let selected = Desktop.stage?.isTyping == true ? screen.selectedText : nil
     defer { if kind == 0 || button == 0 { Desktop.stage?.yieldTyping(to: screen, selected: selected) } }
+    let drawn = Desktop.stage?.drawn(p, held: kind == 2 || (kind == 0 && button == 1)) ?? p
     func handle() {
         switch kind {
-        case 0: screen.move(p, held: button == 1, modifiers: modifiers)
+        case 0: screen.move(drawn, held: button == 1, modifiers: modifiers)
         case 1:
-            let moves = button == 0 && Desktop.window.movesByBackground && screen.isBackground(at: p)
-            screen.down(p, button: button, clicks: Int(clicks), modifiers: modifiers)
+            let moves = button == 0 && Desktop.window.movesByBackground && screen.isBackground(at: drawn)
+            screen.down(drawn, button: button, clicks: Int(clicks), modifiers: modifiers)
             PointerLock.current?.start(at: p)
             if moves {
-                screen.up(p, button: button, clicks: Int(clicks), modifiers: modifiers)
+                screen.up(drawn, button: button, clicks: Int(clicks), modifiers: modifiers)
                 loom_host_move_window(clicks)
             }
-        case 2: screen.up(p, button: button, clicks: Int(clicks), modifiers: modifiers)
+        case 2: screen.up(drawn, button: button, clicks: Int(clicks), modifiers: modifiers)
         default: screen.exit()
         }
     }
