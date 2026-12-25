@@ -2066,38 +2066,6 @@ public final class DesktopStage: LoomWindowSystem {
         return event
     }
 }
-
-extension Screen {
-    public static func fieldKey(_ name: String) -> String? {
-        if name == "tab" { return name }
-        return name == "space" ? nil : documented[name]
-    }
-
-    var keyboardChild: Screen? {
-        guard painter.field == nil, painter.timeEntry == nil, focused == nil else { return nil }
-        return keyScreen?() ?? nested.values.first(where: \.holdsKeyboard) ?? hoveredChild
-    }
-
-    public var keepsShortcuts: Bool {
-        showsMenu || painter.field?.edit.marked != nil || nested.values.contains(where: \.keepsShortcuts)
-    }
-
-    var fieldWithKeyboard: Field? { painter.field ?? keyboardChild?.fieldWithKeyboard }
-
-    public func releaseFieldKey(_ name: String) { fieldWithKeyboard?.markedKeys.remove(name) }
-
-    func releaseKeyboard() {
-        unfocus()
-        for child in nestedScreens { child.releaseKeyboard() }
-    }
-
-    func takeKeyboard(back: Bool) -> Bool {
-        let stops = tabStops(keeping: nil)
-        guard let stop = back ? stops.last : stops.first else { return false }
-        focusControl(stop)
-        return true
-    }
-}
 #else
 extension LoomPixelImage {
     var packedPixels: [UInt8] { [] }
@@ -2136,3 +2104,35 @@ public final class DesktopStage {
     public func endScroll(_: LoomEventPhase) -> Bool { false }
 }
 #endif
+
+extension Screen {
+    public static func fieldKey(_ name: String) -> String? {
+        if name == "tab" { return name }
+        return name == "space" ? nil : documented[name]
+    }
+
+    var keyboardChild: Screen? {
+        guard painter.field == nil, painter.timeEntry == nil, focused == nil else { return nil }
+        return keyScreen?() ?? nested.values.first(where: \.holdsKeyboard) ?? hoveredChild
+    }
+
+    public var keepsShortcuts: Bool {
+        showsMenu || painter.field?.edit.marked != nil || nested.values.contains(where: \.keepsShortcuts)
+    }
+
+    var fieldWithKeyboard: Field? { painter.field ?? keyboardChild?.fieldWithKeyboard }
+
+    public func releaseFieldKey(_ name: String) { fieldWithKeyboard?.markedKeys.remove(name) }
+
+    func releaseKeyboard() {
+        unfocus()
+        for child in nestedScreens { child.releaseKeyboard() }
+    }
+
+    func takeKeyboard(back: Bool) -> Bool {
+        let stops = tabStops(keeping: nil)
+        guard let stop = back ? stops.last : stops.first else { return false }
+        focusControl(stop)
+        return true
+    }
+}
