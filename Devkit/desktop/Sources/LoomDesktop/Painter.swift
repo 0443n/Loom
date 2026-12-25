@@ -2397,20 +2397,26 @@ final class Painter {
     func indicator(_ e: Element) -> Double {
         if bar.shown === e { return 1 }
         guard let scrolled, scrolled.element === e else { return 0 }
-        return LoomScroller.strength(after: time - scrolled.at)
+        return LoomScrollIndicator.strength(age: time - scrolled.at, style: ScrollBar.style(for: e))
     }
 
     private func scroller(_ e: Element, _ c: Canvas) {
         let strength = indicator(e)
-        guard strength > 0, var knob = Self.scrollIndicator(e) else { return }
-        let ink = palette.ink(.token("text"), "text").faded(0.35 * strength)
-        if bar.shown === e {
-            let wider = e.kind == .tokenField ? 2 : LoomScroller.hoverWidth - LoomScroller.width
-            knob = CGRect(x: knob.minX - wider, y: knob.minY, width: knob.width + wider, height: knob.height)
-        } else if let scrolled {
-            let age = time - scrolled.at
-            again(age < LoomScroller.hold ? LoomScroller.hold - age : 1.0 / 60)
+        guard strength > 0, let track = ScrollBar.Track(e) else { return }
+        let expanded = bar.shown === e, knob = track.rect(expanded: expanded)
+        let style = track.style
+        let ink: Ink
+        if let style {
+            let color = LoomScrollIndicator.color(dark: palette.isDark, style: style)
+            let base = color.flatMap(Ink.init) ?? palette.ink(.token("secondary"), "secondary").opaque(0.6)
+            ink = base.faded(strength)
+        } else {
+            ink = palette.ink(.token("text"), "text").faded(0.35 * strength)
         }
-        c.fill(knob, Radii(Double(knob.width) / 2), ink)
+        if !expanded, let scrolled {
+            let age = time - scrolled.at, hold = LoomScrollIndicator.holdTime(style: style)
+            again(age < hold ? hold - age : 1.0 / 60)
+        }
+        c.fill(knob, Radii(Double(LoomScrollIndicator.radius(width: knob.width, expanded: expanded, style: style))), ink)
     }
 }

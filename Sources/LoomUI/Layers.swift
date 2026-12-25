@@ -3977,7 +3977,7 @@ final class ScrollLayer: LoomLayer {
 
     override func configure(_ e: Element, theme: LoomTheme) {
         let style = LoomScrollIndicator.style
-        indicator.backgroundColor = (theme.isDark ? style?.night : style?.day) ?? LoomTheme.faded(theme.color(nil, default: "secondary"), to: 0.6)
+        indicator.backgroundColor = LoomScrollIndicator.color(dark: theme.isDark, style: style) ?? LoomTheme.faded(theme.color(nil, default: "secondary"), to: 0.6)
         if !indicatorExpanded, indicator.cornerRadius != restingRadius { indicator.cornerRadius = restingRadius }
     }
 
@@ -4010,7 +4010,8 @@ final class ScrollLayer: LoomLayer {
     private(set) var indicatorExpanded = false
 
     private var restingRadius: CGFloat {
-        LoomScrollIndicator.style.map { min($0.radius, $0.width / 2) } ?? ScrollLayer.knobWidth / 2
+        let style = LoomScrollIndicator.style
+        return LoomScrollIndicator.radius(width: LoomScrollIndicator.width(expanded: false, style: style), expanded: false, style: style)
     }
 
     func setIndicatorExpanded(_ expanded: Bool) {
@@ -4040,9 +4041,7 @@ final class ScrollLayer: LoomLayer {
     var chromeInsets = NSEdgeInsets()
 
     var trackInsets: (top: CGFloat, bottom: CGFloat) {
-        let style = LoomScrollIndicator.style
-        return (style?.top.map { max(scrollerInsets.top, chromeInsets.top) + $0 } ?? scrollerInsets.top,
-                style?.bottom.map { max(scrollerInsets.bottom, chromeInsets.bottom) + $0 } ?? scrollerInsets.bottom)
+        LoomScrollIndicator.trackInsets(scroller: (scrollerInsets.top, scrollerInsets.bottom), chrome: (chromeInsets.top, chromeInsets.bottom), style: LoomScrollIndicator.style)
     }
 
     func scroller(contentSize: CGSize) -> LoomScroller {
@@ -4057,8 +4056,8 @@ final class ScrollLayer: LoomLayer {
         let ih = (scroller.length(at: offset) * s).rounded() / s
         let y = (scroller.position(at: offset, length: ih) * s).rounded() / s
         let style = LoomScrollIndicator.style
-        let w = indicatorExpanded ? style?.hoverWidth ?? max(ScrollLayer.expandedKnobWidth, style?.width ?? 0) : style?.width ?? ScrollLayer.knobWidth
-        return CGRect(x: bounds.width - (style?.inset ?? ScrollLayer.knobInset) - w, y: y, width: w, height: ih)
+        let w = LoomScrollIndicator.width(expanded: indicatorExpanded, style: style)
+        return CGRect(x: bounds.width - LoomScrollIndicator.inset(style: style) - w, y: y, width: w, height: ih)
     }
 
     func showIndicator() {
@@ -4324,7 +4323,7 @@ final class ScrollLayer: LoomLayer {
 
     func flashIndicator() {
         guard indicatorScrollable else { return }
-        let hold = LoomScrollIndicator.style?.hold ?? ScrollLayer.indicatorHold
+        let hold = LoomScrollIndicator.holdTime(style: LoomScrollIndicator.style)
         indicatorHideAt = ScrollLayer.indicatorClock() + hold
         stopIndicatorFade()
         if indicator.opacity != 1 { indicator.opacity = 1 }
@@ -4378,7 +4377,7 @@ final class ScrollLayer: LoomLayer {
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 1
         fade.toValue = 0
-        fade.duration = LoomScrollIndicator.style?.fade ?? ScrollLayer.indicatorFade
+        fade.duration = LoomScrollIndicator.fadeTime(style: LoomScrollIndicator.style)
         fade.isRemovedOnCompletion = true
         indicator.add(fade, forKey: "flash")
         indicatorFading = true
@@ -4386,37 +4385,6 @@ final class ScrollLayer: LoomLayer {
 
     static let indicatorHold: CFTimeInterval = LoomScroller.hold
     static let indicatorFade: CFTimeInterval = LoomScroller.fade
-}
-
-public enum LoomScrollIndicator {
-    public struct Style: Equatable {
-        public var width: CGFloat
-        public var radius: CGFloat
-        public var inset: CGFloat
-        public var day: CGColor?
-        public var night: CGColor?
-        public var top: CGFloat?
-        public var bottom: CGFloat?
-        public var hoverWidth: CGFloat?
-        public var hold: CFTimeInterval?
-        public var fade: CFTimeInterval?
-
-        public init(width: CGFloat, radius: CGFloat, inset: CGFloat, day: CGColor?, night: CGColor?,
-                    top: CGFloat? = nil, bottom: CGFloat? = nil, hoverWidth: CGFloat? = nil, hold: CFTimeInterval? = nil, fade: CFTimeInterval? = nil) {
-            self.width = width
-            self.radius = radius
-            self.inset = inset
-            self.day = day
-            self.night = night
-            self.top = top
-            self.bottom = bottom
-            self.hoverWidth = hoverWidth
-            self.hold = hold
-            self.fade = fade
-        }
-    }
-
-    public static var style: Style?
 }
 
 final class LetterLayer: CALayer {
