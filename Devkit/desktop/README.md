@@ -383,6 +383,8 @@ Keep each screen’s `name.mock.json` or `name.mock.loom` and any `name.librarie
 ./LoomDesktop demo/welcome.loom --click 60,220 --click 200,220 --type Loom --scroll 200,500,0,-200 --shot out.png
 ```
 
+In a window of `LoomHostProgram`, `--shot` also waits for pictures that the program still makes for its views, up to five seconds after a view asked for them.
+
 `--tap id` clicks the middle of the visible part of the element with this id. If the element is hidden, clipped, outside the window or doesn't respond to taps, LoomDesktop says why and exits with an error, like `tap("id")` in a document test.
 
 `--element id` cuts the picture of `--shot` to the visible part of one element, as it looks after the last step. If it can't be seen, LoomDesktop says why, saves nothing and exits with an error.
