@@ -49,7 +49,7 @@ public final class LoomViewLayer: SimpleLayer {
     }
 
     public override func removeAnimation(forKey key: String) {
-        if key == "position" { view.stopSliding() } else if key == "opacity" { view.stopFading() }
+        if key == "position" { view.stopSliding() } else if key == "opacity" { view.stopFading() } else { super.removeAnimation(forKey: key) }
     }
 
     override func redraw() { if view.window != nil { LoomHostMotion.requestFrame() } }
@@ -72,6 +72,13 @@ public extension LoomHostView {
     var paintedSubviews: [LoomHostView] { inPaintOrder(subviews) { ($0.backing as? LoomViewLayer)?.zPosition ?? 0 } }
 
     var paintedOverlays: [SimpleLayer] { (backing as? LoomViewLayer)?.paintedSublayers ?? [] }
+
+    var paintedPicture: (image: LoomPixelImage, frame: CGRect, tint: LoomColor?)? {
+        guard let layer = backing as? LoomViewLayer, layer.picture != nil else { return nil }
+        return layer.paintedPicture
+    }
+
+    var contentsFade: LoomContentsFade? { (backing as? LoomViewLayer)?.contentsFade }
 
     var isAnimatingKeyframes: Bool { (backing as? LoomViewLayer)?.keyframes != nil }
 }
