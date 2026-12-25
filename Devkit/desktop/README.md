@@ -270,6 +270,8 @@ Copy the folder `zoneinfo` next to your program to give it newer time zone data 
 
 With `program.staysInTray = true` the close button hides the first window while the program has an icon in the tray, and the program goes on. Everything that activates the program brings the window back at its place: a click on the icon, its menu, a second start. Without an icon, or when the panel that shows it is gone, closing ends the program as before, and a window hidden earlier comes back. Other windows close as usual, and the application's `quit` ends the program. On Wayland, where a program can't take its window away, the window is minimized instead. If the desktop can't do that, or the window is asked to close once more, it closes. On macOS the setting does nothing.
 
+Services that the program put into `Platform.current` before `LoomHostProgram` stay in use. The window adds those that it has itself, such as the clipboard, dialogs and notifications, and takes the others from the program: the sound of `PlatformAudio`, speech, encoders, film editing or protection from screen capture. `HostServices` lists them. On Windows the helper programs beside the `.exe` always answer `isolatedService`.
+
 Every `LoomView` is a LoomDesktop screen, so it draws and takes input like a document opened on its own. Escape and a horizontal trackpad swipe go back. A pinch that no `onMagnify` takes goes to `LoomView.onHostMagnify`, and from there to the views around it. Names handled by `LoomView.images` use that source for drawing and measurement, even while a picture is pending. Other names use `theme.images` and then `theme.icons`, as on macOS. Native controls that are not Loom views are not drawn yet.
 
 A name whose picture arrives later or changes is announced with `LoomImageNames`, as on macOS ([architecture.md](../../docs/architecture.md#images)).
@@ -620,7 +622,7 @@ A click and the Enter or Space key activate the icon, the middle button is the s
 
 A sound plays to its end even if the caller releases it. The Mac name `Glass` maps to the default Windows notification sound. `isAudible` is false when there is no output device, when it is muted or when its volume is zero, and Windows has one such device for both kinds of output.
 
-`Platform.current.audio` plays the samples of the app's player, such as a voice message, music or the sound of a video, through `WindowsAudio` of PlatformServices. `makeOutput` returns `nil` when there is no output device, and `observeDefaultOutput` tells when another one becomes the default.
+`Platform.current.audio` plays the samples of the app's player, such as a voice message, music or the sound of a video, through `WindowsAudio` of PlatformServices, or through the service that the program installed before the window. `makeOutput` returns `nil` when there is no output device, and `observeDefaultOutput` tells when another one becomes the default.
 
 `cargo test --features capture --lib sound -- --ignored` in `Devkit/gpui` plays silent sounds on the default audio device.
 
