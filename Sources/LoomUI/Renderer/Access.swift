@@ -155,24 +155,17 @@ public struct Access {
 
     private static func clips(_ e: Element) -> Bool { e.kind.isScroll || e.style.clip }
 
-    private func isWithheld(_ e: Element) -> Bool { e.style.accessibilityRole == "sensitive" && !readsSensitive }
-
     private func bounds(_ e: Element) -> CGRect { place(e).bounds(CGRect(origin: .zero, size: e.layerFrame.size)) }
 
     private func cut(_ node: inout Node, to area: CGRect) {
-        let isTrusted = screen.runtime.trust == .app
-        if isTrusted, node.element.kind == .segments, node.role == .radioButton { return }
-        let visible = node.frame.intersection(area)
-        if visible.isNull || visible.isEmpty {
-            node.frame = .zero
-        } else if !isTrusted || !node.element.style.accessibilityUnclippedFrame {
-            node.frame = visible
-        }
+        let isSegmentItem = node.element.kind == .segments && node.role == .radioButton
+        node.frame = LoomAccessibilityRole.clippedFrame(node.frame, visible: node.frame.intersection(area), clipped: !isSegmentItem && !node.element.style.accessibilityUnclippedFrame,
+                                                        includesOffscreen: isSegmentItem, trusted: screen.runtime.trust == .app)
     }
 
     private func visit(_ e: Element, in area: CGRect, _ found: inout [Node]) {
         let s = e.style
-        if s.hidden || s.accessibilityRole == "none" || isWithheld(e) || leavesOut(e) { return }
+        if s.hidden || LoomAccessibilityRole.isWithheld(s.accessibilityRole, readsSensitive: readsSensitive) || leavesOut(e) { return }
         let start = found.count
         defer {
             if s.busy {
@@ -208,12 +201,12 @@ public struct Access {
             if hidesText { (node.value, node.range) = ("", nil) }
             add([node])
             if node.link == nil, text?.links.isEmpty == false { add(links(e)) }
-            guard Self.exposesChildren(e) else {
+            guard LoomAccessibilityRole.exposesNestedChildren(named: s.accessibilityRole) else {
                 guard let focus, LoomFocusTraversal.speaks(focus, inside: e, readsSensitive: readsSensitive) else { return }
                 let first = found.count
                 let around = sequence(first: focus, next: \.parent).dropFirst().prefix { $0 !== e }.filter(Self.clips)
                 visit(focus, in: around.reduce(inside) { $0.intersection(bounds($1)) }, &found)
-                for i in first..<found.count where found[i].label.isEmpty && found[i].role != .button { found[i].label = node.label }
+                for i in first..<found.count { found[i].label = LoomSpokenView.inheritedLabel(found[i].label, isButton: found[i].role == .button, from: node.label) }
                 return
             }
         }
@@ -230,11 +223,6 @@ public struct Access {
         let s = e.style
         return [Node(element: e, screen: screen, role: .secret, frame: bounds(e), label: s.accessibilityLabel.isEmpty ? s.placeholder : s.accessibilityLabel, help: s.accessibilityHelp, enabled: !s.disabled,
                      focused: field?.element === e, allowed: allowed(e).subtracting(.edit))]
-    }
-
-    private static func exposesChildren(_ e: Element) -> Bool {
-        let name = e.style.accessibilityRole
-        return LoomAccessibilityRole.exposesChildren(named: name) || LoomAccessibilityRole(named: name) == .tabGroup
     }
 
     private func allowed(_ e: Element, link: Bool = false) -> Allowed {
@@ -280,22 +268,21 @@ public struct Access {
         let spoken = spoken(e, role: self.role(of: e) ?? .group)
         if let state = spoken.state { node.role = Role(state) }
         (node.label, node.value, node.on, node.help) = (spoken.label, spoken.value ?? "", spoken.isOn, spoken.help)
-        if let number = spoken.number { node.range = e.kind == .slider ? (number, s.minValue, s.maxValue) : (number, 0, 1) }
-        if e.kind == .stepSlider { node.range = (Double(screen.shownStep(e)), 0, Double(max(0, s.stepCount - 1))) }
-        if node.role == .text, !node.value.isEmpty { (node.label, node.value) = (node.label == node.value ? node.value : spoken.labelWithValue, "") }
+        node.range = spoken.numericRange(for: e, step: screen.shownStep(e))
+        if node.role == .text, !node.value.isEmpty { (node.label, node.value) = (spoken.foldedTextLabel, "") }
         return node
     }
 
     private func segments(_ e: Element) -> [Node] {
         let s = e.style, pose = place(e), frames = screen.segmentFrames(of: e), actions = allowed(e).intersection([.press, .menu, .reveal])
-        let options = LoomSegmentOption.read(s.steps), picked = LoomSegmentSelection.index(of: s.value, count: options.count, overlapping: s.overlapping)
-        let buttons = zip(options, frames).enumerated().map { index, item in
+        let segment = LoomSegmentAccessibility(of: e)
+        let buttons = zip(segment.items, frames).enumerated().map { index, item in
             Node(element: e, screen: screen, part: UInt32(index), role: .radioButton, frame: pose.bounds(item.1), label: item.0.title, help: s.accessibilityHelp, enabled: !s.disabled,
-                 on: index == picked, allowed: actions)
+                 on: item.0.isSelected, allowed: actions)
         }
-        guard !s.accessibilityLabel.isEmpty else { return buttons }
-        return [Node(element: e, screen: screen, part: UInt32(options.count), role: .radioGroup, frame: pose.bounds(CGRect(origin: .zero, size: e.layerFrame.size)), label: s.accessibilityLabel,
-                     value: picked.map { options[$0].title } ?? "", help: s.accessibilityHelp, enabled: !s.disabled, allowed: .reveal)] + buttons
+        guard let label = segment.groupLabel else { return buttons }
+        return [Node(element: e, screen: screen, part: UInt32(segment.items.count), role: .radioGroup, frame: pose.bounds(CGRect(origin: .zero, size: e.layerFrame.size)), label: label,
+                     value: segment.groupValue, help: s.accessibilityHelp, enabled: !s.disabled, allowed: .reveal)] + buttons
     }
 
     private func links(_ e: Element) -> [Node] {
@@ -309,7 +296,7 @@ public struct Access {
     private func prefix(_ nodes: inout [Node]) {
         let controls = nodes.indices.filter { ![.text, .link, .group].contains(nodes[$0].role) && nodes[$0].part == 0 }
         let headings = LoomSpokenHeadings.find(for: controls, isText: { nodes[$0].role == .text && nodes[$0].screen === nodes[$0 + 1].screen }, label: { nodes[$0].label }, text: { nodes[$0].label })
-        for (index, heading) in headings { nodes[index].label = "\(heading), \(nodes[index].label)" }
+        for (index, heading) in headings { nodes[index].label = LoomSpokenView.prefixed(nodes[index].label, with: heading) }
     }
 }
 
@@ -319,7 +306,7 @@ extension Access: LoomAccessibilityReader {
     public func isReadable(_ e: Element) -> Bool { embedded(e) != nil || shownRole(e) != nil }
     public func offersTextActions(_ e: Element) -> Bool { false }
     public func secretText(_ e: Element) -> String? { type.secret(e.style) }
-    public func readsParts(of e: Element) -> Bool { !Self.exposesChildren(e) }
+    public func readsParts(of e: Element) -> Bool { !LoomAccessibilityRole.exposesNestedChildren(named: e.style.accessibilityRole) }
     public func shownChoice(_ e: Element) -> Bool { screen.painter.toggleChoice(e) ?? (e.style.value != 0) }
     public func shownStep(_ e: Element, count _: Int) -> Int { screen.shownStep(e) }
     public func shownChart(_ e: Element) -> ChartAccessibility { ChartAccessibility(e) }
