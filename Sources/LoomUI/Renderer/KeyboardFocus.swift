@@ -21,6 +21,10 @@ extension Screen {
         focused.flatMap { LoomFocusTraversal.ring(around: $0, in: runtime) { self.stableWindow($0).bounds(CGRect(origin: .zero, size: $0.frame.size)) } }
     }
 
+    public func endsOwnStep() -> Bool {
+        cancelTextDrag() || cancelReorder() || cancelToggle() || closeSwipes() || operate("escape")
+    }
+
     func operate(_ name: String) -> Bool {
         guard let e = focused else { return nestedScreens.contains { $0.operate(name) } }
         guard let action = LoomFocusedControlKey.action(for: name, on: e) else { return false }

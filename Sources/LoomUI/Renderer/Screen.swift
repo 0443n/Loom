@@ -1166,7 +1166,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         for child in nested.values { child.blur(keepingFocus: keepingFocus) }
     }
 
-    private func closeSwipes(except child: Screen? = nil) -> Bool {
+    func closeSwipes(except child: Screen? = nil) -> Bool {
         nested.values.filter { $0 !== child }.reduce(painter.swipes.close()) { $1.closeSwipes() || $0 }
     }
 
@@ -3849,9 +3849,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             key(name, modifiers: modifiers)
             return true
         }
-        if name == "escape", cancelTextDrag() || cancelReorder() || cancelToggle() { return true }
-        if name == "escape", closeSwipes() { return true }
-        if operate(name) { return true }
+        if name == "escape" ? endsOwnStep() : operate(name) { return true }
         if let child = keyboardChild, child.takes(name, modifiers: modifiers) { return true }
         guard let name = name == "tab" && document.functions.contains("ui.pass") ? name : Self.documented[name] else { return false }
         hideTooltips()
