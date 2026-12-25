@@ -180,7 +180,8 @@ func scroll(_ x: Float, _ y: Float, _ dx: Float, _ dy: Float, _ precise: Bool, m
     if precise ? Desktop.stage?.takesScroll(p, dx: Double(dx), dy: Double(dy), modifiers: modifiers) == true : Desktop.stage?.offersWheel(p, dx: Double(dx), dy: Double(dy), modifiers: modifiers) == true { return }
     let zooms = modifiers & 16 != 0, turnsPicture = { !precise && Desktop.stage?.turnsPicture(at: p, dx: Double(dx), dy: Double(dy), modifiers: modifiers) == true }
     if zooms, turnsPicture() { return }
-    if Desktop.screen?.scroll(p, dx: Double(dx), dy: Double(dy), precise: precise, modifiers: modifiers) != true, !zooms { _ = turnsPicture() }
+    guard Desktop.screen?.scroll(p, dx: Double(dx), dy: Double(dy), precise: precise, modifiers: modifiers) != true, !precise, zooms || !turnsPicture() else { return }
+    Desktop.stage?.scrollsHostView(at: p, dx: Double(dx), dy: Double(dy), modifiers: modifiers)
 }
 
 func key(_ kind: UInt32, _ code: UInt32, _ modifiers: UInt32) {

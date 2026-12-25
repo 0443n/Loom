@@ -155,10 +155,11 @@ open class ScrollView: LoomHostView {
         if !scrolls(event) { super.scrollWheel(with: event) }
     }
 
-    private func scrolls(_ event: LoomInputEvent) -> Bool {
+    package func scrolls(_ event: LoomInputEvent) -> Bool {
         guard LoomMediaScrollInputPolicy.forwardsWheel(in: window, applyExternalScroll: { applyExternalScroll?(event) == true }, isLiveSwiping: { LoomView.isWindowLiveSwiping($0) }) else { return true }
         let before = offset
-        offset = CGPoint(x: before.x - event.scrollingDeltaX, y: before.y - event.scrollingDeltaY)
+        let unit = event.hasPreciseScrollingDeltas ? 1 : LoomLayerScrolling.lineScroll
+        offset = CGPoint(x: before.x - event.scrollingDeltaX * unit, y: before.y - event.scrollingDeltaY * unit)
         return offset != before
     }
 

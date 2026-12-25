@@ -1849,6 +1849,12 @@ public final class DesktopStage: LoomWindowSystem {
         return picture.takesNotch(turn)
     }
 
+    public func scrollsHostView(at p: CGPoint, dx: Double, dy: Double, modifiers: UInt32) {
+        guard !isCovered, let hit = window.root.hitTest(p), let view = hit as? ScrollView ?? hit.enclosingScrollView else { return }
+        let turn = notch(p, dx: dx, dy: dy, modifiers: modifiers)
+        _ = sequence(first: view, next: \.enclosingScrollView).contains { $0.scrolls(turn) }
+    }
+
     private func notch(_ p: CGPoint, dx: Double, dy: Double, modifiers: UInt32) -> Input {
         let event = wheel([], p, dx: dx / Screen.wheelLineHeight, dy: dy / Screen.wheelLineHeight)
         (event.eventModifiers, event.hasPreciseScrollingDeltas) = (Screen.flags(modifiers), false)
@@ -2076,7 +2082,7 @@ public final class DesktopStage: LoomWindowSystem {
         let event = event(wheel, in: view, at: p, modifiers: modifiers)
         guard wheel.momentum.isEmpty || view.shouldScroll?(event) != false, !view.holdsWheel(event) else { return false }
         if wheel.touches, let index = offered.firstIndex(where: { $0.view === view }) { offered[index].hearsFallback = true }
-        return view.onUnconsumedScrollWheel?(event) == true
+        return view.passesWheel(event)
     }
 
     private func note(_ view: LoomHostView) {
@@ -2147,6 +2153,7 @@ public final class DesktopStage {
     public func offersKeyUp(_: String) -> Bool { false }
     public func offersWheel(_: CGPoint, dx _: Double, dy _: Double, modifiers _: UInt32 = 0) -> Bool { false }
     public func turnsPicture(at _: CGPoint, dx _: Double, dy _: Double, modifiers _: UInt32) -> Bool { false }
+    public func scrollsHostView(at _: CGPoint, dx _: Double, dy _: Double, modifiers _: UInt32) {}
     public func offersPinch(_: LoomEventKind, _: CGPoint, by _: Double, _: Screen.Pinch) -> Bool { false }
     public func takesMouse(_: UInt32, _: CGPoint, button _: UInt32, clicks _: UInt32 = 1, modifiers _: UInt32 = 0) -> Bool { false }
     public func handling(_: UInt32, _: CGPoint, button _: UInt32, clicks _: UInt32, modifiers _: UInt32, _ body: () -> Void) { body() }

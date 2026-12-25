@@ -772,7 +772,7 @@ final class HostTests: XCTestCase {
         XCTAssertEqual(changes, [50, 50, 100])
     }
 
-    func testBoundSliderChangeRunsOncePerStep() throws {
+    func testADraggedSliderWithAStepKeepsTheValueUnderThePointer() throws {
         let screen = try open("""
         state volume = 0
         Slider(value: $volume, min: 0, max: 4, step: 1).frame(width: 200, height: 100)
@@ -788,7 +788,7 @@ final class HostTests: XCTestCase {
         screen.move(end, held: true)
         screen.move(start, held: true)
         screen.up(start, button: 0, clicks: 1, modifiers: 0)
-        XCTAssertEqual(edits, [["1", "1"], ["3", "3"], ["0", "0"]])
+        XCTAssertEqual(edits, [["1", "1"], ["3", "3"], ["3", "3"], ["0.16", "0.16"]])
     }
 
     func testReleasingTheSecondButtonKeepsTheSliderDrag() throws {
@@ -806,7 +806,7 @@ final class HostTests: XCTestCase {
         screen.up(start, button: 1, clicks: 1, modifiers: 0)
         screen.move(end, held: true)
         screen.up(end, button: 0, clicks: 1, modifiers: 0)
-        XCTAssertEqual(changes, ["3"])
+        XCTAssertEqual(changes, ["0.16", "3"])
     }
 
     func testTheSecondButtonKeepsASliderDragInAnEmbeddedScreen() throws {
@@ -827,7 +827,7 @@ final class HostTests: XCTestCase {
             window.up(second, button: 1, clicks: 1, modifiers: 0)
             window.move(end, held: true)
             window.up(end, button: 0, clicks: 1, modifiers: 0)
-            XCTAssertEqual(changes, ["3"])
+            XCTAssertEqual(changes, ["0.16", "3"])
         }
     }
 
@@ -873,7 +873,7 @@ final class HostTests: XCTestCase {
         }
     }
 
-    func testSliderDragStopsAtTheMaximumBetweenSteps() throws {
+    func testSliderDragPassesTheLastStepTowardsTheMaximum() throws {
         let screen = try open("""
         state volume = 0
         Slider(value: $volume, min: 0, max: 10, step: 6).frame(width: 200, height: 100)
@@ -890,7 +890,7 @@ final class HostTests: XCTestCase {
         screen.move(end, held: true)
         screen.move(end, held: true)
         screen.up(end, button: 0, clicks: 1, modifiers: 0)
-        XCTAssertEqual(edits, [["6", "6"], ["10", "10"]])
+        XCTAssertEqual(edits, [["5", "5"], ["9.6", "9.6"], ["9.6", "9.6"]])
     }
 
     func testBoundSegmentChangeRunsOnceBeforeTap() throws {
