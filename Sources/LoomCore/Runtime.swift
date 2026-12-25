@@ -1389,6 +1389,9 @@ public final class LoomRuntime {
     deinit {
         stopSources()
         asyncState?.cancelAll(close: true)
+        if storedTrust == .app, fusedCount > adoptedFuses {
+            prepared?.publish(.init(exprs: fusedExprs, state: fuseState.map { $0 == LoomRuntime.treeReady ? $0 : 0 }, count: fusedCount))
+        }
     }
 
     public var defaultAwaitTimeout: Double {
@@ -2583,6 +2586,8 @@ public final class LoomRuntime {
     private let exprs: [Expr]
     private var fusedExprs: [Expr] = []
     private var fuseState: [UInt8] = []
+    private var fusedCount = 0
+    private var adoptedFuses = 0
     private var propPlanIndex: [Int32] = []
     private var propPlanList: [NodePropPlan] = []
 
@@ -2782,6 +2787,7 @@ public final class LoomRuntime {
             fuseState[i] = LoomRuntime.treeReady
             if fusedExprs.isEmpty { fusedExprs = exprs }
             fusedExprs[i] = exprs[i].fusing()
+            fusedCount += 1
             for c in exprs[i].callees() { pending.append(c.index) }
         }
     }
@@ -2956,10 +2962,13 @@ public final class LoomRuntime {
         #endif
         if isPreparingLazyRowResource { return }
         if state == 0 {
-            loopState[a] = KLoop.header(document.actions, a) == nil ? LoomRuntime.treeNone : 1
-            return
-        }
-        if state < LoomRuntime.kernelAfter {
+            guard KLoop.header(document.actions, a) != nil else {
+                loopState[a] = LoomRuntime.treeNone
+                return
+            }
+            loopState[a] = 1
+            guard takeLoopKernel(a, locals, speculate: true) else { return }
+        } else if state < LoomRuntime.kernelAfter {
             loopState[a] = state + 1
             return
         }
@@ -2990,11 +2999,20 @@ public final class LoomRuntime {
         }
     }
 
+    private func takeLoopKernel(_ a: Int, _ locals: [Value], speculate: Bool) -> Bool {
+        guard let loop = prepared?.loop(a, locals, speculate: speculate) else { return false }
+        loopKernels[Int32(a)] = loop
+        loopState[a] = speculate ? LoomRuntime.kernelSpeculative : LoomRuntime.kernelPlain
+        return true
+    }
+
     private func buildLoopKernel(_ a: Int, _ locals: [Value], speculate: Bool) -> Bool {
+        if takeLoopKernel(a, locals, speculate: speculate) { return true }
         loopState[a] = LoomRuntime.treeNone
         guard let loop = KLoop.build(a, document.actions, exprs, locals, slots, speculate: speculate) else { return false }
         loopKernels[Int32(a)] = loop
         loopState[a] = speculate ? LoomRuntime.kernelSpeculative : LoomRuntime.kernelPlain
+        prepared?.publish(loop, at: a, speculate: speculate)
         return true
     }
 
@@ -3047,6 +3065,12 @@ public final class LoomRuntime {
         self.document = document
         self.libraries = libraries
         storedTrust = trust
+        if trust == .app, let fused = prepared?.fusedExprs() {
+            fusedExprs = fused.exprs
+            fuseState = fused.state
+            fusedCount = fused.count
+            adoptedFuses = fused.count
+        }
         self.lazyAllowed = lazy
         self.exprs = document.exprs
         self.nodes = document.nodes
