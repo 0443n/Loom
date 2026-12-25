@@ -275,8 +275,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onHostLayout: (() -> Void)?
     public var onWindowChange: ((LoomWindowChange) -> Void)?
     public var hostHitTest: ((CGPoint, () -> LoomHostView?) -> LoomHostView?)?
-    public var hostedLayers: LoomHostedLayerFactory? { didSet { rebuildHostedLayers() } }
-    public var hostedLayerFilter: LoomHostedLayerFilter?
+    public var hostedLayers: LoomHostedLayerFactory? { didSet { unmountHostedLayers(); mountMedia() } }
+    public var hostedLayerFilter: LoomHostedLayerFilter? { didSet { if hostedLayers != nil { mountMedia() } } }
     public var playsHostedLayers = true { didSet { if playsHostedLayers != oldValue { syncHostedPlayback() } } }
     var mountedLayers: [LoomMountedLayer] = []
     weak var documentLayer: SimpleLayer?
@@ -566,8 +566,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         metrics.elements = runtime.liveElements
         metrics.measures = layoutEngine.measureCount - measured
         committed = true
-        mountSlots()
-        mountHostedLayers()
+        mountMedia()
         for id in concealed { element(id: id).map { surface.conceal($0, true) } }
         syncKeyframeMirrors()
         metrics.lastRender = (LoomHostClock.now - laidOut) * 1000
@@ -673,7 +672,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         adoptSwipeHooks()
         attachPlugins()
         rebuildSlots()
-        rebuildHostedLayers()
+        unmountHostedLayers()
         if playbackActive { runtime.activateSources() }
         if committed { updateNow() }
     }
@@ -768,10 +767,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     private func rebuildSlots() {
         makeSlots()
-        if committed {
-            mountSlots()
-            syncNativePlayback()
-        }
+        mountMedia()
     }
 
     private func makeSlots() {
@@ -843,26 +839,48 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         return LoomInputLookup.input(at: element).map(focusTarget)
     }
 
-    private func mountSlots() {
-        guard let slots else { return }
-        var live: [Element] = []
+    private func mountMedia() {
+        guard committed, slots != nil || hostedLayers != nil else { return }
+        let hasLayers = hostedLayers != nil, filter = hostedLayerFilter, hasSlots = slots != nil
+        var live = mounted
+        var count = 0
+        var layers: [Element] = []
+        layers.reserveCapacity(mountedLayers.count)
         func visit(_ element: Element) {
             guard !element.style.hidden else { return }
-            if element.kind == .media, !offersHostedLayer(element), released[ObjectIdentifier(element)]?.element !== element { live.append(element) }
+            if element.kind == .media {
+                if hasLayers, filter?(element) ?? true { layers.append(element) }
+                else if hasSlots, released[ObjectIdentifier(element)]?.element !== element {
+                    if count == live.count { live.append(element) }
+                    else if live[count] !== element { live[count] = element }
+                    count += 1
+                }
+            }
             for child in element.children where element.hostsChosenAlternative(child) { visit(child) }
         }
         visit(runtime.root)
-        for element in mounted where !live.contains(where: { $0 === element }) {
-            slots.host(of: element)?.hostView.map { round($0, 0) }
-            slots.unmount(element)
-            controlTimelines[ObjectIdentifier(element)] = nil
+        if count < live.count { live.removeLast(live.count - count) }
+        if let slots { mountSlots(live, in: slots) }
+        if let hostedLayers { mountHostedLayers(layers, factory: hostedLayers) }
+        else { syncNativePlayback() }
+    }
+
+    private func mountSlots(_ live: [Element], in slots: LoomNativeSlotRegistry) {
+        if !mounted.isEmpty, !mounted.elementsEqual(live, by: ===) {
+            let kept = Set(live.lazy.map(ObjectIdentifier.init))
+            for element in mounted where !kept.contains(ObjectIdentifier(element)) {
+                slots.host(of: element)?.hostView.map { round($0, 0) }
+                slots.unmount(element)
+                controlTimelines[ObjectIdentifier(element)] = nil
+            }
         }
         mounted = live
         for element in live {
-            let mounted = slots.mount(element, frame: rect(of: element), theme: theme)
+            let control = slots.mount(element, frame: rect(of: element), theme: theme)
             slots.host(of: element)?.hostView.map { round($0, hostedRadius(of: element)) }
-            guard let control = mounted as? LoomNativeAnimatedControl else { continue }
-            syncControlTimeline(control, element, id: ObjectIdentifier(element))
+            guard element.style.keyframes != nil || !controlTimelines.isEmpty,
+                  let animated = control as? LoomNativeAnimatedControl else { continue }
+            syncControlTimeline(animated, element, id: ObjectIdentifier(element))
         }
     }
 
