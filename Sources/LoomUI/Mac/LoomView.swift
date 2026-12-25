@@ -5833,6 +5833,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if coalescesListScrollUpdates {
             if e.kind == .scroll, !publishedGeometry, scrollWithinListWindow(e) {
                 scrollAppliedWithinListWindow = true
+                if !plugins.isEmpty { for p in plugins { p.didScroll(self, e) } }
                 if hasTooltips { scrollMotionStep ? deferTooltipSync() : syncTooltips() }
                 if !scrollObservers.isEmpty, !resumingNavigation { notifyScrollObservers(e, runtime: scrollRuntime) }
                 refreshInlinePlayback()
