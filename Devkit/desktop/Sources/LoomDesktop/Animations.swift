@@ -849,7 +849,7 @@ final class Animations {
     private var shifts: [ObjectIdentifier: (element: Element, carried: CGPoint, slid: CGPoint)] = [:]
     private var slides: [ObjectIdentifier: Slide] = [:]
     private let matching: Set<Int32>
-    private var matched = MatchedViews()
+    private var matched = LoomMatchedViews<(frame: CGRect, radii: Radii)>()
     private var carriers: Set<ObjectIdentifier> = []
     var scrolled = Scrolled()
     private(set) var lag = 0.0
@@ -930,9 +930,7 @@ final class Animations {
 
     func matches(_ e: Element) -> Bool { !matching.isEmpty && lag == 0 && matching.contains(e.node) && !e.style.matchedGeometry.isEmpty }
 
-    func note(_ e: Element, _ frame: CGRect, _ radii: Radii) {
-        matched.note(e, frame, radii)
-    }
+    func note(_ e: Element, _ frame: CGRect, _ radii: Radii) { matched.note(e, (frame: frame, radii: radii)) }
 
     func arrive(_ e: Element, in place: Affine, _ model: @autoclosure () -> Shown) -> Bool {
         guard lag == 0, matching.contains(e.node), motion(of: e) == nil, left[ObjectIdentifier(e)] == nil,
@@ -1114,12 +1112,9 @@ final class Animations {
     }
 
     func curves(_ s: ElementStyle) -> (move: LoomCurve?, dress: LoomCurve?) {
-        guard !still, !tracking else { return (nil, nil) }
-        if s.animation > 0 {
-            let curve = s.animationCurve ?? LoomCurve(kind: .timing("default"), duration: s.animation, delay: 0)
-            return (curve, curve)
-        }
-        return (update?.curve, update?.onlyMoves == false ? update?.curve : nil)
+        guard !still, !tracking, s.animation > 0 || update != nil else { return (nil, nil) }
+        let curve = LoomCurve.matched(styleCurve: s.animation > 0 ? s.animationCurve : nil, styleDuration: s.animation, updateCurve: update?.curve, updateDuration: update?.curve.duration ?? 0)
+        return (curve, s.animation > 0 || update?.onlyMoves == false ? curve : nil)
     }
 
     func shown(_ e: Element, _ known: Known, _ rest: Rest, palette: Palette, reduced: Bool, _ model: () -> Shown) -> (look: Moving, running: Bool) {
