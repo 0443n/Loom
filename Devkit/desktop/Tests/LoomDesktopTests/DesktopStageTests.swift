@@ -650,6 +650,33 @@ final class DesktopStageTests: XCTestCase {
         draw()
     }
 
+    func testAPageAboveTakesAPressOnlyWhereItsOwnHitRuleSaysSo() throws {
+        let full = "Rect().onTap { emit(\"tapped\") }.fillWidth().fillHeight().id(\"full\")"
+        var heard: [String] = []
+        func page(_ name: String, _ source: String) throws -> LoomView {
+            let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(origin: .zero, size: size), trust: .app)
+            view.onEmit = { _, _ in heard.append(name) }
+            return view
+        }
+        let root = LoomHostView(frame: CGRect(origin: .zero, size: size)), rows = try page("rows", full), bar = try page("bar", "Rect().fillWidth().fillHeight().id(\"glass\")")
+        root.addSubview(rows)
+        root.addSubview(bar)
+        try show(root)
+        func answers(_ rule: () -> Void) throws -> [String] {
+            heard = []
+            rule()
+            settle()
+            try click("full", in: rows)
+            return heard
+        }
+        XCTAssertEqual(try answers {}, [])
+        XCTAssertEqual(try answers { bar.allowsHitTest = { $0.y < 10 } }, ["rows"])
+        XCTAssertEqual(try answers { bar.allowsHitTest = { $0.y > 10 } }, [])
+        XCTAssertEqual(try answers { (bar.allowsHitTest, bar.hitTestRegions) = (nil, []) }, ["rows"])
+        XCTAssertEqual(try answers { (bar.hitTestRegions, bar.hostHitTest) = (nil, { _, _ in nil }) }, ["rows"])
+        XCTAssertEqual(try answers { bar.hostHitTest = { $1() } }, [])
+    }
+
     private func context(_ libraries: LoomLibraries) -> LoomUIContext {
         var context = LoomUIContext(theme: .light, localize: { $0 })
         context.libraries = libraries
