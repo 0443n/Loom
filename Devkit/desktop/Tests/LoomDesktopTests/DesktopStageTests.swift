@@ -3938,6 +3938,18 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(shown, [[0, 0, 0], [0, 0, 0], [255, 255, 255], [255, 255, 255]])
     }
 
+    func testABoxAsAMaskCutsAViewAndItsChildren() throws {
+        let shown = try colors([(50, 10), (3, 23), (97, 23), (50, 23), (3, 97), (97, 97)], [{
+            $0.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+            let child = LoomHostView(frame: $0.bounds), mask = SimpleLayer(frame: CGRect(x: 0, y: 20, width: 100, height: 80))
+            child.backgroundColor = .black
+            $0.addSubview(child)
+            (mask.backgroundColor, mask.cornerRadius, mask.maskedCorners) = (.black, 20, [.layerMinXMinYCorner, .layerMaxXMinYCorner])
+            $0.layer?.mask = mask
+        }])
+        XCTAssertEqual(shown.map { $0 == [0, 0, 0] }, [false, false, false, true, true, true])
+    }
+
     private func slotView(_ source: String) throws -> LoomView {
         let slot = LoomHostView(frame: .zero)
         slot.backgroundColor = .black

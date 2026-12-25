@@ -248,6 +248,11 @@ public extension SimpleLayer {
         return cut.corners
     }
 
+    internal var maskClip: LoomRoundedClip? {
+        guard let mask, slotFade == nil, mask.name != LoomKeyframeMirrorSampling.maskName, mask.paintedFill?.alpha == 1, mask.paintedPicture == nil, mask.sublayers?.isEmpty != false else { return nil }
+        return LoomRoundedClip(mask.runFrame, corners: mask.cutCorners ?? LoomCornerGeometry(topLeading: 0, topTrailing: 0, bottomLeading: 0, bottomTrailing: 0))
+    }
+
     var cutCorners: LoomCornerGeometry? {
         if let maskCorners { return maskCorners }
         guard shownCornerRadius > 0 else { return nil }

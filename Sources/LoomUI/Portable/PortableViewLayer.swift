@@ -137,6 +137,12 @@ public extension LoomHostView {
     var isAppearing: Bool { alphaValue > 0 && (isFading || (backing as? LoomViewLayer)?.keyframes?.isOver == false) }
 
     var shownClips: (viewport: CGRect?, rounded: [LoomRoundedClip]) {
+        let clips = placedClips
+        guard let cut = (backing as? LoomViewLayer)?.maskClip?.placed(at: shownFrame.origin, scale: shownScale) else { return clips }
+        return (clips.viewport?.intersection(cut.rect) ?? cut.rect, clips.rounded + [cut])
+    }
+
+    private var placedClips: (viewport: CGRect?, rounded: [LoomRoundedClip]) {
         let followed = (backing as? LoomViewLayer)?.runs?.pose.followed
         if followed == nil, clipLag == nil, let slid, let clips = (superview as? LoomView)?.clips(of: self, slid: slid) { return clips }
         return lagging(followed?.viewport ?? viewport, followed.map { place in roundedClips.map { $0.moved(to: LoomRect($0.rect).applying(place.transform).cgRect) } } ?? roundedClips)
