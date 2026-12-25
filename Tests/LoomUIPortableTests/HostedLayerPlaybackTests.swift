@@ -290,5 +290,32 @@ final class HostedLayerPlaybackTests: XCTestCase {
         XCTAssertEqual(view.runtime.value(of: "status"), .string("idle"))
         XCTAssertEqual(player.changes, [false])
     }
+
+    func testPlayingHostedLayerKeepsHysteresisMarginAndStopsFarOutsideViewport() throws {
+        let player = Player()
+        let view = LoomView(document: try LoomCompiler.compile("""
+        ZStack(alignment: .topLeading) {
+            VStack(spacing: 0) {
+                Rect().frame(width: 100, height: 100)
+                Media("clip").frame(width: 20, height: 20)
+            }
+        }
+        """), frame: CGRect(x: 0, y: 0, width: 200, height: 600), layers: { _ in player }, trust: .app)
+        let clip = LoomHostView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        clip.addSubview(view)
+        window.root.addSubview(clip)
+        view.updateNow()
+        XCTAssertTrue(player.isPlayable)
+        player.changes.removeAll()
+        view.frame.origin.y = -130
+        view.updateNow()
+        XCTAssertTrue(player.changes.isEmpty)
+        view.frame.origin.y = -450
+        view.updateNow()
+        XCTAssertEqual(player.changes, [false])
+        view.frame.origin.y = 0
+        view.updateNow()
+        XCTAssertEqual(player.changes, [false, true])
+    }
 }
 #endif

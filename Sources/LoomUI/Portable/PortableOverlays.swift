@@ -5,14 +5,6 @@ import LoomNavigation
 
 final class LoomOverlayLayer: SimpleLayer {}
 
-public extension LoomNativeContentProvider {
-    var layer: SimpleLayer { nativeContent as? SimpleLayer ?? SimpleLayer() }
-}
-
-public extension LoomLayerProvider {
-    var layer: SimpleLayer { nativeContent as? SimpleLayer ?? SimpleLayer() }
-}
-
 public enum LoomLayerConceal {
     public static func hide(_ layers: [SimpleLayer], key: String, safety: TimeInterval? = nil) {
         for layer in layers {

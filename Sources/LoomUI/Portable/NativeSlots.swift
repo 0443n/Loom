@@ -1,12 +1,6 @@
 import Foundation
 import LoomCore
 
-#if LOOM_PORTABLE
-public typealias LoomSlotViewProvider = AnyObject
-public typealias LoomSlotHostProvider = AnyObject
-public typealias LoomSlotResponderProvider = AnyObject
-#endif
-
 public protocol LoomNativeControl: LoomControlPlacement, LoomSlotViewProvider {
     var mountHost: LoomHost { get }
     func update(_ element: Element, theme: LoomTheme, animated: Bool)
@@ -61,14 +55,9 @@ public extension LoomNativeSlot {
         applySlot(element)
     }
 
-#if LOOM_PORTABLE
     func applySlot(_ element: Element) { LoomSlotSurface.apply(element, to: mountHost) }
 
-    func move(to frame: CGRect, curve: LoomCurve?) {
-        guard let view = mountHost.hostView else { return mountHost.frame = frame }
-        view.place(in: frame, curve)
-    }
-#endif
+    func move(to frame: CGRect, curve: LoomCurve?) { mountHost.moveSlotFrame(to: frame, curve: curve) }
 }
 
 public final class LoomViewSlot: LoomNativeSlot {

@@ -40,6 +40,17 @@ final class LoomChildDocumentControl: LoomHostProvider {
         }
         if changed { child.updateNow() }
     }
+
+    func overflowingHit(at point: CGPoint, from outer: LoomPlatformView?) -> LoomPlatformView? {
+        guard drawsOutsideFrame, hitPolicy != .none, let host = child.superview, !child.isHiddenOrHasHiddenAncestor else { return nil }
+        let inHost = host.convert(point, from: outer)
+        guard !child.frame.contains(inHost) else { return nil }
+        let local = child.convert(inHost, from: host)
+        for sub in child.subviews.reversed() where !sub.isHidden {
+            if let hit = sub.hitTest(local) { return hit }
+        }
+        return hitPolicy == .view && child.interactiveElement(at: local) != nil ? child : nil
+    }
 }
 
 extension LoomView {

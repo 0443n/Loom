@@ -1,20 +1,6 @@
 import Foundation
 import LoomCore
 
-#if LOOM_PORTABLE
-public typealias LoomHostedLayerPlatform = AnyObject
-public typealias LoomLayerProviderPlatform = LoomNativeContentProvider
-
-public protocol LoomNativeContentProvider: AnyObject {
-    var nativeContent: LoomHostLayer { get }
-    func attached(to host: LoomHost?)
-}
-
-public extension LoomNativeContentProvider {
-    func attached(to host: LoomHost?) {}
-}
-#endif
-
 public protocol LoomHostedLayer: LoomHostedLayerPlatform {
     var mountLayer: LoomHostLayer { get }
     func mount(in host: LoomHost?)
@@ -39,10 +25,6 @@ public protocol LoomLayerProvider: LoomHostedLayer, LoomLayerProviderPlatform {
 
 public extension LoomLayerProvider {
     var mountLayer: LoomHostLayer { nativeContent }
-
-#if LOOM_PORTABLE
-    func mount(in host: LoomHost?) { attached(to: host) }
-#endif
 }
 
 public protocol LoomHostedPlaybackLayer: LoomHostedLayer {

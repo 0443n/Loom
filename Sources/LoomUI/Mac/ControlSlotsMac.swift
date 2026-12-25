@@ -11,20 +11,13 @@ public extension LoomNativeControl {
     var mountHost: LoomHost { view }
 }
 
-extension LoomNativeControl {
-    func removeHostedView() { view.removeFromSuperview() }
-}
-
-public extension LoomNativeSlot {
-    func applySlot(_ element: Element) { LoomSlotSurface.apply(element, to: mountHost) }
-
-    func move(to frame: CGRect, curve: LoomCurve?) {
-        let host = mountHost
-        guard let curve, curve.duration > 0, let layer = host.hostLayer else {
-            host.frame = frame
+extension LoomHost {
+    func moveSlotFrame(to frame: CGRect, curve: LoomCurve?) {
+        guard let curve, curve.duration > 0, let layer = hostLayer else {
+            self.frame = frame
             return
         }
-        LoomCurve.update(layer, properties: [.position, .bounds], curve: curve) { host.frame = frame }
+        LoomCurve.update(layer, properties: [.position, .bounds], curve: curve) { self.frame = frame }
     }
 }
 
@@ -40,10 +33,6 @@ extension LoomHostedArtwork {
     }
 }
 
-public extension Element {
-    var isMounted: Bool { (renderObject as? LoomHostLayer)?.appKitLayer?.superlayer != nil }
-}
-
 extension LoomView {
     var ownHit: AnyObject { self }
     var isHosted: Bool { superview != nil }
@@ -57,16 +46,7 @@ extension LoomView {
     private func overflowingChildHit(_ point: CGPoint) -> LoomHost? {
         guard !childDocuments.isEmpty else { return nil }
         for control in natives.values {
-            guard let control = control as? LoomChildDocumentControl, control.drawsOutsideFrame, control.hitPolicy != .none else { continue }
-            let child = control.child
-            guard let host = child.superview, !child.isHiddenOrHasHiddenAncestor else { continue }
-            let inHost = host.convert(point, from: superview)
-            guard !child.frame.contains(inHost) else { continue }
-            let local = child.convert(inHost, from: host)
-            for sub in child.subviews.reversed() where !sub.isHidden {
-                if let hit = sub.hitTest(local) { return hit }
-            }
-            if control.hitPolicy == .view, child.interactiveElement(at: local) != nil { return child }
+            if let child = control as? LoomChildDocumentControl, let hit = child.overflowingHit(at: point, from: superview) { return hit }
         }
         return nil
     }

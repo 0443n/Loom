@@ -1,19 +1,6 @@
 import Foundation
 import LoomCore
 
-extension LoomRuntime {
-    func scrollPathElements() -> [(element: Element, path: LoomScrollPath)] {
-        guard document.hasScrollPaths else { return [] }
-        var found: [(element: Element, path: LoomScrollPath)] = []
-        func note(_ element: Element) {
-            if element.rendered, let path = LoomScrollPath(element) { found.append((element, path)) }
-        }
-        note(root)
-        root.forEachDescendant(note)
-        return found
-    }
-}
-
 extension LoomView {
     func scrollPathFollowers() -> (elements: [(element: Element, path: LoomScrollPath)], contents: [LoomScrollPathContent]) {
         var contents: [LoomScrollPathContent] = []

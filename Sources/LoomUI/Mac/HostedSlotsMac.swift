@@ -18,15 +18,6 @@ public extension LoomHostedLayer {
     }
 }
 
-extension LoomLayerHostSlot: LoomScrollPathContent {
-    public func pageDidRender() { host?.foregroundSlot?.align() }
-
-    public var scrollPaths: [(layer: LoomHostLayer, path: LoomScrollPath)] {
-        guard plane == .content, let host else { return [] }
-        return host.runtime.scrollPathElements().compactMap { found in (found.element.renderObject as? LoomHostLayer).map { ($0, found.path) } }
-    }
-}
-
 extension LoomView {
     func foregroundHit(_ element: Element, _ point: CGPoint) -> Bool { Self.foregroundHit(element, point) }
 
@@ -89,11 +80,7 @@ extension Renderer {
         let change = LoomHostedLayersPlan.sourceChange(from: l.hostedKey, to: key, isPlayback: l.hosted is LoomHostedPlaybackLayer)
         if change == .keepsPlayer { l.hostedKey = key }
         if change == .replaces {
-            stopHosted(l)
-            if let old = l.hosted?.layer, old.superlayer === l {
-                if l.surface?.sampling.isEmpty == false { LoomSurfaceValues.applySampling("", to: old) }
-                old.retireFromSuperlayer()
-            }
+            detachHosted(l)
             l.hosted = offersHostedLayer(e) ? hostedLayers?(e) : nil
             l.hostedKey = key
             if let h = l.hosted {
@@ -110,11 +97,7 @@ extension Renderer {
                 if h.playsMedia {
                     if h.playsInBackgroundWindow { playsInBackgroundWindow = true }
                     if let ancestorID = h.playbackVisibleAncestorID {
-                        var ancestor = e.parent
-                        while let candidate = ancestor, candidate.style.id != ancestorID {
-                            ancestor = candidate.parent
-                        }
-                        l.hostedPlaybackAncestor = ancestor
+                        l.hostedPlaybackAncestor = LoomHostedPlayback.visibleAncestor(of: e, id: ancestorID)
                         viewportPlaybackHosts.add(l)
                     } else {
                         addPlayingHost(l)
@@ -130,17 +113,11 @@ extension Renderer {
         }
         if LoomMediaSource(key)?.isData == true { dataHostedLayers.add(l) } else { dataHostedLayers.remove(l) }
         LoomLayerTransaction.begin(animated: false)
-        if let motion = h as? LoomHostedMotionLayer {
-            let size = l.bounds.size
-            if l.hostedSize != size {
-                let curve = l.hostedSize == nil || !l.animating ? nil : l.curve.flatMap { $0.duration > 0 ? $0 : nil }
-                l.hostedSize = size
-                motion.resize(to: size, curve: curve)
-            }
-        } else if h.layer.frame != l.bounds {
-            h.layer.frame = l.bounds
+        let previous = l.hostedSize
+        l.hostedSize = l.bounds.size
+        LoomHostedLayersPlan.syncLayer(h, element: e, bounds: l.bounds, previousSize: previous, scale: scale, space: space, theme: theme) {
+            l.animating ? l.curve : nil
         }
-        h.update(e, size: l.bounds.size, scale: scale, space: space, theme: theme)
         LoomLayerTransaction.commit()
         if h is LoomHostedMotionLayer { showHosted(l, hostsShown) }
     }
@@ -171,21 +148,25 @@ extension Renderer {
         LoomLayerTransaction.commit()
     }
 
-    func unhost(_ l: LoomLayer) {
+    private func detachHosted(_ l: LoomLayer) {
         stopHosted(l)
         if let old = l.hosted?.layer, old.superlayer === l {
             if l.surface?.sampling.isEmpty == false { LoomSurfaceValues.applySampling("", to: old) }
             old.retireFromSuperlayer()
         }
+    }
+
+    func unhost(_ l: LoomLayer) {
+        detachHosted(l)
         l.hosted = nil
         l.hostedKey = nil
         dataHostedLayers.remove(l)
     }
 
     func stopHosted(_ l: LoomLayer) {
+        l.hostedSize = nil
         if let motion = l.hosted as? LoomHostedMotionLayer {
             motionHosts.remove(l)
-            l.hostedSize = nil
             if l.hostedShown {
                 l.hostedShown = false
                 if motion.layer.superlayer === l { motion.setShown(false) }
@@ -334,7 +315,7 @@ extension Renderer {
                 guard let anchor = l.hostedPlaybackAncestor, Self.attachedScrollContent(l, to: root) != nil else { return false }
                 return LoomHostedPlayback.shows(anchor, in: viewport) { view.rect(of: $0) }
             } ?? false
-            if playable || l.hostedPlaying {
+            if LoomHostedLayersPlan.shouldNotifyPlayable(current: l.hostedPlaying, next: playable, retriggersWhenPlaying: true) {
                 l.hostedPlaying = playable
                 h.setPlayable(playable)
             }

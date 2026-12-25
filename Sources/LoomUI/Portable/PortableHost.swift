@@ -10,6 +10,9 @@ public typealias LoomPlatformWindow = LoomViewWindow
 public typealias LoomPlatformEvent = LoomInputEvent
 public typealias LoomPlatformResponder = LoomFocusTarget
 public typealias LoomPlatformModifiers = LoomModifierFlags
+public typealias LoomSlotViewProvider = AnyObject
+public typealias LoomSlotHostProvider = AnyObject
+public typealias LoomSlotResponderProvider = AnyObject
 
 extension LoomNavigation.LoomHostView {
     public func adoptLayer(_ wanted: Bool) {}
@@ -85,6 +88,13 @@ extension LoomView {
 
 public extension LoomNativeControl {
     var view: LoomPlatformView { mountHost.hostView ?? LoomPlatformView() }
+}
+
+extension LoomHost {
+    func moveSlotFrame(to frame: CGRect, curve: LoomCurve?) {
+        guard let view = hostView else { return self.frame = frame }
+        view.place(in: frame, curve)
+    }
 }
 
 public extension LoomNavigation.LoomHostView {

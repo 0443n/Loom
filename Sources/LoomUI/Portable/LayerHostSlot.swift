@@ -1,11 +1,21 @@
 import Foundation
 import LoomCore
 import LoomGeometry
-#if !LOOM_PORTABLE
-import LoomCoreAnimationCA
-#endif
 
-public final class LoomLayerHostSlot: LoomHostedMotionLayer, LoomHostedHitShape, LoomLayerProvider {
+extension LoomRuntime {
+    func scrollPathElements() -> [(element: Element, path: LoomScrollPath)] {
+        guard document.hasScrollPaths else { return [] }
+        var found: [(element: Element, path: LoomScrollPath)] = []
+        func note(_ element: Element) {
+            if element.rendered, let path = LoomScrollPath(element) { found.append((element, path)) }
+        }
+        note(root)
+        root.forEachDescendant(note)
+        return found
+    }
+}
+
+public final class LoomLayerHostSlot: LoomHostedMotionLayer, LoomHostedHitShape, LoomLayerProvider, LoomScrollPathContent {
     public enum Plane {
         case content
         case foreground
@@ -75,6 +85,13 @@ public final class LoomLayerHostSlot: LoomHostedMotionLayer, LoomHostedHitShape,
     public func deliver(_ handler: String, at point: CGPoint, _ arguments: [Value] = []) -> Bool {
         guard let host, let local = hostPoint(point) else { return false }
         return host.handle(handler, [.string(name), .double(Double(local.x)), .double(Double(local.y))] + arguments + [.double(LoomView.input.eventTime)])
+    }
+
+    public func pageDidRender() { host?.foregroundSlot?.align() }
+
+    public var scrollPaths: [(layer: LoomHostLayer, path: LoomScrollPath)] {
+        guard plane == .content, let host else { return [] }
+        return host.runtime.scrollPathElements().compactMap { found in (found.element.renderObject as? LoomHostLayer).map { ($0, found.path) } }
     }
 
     func align() {

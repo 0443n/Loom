@@ -13,7 +13,7 @@ extension LoomView {
 
     func replaceChildDocument(for e: Element) {
         if let control = releaseNativeControl(for: e) {
-            control.removeHostedView()
+            control.mountHost.removeFromSuperview()
             releasedNatives.remove(e)
         }
     }
