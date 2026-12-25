@@ -120,6 +120,22 @@ final class GlassTests: XCTestCase {
         XCTAssertNil(try look(""))
     }
 
+    func testPlainGlassTakesTheHostsBaseTintAsOnTheMac() throws {
+        var palette = try Palette(file: nil, name: "Night")
+        palette.baseGlassTint = { $0 == "light" ? Ink(1, 1, 1) : Ink(0, 0, 1) }
+        func tint(_ options: String) throws -> [Double]? {
+            let screen = try screen("Rect().frame(width: 40, height: 40).glass(\(options))")
+            return try XCTUnwrap(GlassLook.of(screen.hit(CGPoint(x: 200, y: 150)) { $0.kind == .rect }!.element, palette, keyWindow: true, pressed: false)).tint
+        }
+        XCTAssertEqual(try tint(""), [0, 0, 1, 0.3])
+        XCTAssertEqual(try tint("tintAlpha: 0.65"), [0, 0, 1, 0.65])
+        XCTAssertEqual(try tint("appearance: \"light\""), [1, 1, 1, 0.3])
+        XCTAssertEqual(try tint("tint: [1, 0, 0, 1]"), [1, 0, 0, 1])
+        XCTAssertNil(try tint("style: \"clear\""))
+        XCTAssertEqual(GlassPanel(["material": "glass", "tintAlpha": 1.0], palette).fill, Ink(0, 0, 1, 0.94))
+        XCTAssertEqual(GlassPanel(["material": "glass", "tint": "#ff0000"], palette).fill, Ink(1, 0, 0, 0.94))
+    }
+
     func testGlassPaintsInDocumentOrderAndAGroupIsOneProgramAtItsContainer() throws {
         _ = try screen(page("""
         \(box(10, 10))

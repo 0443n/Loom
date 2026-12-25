@@ -1,8 +1,8 @@
 import Foundation
 import LoomCore
 
-public enum LoomGlassSetup {
-    public static var isEnabled: Bool {
+public extension LoomGlassSetup {
+    static var isEnabled: Bool {
         get { LoomMetalGlass.enabled }
         set {
             guard newValue != LoomMetalGlass.enabled else { return }
@@ -11,11 +11,7 @@ public enum LoomGlassSetup {
         }
     }
 
-    public static var baseTint: ((LoomTheme, _ appearance: String?) -> CGColor?)? {
-        didSet { LoomMetalGlass.contentsChanged() }
-    }
-
-    public static var backend: LoomGlassBackend {
+    static var backend: LoomGlassBackend {
         get { LoomGlassBackends.shared.requested }
         set {
             LoomGlassBackends.shared.requested = newValue
@@ -23,9 +19,9 @@ public enum LoomGlassSetup {
         }
     }
 
-    public static var activeBackend: LoomGlassBackend? { LoomMetalGlass.usable ? LoomGlassBackends.shared.active : nil }
+    static var activeBackend: LoomGlassBackend? { LoomMetalGlass.usable ? LoomGlassBackends.shared.active : nil }
 
-    public static func use(_ backend: LoomGlassBackend, gpui bundle: Bundle? = nil) {
+    static func use(_ backend: LoomGlassBackend, gpui bundle: Bundle? = nil) {
         if let bundle { LoomGlassBackends.shared.bundle = bundle }
         self.backend = backend
         isEnabled = true

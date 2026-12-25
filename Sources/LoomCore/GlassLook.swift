@@ -25,6 +25,15 @@ public struct MetalGlassLook: Equatable {
         contentLensing = fields["contentLensing"]?.isTruthy ?? false
     }
 
+    public mutating func applyBaseTint(_ backdrop: Value, _ color: (_ appearance: String?) -> [Double]?) {
+        guard tint == nil, !clear else { return }
+        let fields: LoomRecord?
+        if case let .record(own) = backdrop { fields = own } else { fields = nil }
+        guard var base = color(fields?["appearance"]?.text), base.count == 4 else { return }
+        base[3] = fields?["tintAlpha"]?.asDouble ?? 0.3
+        tint = base
+    }
+
     public static func isDark(_ backdrop: Value, darkTheme: Bool, backgroundLightness: () -> Double) -> Bool {
         guard case let .record(fields) = backdrop else { return darkTheme }
         switch fields["appearance"]?.text {

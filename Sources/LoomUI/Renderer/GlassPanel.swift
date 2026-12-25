@@ -10,9 +10,9 @@ struct GlassPanel {
     init(_ backdrop: Value, _ palette: Palette, corner: Double = 0) {
         let dark = GlassLook.appearance(backdrop, palette)
         spec = LoomGlassSpecPolicy(backdrop, cornerRadius: CGFloat(corner), backgroundLightness: dark ? 0 : 1)
-        let own = spec.tint(in: palette)
-        frost = spec.forceBlur ? Backdrop(blur: dark, tint: spec.customTint ? own ?? .clear : .clear) : Backdrop(glass: dark, tint: own ?? .clear)
-        let tint = own ?? palette.ink(.token("card"), "card").opaque(spec.untintedAlpha)
+        let own = spec.tint(in: palette), plain = palette.baseGlassTint(spec.appearance)?.opaque(spec.untintedAlpha)
+        frost = spec.forceBlur ? Backdrop(blur: dark, tint: spec.customTint ? own ?? .clear : .clear) : Backdrop(glass: dark, tint: own ?? plain ?? .clear)
+        let tint = own ?? plain ?? palette.ink(.token("card"), "card").opaque(spec.untintedAlpha)
         let base = dark ? Ink(0.17, 0.17, 0.18) : Ink(1, 1, 1)
         fill = base.mixed(tint.opaque(1), tint.a).opaque(GlassSetting.reducesTransparency ? 1 : dark ? 0.94 : 0.97)
         line = !spec.border ? nil : dark ? Ink(1, 1, 1, 0.12) : Ink(0, 0, 0, 0.06)

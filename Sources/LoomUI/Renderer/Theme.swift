@@ -100,6 +100,7 @@ public struct Palette {
     private(set) var colors: [String: Ink]
     private(set) var fonts = LoomThemeFonts.styles
     public let isDark: Bool
+    var baseGlassTint: (_ appearance: String?) -> Ink? = { _ in nil }
     var wallpaper: () -> (mode: LoomWallpaperMode?, phase: Int) = { (nil, 0) }
 
     private static let telegram: [String: (day: UInt32, night: UInt32)] = [

@@ -83,10 +83,12 @@ extension MetalGlassLook {
     static func of(_ e: Element, _ palette: Palette, keyWindow: Bool, pressed: Bool) -> GlassLook? {
         let value = e.glassBackdrop
         guard isGlass(value) else { return nil }
-        return GlassLook(value, cornerRadius: e.style.cornerRadius, dark: appearance(value, palette), keyWindow: keyWindow, interacting: pressed && LoomGlassTouchPlan.isInteractive(e)) { named, alpha in
+        var look = GlassLook(value, cornerRadius: e.style.cornerRadius, dark: appearance(value, palette), keyWindow: keyWindow, interacting: pressed && LoomGlassTouchPlan.isInteractive(e)) { named, alpha in
             let ink = Self.tint(named, palette, alpha: alpha)
             return [ink.r, ink.g, ink.b, ink.a]
         }
+        look.applyBaseTint(value) { palette.baseGlassTint($0).map { [$0.r, $0.g, $0.b, $0.a] } }
+        return look
     }
 
     var numbers: [Double] {

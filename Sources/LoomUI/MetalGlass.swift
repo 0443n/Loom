@@ -1852,9 +1852,7 @@ extension Renderer {
             let tint = Renderer.glassTint(named, theme: theme)
             return components(alpha.flatMap { tint.copy(alpha: CGFloat($0)) } ?? tint)
         }
-        if look.tint == nil, !look.clear, let base = LoomGlassSetup.baseTint?(theme, LoomSurfaceValues.field(v, "appearance")?.text) {
-            look.tint = base.copy(alpha: CGFloat(LoomSurfaceValues.field(v, "tintAlpha")?.asDouble ?? 0.3)).flatMap(components)
-        }
+        look.applyBaseTint(v) { LoomGlassSetup.baseTint?(theme, $0).flatMap(components) }
         return look
     }
 
