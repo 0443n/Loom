@@ -63,11 +63,13 @@ extension LoomView {
         return row
     }
 
-    func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?, budget: inout Int,
-                          read: (LoomRenderedTextSnapshot, LoomRenderedTextState) -> Void) -> Bool {
+    func revealsText(of element: Element) -> Bool { (element.renderObject as? TextLayer)?.revealed == true }
+
+    func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?,
+                          budget: inout Int) -> (LoomRenderedTextSnapshot, LoomRenderedTextState)? {
         let root = projected.runtime.root!, projection = projectionTheme(images: image), textSystem = TextSystem(theme: projection)
         (textSystem.sharedBoxes, textSystem.scale) = (nil, self.renderer.scale)
-        guard let size = LoomLazyTextFindSupport.place(root, width: width, with: LayoutEngine(measurer: textSystem)) else { return false }
+        guard let size = LoomLazyTextFindSupport.place(root, width: width, with: LayoutEngine(measurer: textSystem)) else { return nil }
         let renderer = Renderer(theme: projection, offscreen: size)
         (renderer.scale, renderer.textSystem, renderer.flattenRows, renderer.flattenDrawnBoxes, renderer.createMargin, renderer.keepMargin) = (self.renderer.scale, textSystem, false, false, 32_768, 32_768)
         renderer.render(root, removed: [], animation: 0)
@@ -76,10 +78,9 @@ extension LoomView {
                 if let from = source.renderObject as? TextLayer, let to = target.renderObject as? TextLayer, from.revealed, from.keepsReveal(to.box) { to.revealForTextProjection() }
             }
         }
+        defer { renderer.detach(root) }
         let state = LoomRenderedTextState()
-        read(Self.collectRenderedText(root, rootLayer: renderer.root, state: state, budget: &budget, hidden: false, theme: theme), state)
-        renderer.detach(root)
-        return true
+        return (Self.collectRenderedText(root, rootLayer: renderer.root, state: state, budget: &budget, hidden: false, theme: theme), state)
     }
 
     var findRevealScale: CGFloat { renderer.scale }

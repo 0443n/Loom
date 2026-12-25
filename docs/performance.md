@@ -71,6 +71,8 @@ Rendered text search reuses the clipped glyph rectangles for each match when che
 
 A lazy text search prepares the projection document once per `advance` call. Rows share the state size calculation only while the live slots have the same array storage. Each row still runs in a fresh runtime with its own limits. The batch releases the shared data before returning to the run loop.
 
+While `onRenderedTextInvalidated` is set, a view keeps the text of the rows that a lazy text search has read, so the next letter of a query searches them without a projection, a layout and a drawing. One comparison for each `advance` call decides whether they can stay: the state, items and locals of the list, its order and width, the theme, fonts, scale, locale, time zone and opened spoilers. The kept texts are limited to 1,048,576 letters.
+
 Rendered text snapshots check single-unit UTF-16 clusters directly for object replacement markers and use the Unicode range search for longer clusters.
 
 Reloading a live view reuses prepared graphics paths, gradients and clips for SVG drawings with identical vector data.

@@ -847,6 +847,114 @@ final class RenderedTextFindTests: XCTestCase {
         XCTAssertNil(pager.makeTextSearch(in: unselected, query: "target"))
     }
 
+    private func finished(_ view: LoomView, _ query: String, _ projection: LoomTextFindProjection = LoomTextFindProjection()) throws -> LoomLazyTextSearch {
+        let search = try XCTUnwrap(view.makeTextSearch(in: try XCTUnwrap(view.runtime.lazyForEaches.first), query: query, projection: projection))
+        while search.status == .searching { search.advance() }
+        return search
+    }
+
+    private func openSpoiler(_ id: String, in view: LoomView) { (view.element(id: id)?.renderObject as? TextLayer)?.reveal() }
+
+    func testASpoilerThatLeftTheScreenIsNotFoundInKeptRows() throws {
+        let view = try view("""
+        ScrollView { List(spacing: 0) { for i in range(0, 200) key i {
+            VStack(alignment: .leading, spacing: 0) {
+                if i == 0 {
+                    for line in range(0, 8) key line { HStack(spacing: 0) { for cell in range(0, 20) key cell { Text("a").selectable() } } }
+                    Text(spans: [["text": "word"], ["text": " secret", "spoiler": true]]).selectable().id("spoiler")
+                }
+                Text("row \\(i)").selectable()
+            }
+        } } }
+        """, height: 200)
+        view.onRenderedTextInvalidated = {}
+        XCTAssertTrue(try finished(view, "secret").matches.isEmpty)
+        openSpoiler("spoiler", in: view)
+        XCTAssertEqual(try finished(view, "secret").matches.count, 1)
+        view.scroll(try XCTUnwrap(view.firstScroll()), by: 2000)
+        view.updateNow()
+        let deadline = Date().addingTimeInterval(5)
+        while view.element(id: "spoiler") != nil, Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005)) }
+        XCTAssertNil(view.element(id: "spoiler"))
+        XCTAssertTrue(try finished(view, "secret").matches.isEmpty)
+    }
+
+    private struct Seeded: RandomNumberGenerator {
+        var state: UInt64
+
+        mutating func next() -> UInt64 {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return state ^ state >> 29
+        }
+
+        mutating func pick<T>(_ values: [T]) -> T { values[Int.random(in: values.indices, using: &self)] }
+
+        mutating func row(_ id: Int) -> Value {
+            let words = ["the", "meeting", "office", "fi", "naïve", "it’s", "привет", "😀", "e\u{301}cole", "日本語", "שלום", "\n"]
+            let styles: [[String: Value]] = [[:], [:], ["weight": "bold"], ["link": "x", "color": "accent"], ["spoiler": .bool(true)]]
+            let spans = (0..<pick([1, 2, 3, 5])).map { _ in
+                Value.record(LoomRecord(pick(styles).merging(["text": .string((0..<pick([1, 3, 6])).map { _ in pick(words) }.joined(separator: " ") + " ")]) { $1 }))
+            }
+            return .record(["id": .int(id), "titled": .bool(pick([true, false])), "lines": .int(pick([0, 0, 1, 2])), "spans": .list(spans)])
+        }
+    }
+
+    private struct Found: Equatable {
+        let status: LoomLazyTextFindStatus, rows: Int, places: [LoomTextFindLocation?]
+
+        init(_ search: LoomLazyTextSearch) { (status, rows, places) = (search.status, search.processedRows, search.matches.map(search.location)) }
+    }
+
+    func testKeptRowsGiveTheSamePlacesAsRowsThatAreReadAgain() throws {
+        var random = Seeded(state: 0xF1D)
+        let view = try view("""
+        state rows = []
+        state word = "one"
+        state open = -1
+        state other = 0
+        ScrollView { List(spacing: 4) {
+            for row in rows key row.id {
+                VStack(alignment: .leading) {
+                    if row.titled { Text(l10n("title") + " " + word).selectable() }
+                    Text(spans: row.spans).lineLimit(row.lines).selectable().id("row_\\(row.id)")
+                    if open == row.id { Text("opened late").selectable() }
+                }
+            }
+        } }
+        """, height: 120), scroll = try XCTUnwrap(view.firstScroll()), queries = ["e", "me", "meeting", "office", "é", "привет", "😀", "title", "TITLE one", "two", "late", "none"]
+        view.onRenderedTextInvalidated = {}
+        var rows = (0..<14).map { random.row($0) }, isLoud = false, taken = 0
+        for step in 0..<100 {
+            let index = Int.random(in: rows.indices, using: &random)
+            switch step == 0 ? 0 : Int.random(in: 0..<13, using: &random) {
+            case 0:
+                rows[index] = random.row(index)
+                view.runtime.set("rows", .list(rows))
+            case 1: view.runtime.set("word", .string(random.pick(["one", "two"])))
+            case 2: view.runtime.set("open", .int(random.pick([-1, index])))
+            case 3: view.runtime.set("other", .int(step))
+            case 4:
+                let width: CGFloat = random.pick([240, 300, 360])
+                view.setFrameSize(CGSize(width: width, height: 120))
+            case 5: view.theme = random.pick([LoomTheme.light, .dark])
+            case 6: isLoud.toggle()
+            case 7, 8: openSpoiler("row_\(index)", in: view)
+            case 9, 10: view.scroll(scroll, by: random.pick([-160, 90, 240]))
+            default: break
+            }
+            view.updateNow()
+            let loud = isLoud, projection = LoomTextFindProjection(localize: { key, _ in loud ? key.uppercased() : key }), query = random.pick(queries)
+            let list = try XCTUnwrap(view.runtime.lazyForEaches.first), kept = view.findRows(of: list, scope: LoomTextFindScope(of: list, in: view.runtime), projection: projection)
+            taken += rows.indices.filter { kept?.row(at: $0, glyphs: .max, projection: projection) != nil }.count
+            let found = Found(try finished(view, query, projection))
+            view.onRenderedTextInvalidated = nil
+            XCTAssertEqual(found, Found(try finished(view, query, projection)), "step \(step), \(query)")
+            view.onRenderedTextInvalidated = {}
+            view.textFindRows = kept
+        }
+        XCTAssertGreaterThan(taken, 300)
+    }
+
     func testBoundedSnapshotReportsOmittedWork() throws {
         let view = try text("Text(\"more glyphs than the budget\").selectable()")
         let snapshot = view.renderedTextSnapshot(maximumGlyphs: 2)

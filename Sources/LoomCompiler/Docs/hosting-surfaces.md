@@ -135,13 +135,13 @@ On Linux and Windows old marks stay on unchanged text until that call returns, a
 For an app-trusted lazy vertical list, `makeTextSearch(in:query:projection:)` starts a `LoomLazyTextSearch`. Call `advance(maximumRows:)` on successive main-queue turns, or `cancel()`. Each batch stops after at most 64 rows and checks an 8 ms deadline between rows. Each row has a 2,048-element limit; a search has a 1,048,576-glyph and 16,384-result limit.
 A single row is not preempted during layout. `status` distinguishes `searching`, `complete`, `incomplete`, `invalidated` and `cancelled`; only `complete` is a whole-list result.
 
-The search projects one row at a time through the production runtime, layout and renderer and retains only logical matches. It does not activate sources, actions, native controls, live host libraries or row-resource bindings.
+The search projects one row at a time through the production runtime, layout and renderer and retains only logical matches. With `onRenderedTextInvalidated` set, the view keeps the read texts, at most 1,048,576 letters, for the next search. It does not activate sources, actions, native controls, live host libraries or row-resource bindings.
 `LoomTextFindProjection` supplies read-only localization, pure-function and image lookups; they must be deterministic and side-effect-free, and return nil for unsupported requests. No live host callback is inherited. Resource-bound rows, unsupported controls or effects and exhausted budgets yield `incomplete`.
 Nested horizontal tables and fixed-frame media slots are supported; hosted native text is not searched. A revealed spoiler is copied only from a matching live text; recycled spoilers remain concealed.
 
-While a lazy search is alive, only the row containing ordinary selection is protected from recycling. Cancellation, invalidation and deallocation release that protection; no historical selected rows accumulate. Hidden host views, interaction-hidden content, inactive fit alternatives and lists inside pagers are rejected rather than projected.
+While a lazy search is alive, only the row containing ordinary selection is protected from recycling. Cancellation, invalidation and deallocation release that protection. Hidden host views, interaction-hidden content, inactive fit alternatives and lists inside pagers are rejected.
 Logical matches survive viewport recycling, not relevant content, width, theme, row reordering or reveal-state changes. `search.reveal(match)` realizes and validates the selected row before returning a fresh rendered match. `search.renderedMatch(_:in:)` maps a logical result to a current snapshot without realizing it.
-An opaque `location(of:)` can be used with a replacement search's `match(at:)` to preserve the same row, text path and UTF-16 range across a rebuild. A host should still handle failure when the text changed or disappeared.
+A replacement search's `match(at:)` finds the row, text path and UTF-16 range of an opaque `location(of:)` again. It returns nil when the text changed or disappeared.
 
 ### Visible rect
 

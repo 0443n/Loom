@@ -1,7 +1,7 @@
 import Foundation
 import LoomCore
 
-struct LoomTextFindScope {
+struct LoomTextFindScope: Equatable {
     let width: CGFloat
     private let state: [Value]
     private let stateNames: [String]

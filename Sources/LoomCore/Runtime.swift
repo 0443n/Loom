@@ -2140,6 +2140,10 @@ public final class LoomRuntime {
         return dependencies.slots.filter { slots.indices.contains($0) }
     }
 
+    package func textProjectionInputs(for list: Element) -> [Value] {
+        [structuralValue(list, nodes[Int(list.node)], .items)] + list.scope
+    }
+
     package final class TextProjectionBatch {
         fileprivate let source: LoomRuntime
         fileprivate lazy var document: Document = {

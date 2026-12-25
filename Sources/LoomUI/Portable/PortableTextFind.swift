@@ -113,22 +113,23 @@ extension LoomView {
         return row
     }
 
-    func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?, budget: inout Int,
-                          read: (LoomRenderedTextSnapshot, LoomRenderedTextState) -> Void) -> Bool {
+    func revealsText(of element: Element) -> Bool { element.kind == .text && surface.revealsText(of: element) }
+
+    func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?,
+                          budget: inout Int) -> (LoomRenderedTextSnapshot, LoomRenderedTextState)? {
         let root = projected.runtime.root!
-        guard let measurer = surface.textMeasurer(projectionTheme(images: image)) else { return false }
+        guard let measurer = surface.textMeasurer(projectionTheme(images: image)) else { return nil }
         let layout = LayoutEngine(measurer: measurer)
         layout.scale = layoutEngine.scale
-        guard LoomLazyTextFindSupport.place(root, width: width, with: layout) != nil else { return false }
+        guard LoomLazyTextFindSupport.place(root, width: width, with: layout) != nil else { return nil }
         var revealed: Set<ObjectIdentifier> = []
         live.map {
             Self.walkMatchingElements(live: $0, projected: projected.row) { live, projected in
-                if live.kind == .text, surface.revealsText(of: live), live.textRuns == projected.textRuns { revealed.insert(ObjectIdentifier(projected)) }
+                if revealsText(of: live), live.textRuns == projected.textRuns { revealed.insert(ObjectIdentifier(projected)) }
             }
         }
         let state = LoomRenderedTextState()
-        read(collect(ShownText(root: root, measurer: measurer, concealed: [], revealed: { revealed.contains(ObjectIdentifier($0)) }), state: state, budget: &budget, hidden: false), state)
-        return true
+        return (collect(ShownText(root: root, measurer: measurer, concealed: [], revealed: { revealed.contains(ObjectIdentifier($0)) }), state: state, budget: &budget, hidden: false), state)
     }
 
     var findRevealScale: CGFloat { layoutEngine.scale }

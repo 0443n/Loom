@@ -80,35 +80,36 @@ public final class LoomLazyTextSearch {
         let first = processedRows
         let deadline = LoomHostClock.now + LoomLazyTextFindPlan.rowBudgetSeconds
         let batch = LoomRuntime.TextProjectionBatch(runtime)
+        let rows = view.findRows(of: list, scope: scope, projection: projection)
         while processedRows < end {
             if LoomLazyTextFindPlan.shouldStopForDeadline(processed: processedRows, first: first, now: LoomHostClock.now, deadline: deadline) { return }
             let index = buffer.advanceRow()
             guard buffer.canScanNextRow else { buffer.markOmittedAndIncomplete(); return }
-            let environment = LoomFindProjectionEnvironment(functions: runtime.document.functions, projection: projection, live: runtime.environment)
-            guard let projected = runtime.projectLazyRow(list, index: index, environment: environment, maximumElements: LoomLazyTextFindPlan.maxProjectedElements, batch: batch), !environment.unsupported else {
-                buffer.markOmitted()
-                continue
+            let kept = rows?.row(at: index, glyphs: buffer.remainingGlyphs, projection: projection)
+            guard let row = kept ?? readRow(index, of: list, in: runtime, for: view, batch: batch) else { buffer.markOmitted(); continue }
+            if !row.texts.isComplete { buffer.markOmitted() }
+            for match in row.texts.matches(query) {
+                guard buffer.records.count < LoomLazyTextFindBuffer.maximumResults else { buffer.markOmitted(); break }
+                guard let path = row.paths[match.segmentID.index] else { buffer.markOmitted(); continue }
+                let segment = row.texts.segments[match.segmentID.index], text = (segment.text as NSString).substring(with: match.range)
+                guard let matchIndex = buffer.append(key: row.key, row: index, path: path, location: segment.sourceRange.location + match.range.location, length: match.range.length, text: text) else { break }
+                matches.append(LoomLazyTextMatch(search: id, index: matchIndex))
             }
-            let root = projected.runtime.root!
-            guard LoomLazyTextFindSupport.supports(root, hasImage: { projection.image?($0) != nil }, isHostText: { LoomHostText.id($0) != nil }) else { buffer.markOmitted(); continue }
-            var budget = buffer.remainingGlyphs
-            let isRead = view.readProjectedRow(projected, like: list.lazyRows?[index], width: scope.width, image: projection.image, budget: &budget) { snapshot, state in
-                if !snapshot.isComplete { buffer.markOmitted() }
-                for match in snapshot.matches(query) {
-                    guard buffer.records.count < LoomLazyTextFindBuffer.maximumResults else { buffer.markOmitted(); break }
-                    let entry = state.entries[match.segmentID.index]
-                    guard let element = entry.element, let path = LoomTextFindPath.path(of: element, within: projected.row) else { buffer.markOmitted(); continue }
-                    let range = NSRange(location: entry.sourceRange.location + match.range.location, length: match.range.length)
-                    guard let text = entry.text else { continue }
-                    guard let matchIndex = buffer.append(key: projected.row.key, row: index, path: path, location: range.location, length: range.length, text: text.substring(with: range)) else { break }
-                    matches.append(LoomLazyTextMatch(search: id, index: matchIndex))
-                }
-            }
-            buffer.remainingGlyphs = budget
-            guard isRead else { buffer.markOmitted(); continue }
+            buffer.remainingGlyphs -= row.glyphs
             if !validate() { return }
+            if kept == nil, list.lazyRows?[index].map(view.hasOpenSpoiler) != true { rows?.keep(row, at: index) }
         }
         buffer.finishBatchIfComplete()
+    }
+
+    private func readRow(_ index: Int, of list: Element, in runtime: LoomRuntime, for view: LoomView, batch: LoomRuntime.TextProjectionBatch) -> LoomLazyTextFindRow? {
+        let environment = LoomFindProjectionEnvironment(functions: runtime.document.functions, projection: projection, live: runtime.environment)
+        guard let projected = runtime.projectLazyRow(list, index: index, environment: environment, maximumElements: LoomLazyTextFindPlan.maxProjectedElements, batch: batch), !environment.unsupported,
+              LoomLazyTextFindSupport.supports(projected.runtime.root, hasImage: { projection.image?($0) != nil }, isHostText: { LoomHostText.id($0) != nil }) else { return nil }
+        var budget = buffer.remainingGlyphs
+        guard let (texts, state) = view.readProjectedRow(projected, like: list.lazyRows?[index], width: scope.width, image: projection.image, budget: &budget) else { return nil }
+        return LoomLazyTextFindRow(key: projected.row.key, texts: texts, paths: state.entries.map { $0.element.flatMap { LoomTextFindPath.path(of: $0, within: projected.row) } },
+                                   words: environment.words, glyphs: buffer.remainingGlyphs - budget)
     }
 
     @discardableResult
