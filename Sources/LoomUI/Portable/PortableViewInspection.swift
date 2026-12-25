@@ -20,7 +20,7 @@ extension LoomViewInput: LoomFocusProxy {
     package var focusHost: LoomFocusHost? { view }
 
     package var resolvedFocus: LoomFocusTarget? {
-        guard let view, let element, view.isRendered(element), !element.style.disabled else { return nil }
+        guard let view, let element, view.isBuilt(element), !element.style.disabled else { return nil }
         return view.inputTarget(of: element)
     }
 }
@@ -86,7 +86,9 @@ public extension LoomView {
     var focusesKeyField: Bool { focusedInput.map { [.timePicker, .codeField, .keyEntry].contains($0.kind) } == true }
     var focusesCodeField: Bool { focusedInput?.kind == .codeField }
 
-    func isRendered(_ element: Element) -> Bool { committed && element.isShown(in: runtime.root) && element.isOnShownPage }
+    func isRendered(_ element: Element) -> Bool { isBuilt(element) && !element.isOutsideRenderedRows }
+
+    internal func isBuilt(_ element: Element) -> Bool { committed && element.isShown(in: runtime.root) && element.isOnShownPage }
 
     func elementActivated(_ element: Element) { activeElement = element }
 
@@ -314,6 +316,17 @@ extension LoomView: LoomInteractionHost {
 
     func attachInteractionProxy(_ proxy: LoomInteractionView) {
         if proxy.superview !== self { addSubview(proxy, positioned: .below, relativeTo: nil) }
+    }
+}
+
+extension Element {
+    var isOutsideRenderedRows: Bool {
+        var node = self
+        while let list = node.parent {
+            if list.isLazy, !list.renderedRange.isEmpty, let index = node.locals.last?.asInt, !list.renderedRange.contains(index), list.pinnedHeader?.row !== node { return true }
+            node = list
+        }
+        return false
     }
 }
 #endif
