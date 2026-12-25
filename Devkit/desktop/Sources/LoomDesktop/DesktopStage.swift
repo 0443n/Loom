@@ -254,6 +254,15 @@ extension Screen: LoomViewSurface {
         return picture(of: root, in: area, over: hostingView.flatMap { Ink($0.shownColor) }, scale: scale)
     }
 
+    func pointerState(of element: Element) -> LoomPointerState? { painter.tilts.pose(of: element).map { LoomPointerState($0.state, spec: $0.spec) } }
+    func setPointerRoll(_ roll: Double, reference: String) {
+        guard painter.tilts.setRoll(roll, reference: reference) else { return }
+        tiltsMoved()
+        awaitsFrame = true
+        loom_host_redraw()
+    }
+
+    func tiltsMoved() { if painter.tilts.takeMoved() { hostingView?.pointerPosesChanged() } }
     func isLifted(_ element: Element) -> Bool { painter.flights?.holdsBack(element) == true }
 
     private func view(_ rect: CGRect, of element: Element) -> CGRect {
@@ -287,12 +296,6 @@ extension Screen: LoomViewSurface {
         let made = HostedText(found.layout, generation: found.generation, palette: painter.palette)
         hostedTexts[found.id] = made
         return made
-    }
-
-    func reveal(_ element: Element, animated: Bool) -> Bool {
-        reveal(element)
-        loom_host_redraw()
-        return true
     }
 
     func scroll(_ event: LoomInputEvent, at point: CGPoint) -> Bool {
@@ -360,9 +363,21 @@ extension Screen: LoomViewSurface {
         host = view
         textHost = view as? LoomView
         hostFocus = { [weak self] in self?.hostingView?.fieldFocused($0) }
+        hostActivation = { [weak self] in self?.hostingView?.elementActivated($0) }
         hostPinch = { [weak self] in self?.pinchHost(at: $0, by: $1, $2) }
         type.hostedText = { [weak self] in self?.hostedText($0) }
         isHeldFromCapture = { [weak self] in self?.hostingView.map { view in sequence(first: view as LoomHostView) { $0.superview }.contains(where: \.preventsCapture) } == true }
+        accessHost = { [weak self] in
+            guard let view = self?.hostingView, let detached = sequence(first: view as LoomHostView, next: \.superview).first(where: { ($0 as? LoomView)?.hostAccessibilityParent != nil }) else { return (false, nil) }
+            let host = detached.accessibilityParent()
+            return (host == nil, detached === view ? (host as? LoomView)?.surface as? Screen : nil)
+        }
+        takesAccess = { [weak self] point in
+            guard let view = self?.hostingView, let window = view.window else { return true }
+            let place = window.convertPoint(toScreen: point)
+            return sequence(first: view as LoomHostView, next: \.superview).allSatisfy { ($0 as? LoomView)?.hostAccessibilityHitTest == nil || $0.accessibilityHitTest(place) != nil }
+        }
+        userScrolled = { [weak self] in self?.hostingView?.userScrolled() }
         glideStarted = { [weak self] in self?.hostingView?.onGlidePath?($0) }
         hostWheel = { [weak self] point, wheel in
             guard let self, let view = self.hostingView, view.onUnconsumedScrollWheel != nil else { return false }

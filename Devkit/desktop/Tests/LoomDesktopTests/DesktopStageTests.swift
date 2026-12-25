@@ -875,6 +875,45 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(heard, ["started", "glides", "ended true"])
     }
 
+    private func startSpokenViews(_ names: [String]) throws -> [LoomView] {
+        let views = try names.enumerated().map { index, name in
+            LoomView(document: try LoomCompiler.compile("Rect().fillWidth().fillHeight().onTap { emit(\"tap\") }.accessibilityLabel(\"\(name)\").accessibility(role: \"button\")"),
+                     context: context(.standard), frame: CGRect(x: 0, y: index * 40, width: 100, height: 30), trust: .app)
+        }
+        let root = LoomHostView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        views.forEach(root.addSubview)
+        try show(root)
+        return views
+    }
+
+    private func spoken() -> [String] { stage.screen.accessNodes().filter { !$0.label.isEmpty }.map(\.label) }
+
+    func testADocumentIsReadWithTheAccessibilityParentOfItsHost() throws {
+        let views = try startSpokenViews(["page", "footer", "block", "rows"])
+        XCTAssertEqual(spoken(), ["page", "footer", "block", "rows"])
+        views[2].hostAccessibilityParent = { _ in views[0] }
+        views[3].hostAccessibilityParent = { [weak page = views[0]] fallback in page ?? fallback() }
+        XCTAssertEqual(spoken(), ["page", "block", "rows", "footer"])
+        views[2].hostAccessibilityParent = { fallback in fallback() }
+        XCTAssertEqual(spoken(), ["page", "rows", "footer", "block"])
+        views[2].hostAccessibilityParent = { _ in nil }
+        XCTAssertEqual(spoken(), ["page", "rows", "footer"])
+    }
+
+    func testADocumentWithoutAnAccessibilityHitHasNoPlaceUnderThePointer() throws {
+        let views = try startSpokenViews(["page", "cover"])
+        func frames() -> [CGRect] { stage.screen.accessNodes().filter { !$0.label.isEmpty }.map(\.frame) }
+        let placed = [CGRect(x: 0, y: 0, width: 100, height: 30), CGRect(x: 0, y: 40, width: 100, height: 30)]
+        XCTAssertEqual(frames(), placed)
+        var asked: [CGPoint] = []
+        views[1].hostAccessibilityHitTest = { point, fallback in asked.append(point); return fallback() }
+        XCTAssertEqual(frames(), placed)
+        XCTAssertEqual(asked, [window.convertPoint(toScreen: CGPoint(x: 50, y: 55))])
+        views[1].hostAccessibilityHitTest = { _, _ in nil }
+        XCTAssertEqual(frames(), [placed[0], .zero])
+        XCTAssertEqual(spoken(), ["page", "cover"])
+    }
+
     func testALayerDrawsItsPictureInsideItsClip() throws {
         let parent = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 40, height: 40)), child = SimpleLayer(frame: CGRect(x: 30, y: 10, width: 20, height: 20))
         parent.masksToBounds = true
@@ -1524,6 +1563,48 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(view.focusedFieldId, "name")
     }
 
+    func testAnActionKnowsTheElementThatWasClicked() throws {
+        prepareDesktopText()
+        let source = """
+        state side = 0
+        VStack(spacing: 0) {
+            Rect().frame(width: 200, height: 40).onTap { emit("open") }.id("row")
+            Rect().frame(width: 200, height: 40).onTap { emit("press") }.tapOnPress().id("selector")
+            Segments(titles: ["One", "Two"], binding: $side).frame(width: 200, height: 30).onTap { emit("side") }.id("tabs")
+        }
+        """
+        let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 200, height: 120), trust: .app)
+        var clicked: [String] = []
+        view.onEmit = { [weak view] name, _ in clicked.append(name + ":" + (view?.activeElement?.style.id ?? "")) }
+        try show(view)
+        XCTAssertNil(view.activeElement)
+        try click("row", in: view)
+        XCTAssertEqual(clicked, ["open:row"])
+        XCTAssertTrue(view.activeElement === view.element(id: "row"))
+        try click("selector", in: view)
+        XCTAssertEqual(clicked, ["open:row", "press:selector"])
+        let tabs = view.rect(of: try XCTUnwrap(view.element(id: "tabs"))), other = view.convert(CGPoint(x: tabs.minX + tabs.width * 0.75, y: tabs.midY), to: nil)
+        press(other)
+        XCTAssertEqual(clicked, ["open:row", "press:selector", "side:tabs"])
+    }
+
+    func testLaterClicksOfASequenceDoNotActivateATableRow() throws {
+        for (meta, modifier, count) in [("true", "", 1), ("true", ".tapOnPress()", 1), ("false", "", 2)] {
+            let source = "meta tableRowPointerActivation = \(meta)\nVStack(spacing: 0) { Rect().frame(width: 200, height: 40).onTap { emit(\"open\") }.onDoubleTap { emit(\"double\") }\(modifier) }"
+            let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 200, height: 40), trust: .app)
+            var events: [String] = []
+            view.onEmit = { name, _ in events.append(name) }
+            try show(view)
+            let row = CGPoint(x: 100, y: 20)
+            press(row)
+            press(row, clicks: 2)
+            XCTAssertEqual(events.filter { $0 == "open" }.count, count, meta + modifier)
+            XCTAssertEqual(events.filter { $0 == "double" }.count, 1, meta + modifier)
+            press(row)
+            XCTAssertEqual(events.filter { $0 == "open" }.count, count + 1, meta + modifier)
+        }
+    }
+
     func testAHostRevealsARowOnceItIsThereAndShakesAField() throws {
         let source = "state shown = false\nScrollView { VStack(spacing: 0) { Rect().frame(width: 40, height: 400) if shown { Rect().frame(width: 40, height: 40).id(\"late\") } Rect().frame(width: 40, height: 10).id(\"field\") } }.frame(width: 40, height: 100)"
         let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 40, height: 100), trust: .app)
@@ -1667,6 +1748,50 @@ final class DesktopStageTests: XCTestCase {
         outer.usesAppKitAccessibility = true
         draw()
         XCTAssertEqual(stage.screen.accessNodes().map(\.label), ["Inner"])
+    }
+
+    func testAMinimalRevealMeetsItsEdgeInAWindowAndTheWheelEndsTheWait() throws {
+        let source = "state count = 400\nScrollView { List(spacing: 0) { for i in range(count) key i { Rect().fill(\"#3366cc\").frame(height: 50).fillWidth().id(\"r\" + str(i)) } } }.fillWidth().fillHeight()"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(origin: .zero, size: size), trust: .app)
+        try show(view)
+        let list = try XCTUnwrap(view.firstScroll())
+        var ended = 0
+        func reveal(_ id: String, _ edge: String, _ previous: String? = nil) {
+            view.revealMinimalWhenReady(id: id, edge: edge, previous: previous) { ended += 1 }
+            rest()
+        }
+        func rest() {
+            for _ in 0..<3 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+                draw(after: 0.5)
+            }
+        }
+        func wheel() {
+            scroll(200, 300, 0, -30, true)
+            draw(after: 0.01)
+            _ = stage.endScroll(.ended)
+        }
+        wheel()
+        rest()
+        XCTAssertGreaterThan(list.scrollOffset.y, 0)
+        for (index, (id, edge, previous, offset)) in ([("r250", "top", nil, 12500), ("r100", "bottom", nil, 4450), ("r200", "top", "r199", 9950), ("r205", "bottom", nil, 9950), ("r0", "bottom", nil, 0)] as [(String, String, String?, CGFloat)]).enumerated() {
+            reveal(id, edge, previous)
+            XCTAssertEqual(ended, index + 1, id)
+            XCTAssertEqual(list.scrollOffset.y, offset, id)
+            XCTAssertNotNil(view.element(id: id))
+        }
+        reveal("r500", "bottom")
+        view.updateNow()
+        rest()
+        XCTAssertEqual(ended, 5)
+        view.runtime.set("count", .int(600))
+        rest()
+        XCTAssertEqual(ended, 6)
+        XCTAssertEqual(list.scrollOffset.y, 24450)
+        reveal("r900", "bottom")
+        XCTAssertEqual(ended, 6)
+        wheel()
+        XCTAssertEqual(ended, 7)
     }
 
     func testAHostedDocumentKeepsTheLimitsOfItsHost() throws {
@@ -1840,6 +1965,78 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(copies, 1)
         view.window?.makeFirstResponder(nil)
         XCTAssertFalse(held)
+    }
+
+    func testAHostFollowsTheCardUnderThePointer() throws {
+        let source = "ZStack { Rect().fill(\"#ff0000\").frame(width: 200, height: 100).pointerTransform(reference: \"card\", pitch: 6, yaw: 6, perspective: 800).id(\"face\") }.frame(width: 200, height: 100).id(\"card\")"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 100, y: 100, width: 200, height: 100), trust: .app)
+        XCTAssertNil(view.pointerState(of: "face"))
+        try show(view)
+        var states: [LoomPointerState] = []
+        let stop = view.observePointer { view.pointerState(of: "face").map { states.append($0) } }
+        XCTAssertEqual(view.pointerState(of: "face"), LoomPointerState())
+        XCTAssertNil(view.pointerState(of: "card"))
+        mouse(0, 250, 125, 0, 0, 0)
+        for _ in 0..<300 { draw(after: 1.0 / 60) }
+        XCTAssertGreaterThan(states.count, 10)
+        XCTAssertEqual(states.map(\.x), states.map(\.x).sorted())
+        let state = try XCTUnwrap(view.pointerState(of: "face"))
+        XCTAssertEqual(state, states.last)
+        XCTAssertEqual([state.x, state.y, state.hover, state.roll], [0.5, -0.5, 1, 0])
+        XCTAssertEqual(state.pitch, 3 * .pi / 180, accuracy: 1e-12)
+        XCTAssertEqual(state.yaw, 3 * .pi / 180, accuracy: 1e-12)
+        let heard = states.count
+        draw(after: 1.0 / 60)
+        XCTAssertEqual(states.count, heard)
+        view.setPointerRoll(0.2, reference: "card")
+        XCTAssertEqual(states.count, heard + 1)
+        XCTAssertEqual(states.last?.roll, 0.2)
+        XCTAssertEqual(try XCTUnwrap(states.last).yaw, 3 * .pi / 180 + 0.2, accuracy: 1e-12)
+        stop()
+        view.setPointerRoll(0, reference: "card")
+        XCTAssertEqual(states.count, heard + 1)
+    }
+
+    func testAnObservedCardAtRestAsksForNoFrames() throws {
+        let source = "ZStack { Rect().fill(\"#ff0000\").frame(width: 200, height: 100).pointerTransform(reference: \"card\", pitch: 6, yaw: 6, perspective: 800).id(\"face\") }.frame(width: 200, height: 100).id(\"card\")"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 100, y: 100, width: 200, height: 100), trust: .app)
+        try show(view)
+        let card = try XCTUnwrap(view.surface as? Screen), screens = [stage.screen, card]
+        var heard = 0
+        let stop = view.observePointer { heard += 1 }
+        defer { stop() }
+        func rests(line: UInt = #line) {
+            for screen in screens {
+                XCTAssertNil(screen.painter.wake, line: line)
+                XCTAssertNil(screen.painter.paced, line: line)
+                XCTAssertNil(screen.clock.next, line: line)
+                XCTAssertFalse(screen.awaitsFrame, line: line)
+            }
+            XCTAssertFalse(LoomHostMotion.isRunning, line: line)
+        }
+        draw(after: 1)
+        rests()
+        mouse(0, 250, 125, 0, 0, 0)
+        draw(after: 1.0 / 60)
+        XCTAssertNotNil(card.painter.wake)
+        for _ in 0..<300 { draw(after: 1.0 / 60) }
+        rests()
+        let last = heard
+        XCTAssertGreaterThan(last, 10)
+        mouse(0, 250, 125, 0, 0, 0)
+        rests()
+        for _ in 0..<5 { draw(after: 1) }
+        rests()
+        view.setPointerRoll(0, reference: "card")
+        rests()
+        XCTAssertEqual(heard, last)
+        view.setPointerRoll(0.2, reference: "card")
+        XCTAssertTrue(card.awaitsFrame)
+        draw(after: 1.0 / 60)
+        rests()
+        view.setPointerRoll(0.2, reference: "card")
+        rests()
+        XCTAssertEqual(heard, last + 1)
     }
 
     func testAHostedDocumentLeavesThePointerToItsHost() throws {

@@ -25,7 +25,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private var fixture: Fixture?
-    private var openedSession: LoomLayoutSession?
+    private(set) var openedSession: LoomLayoutSession?
     var session: LoomLayoutSession { openedSession ?? open() }
     let scrollActions = ScrollActions()
     let overlayEffects = OverlayEffects()
@@ -68,7 +68,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var shownCursor: UInt32?
     private var drawnPointer: PointerLook?
     private var drawnDue: Double?
-    private(set) var awaitsFrame = false
+    var awaitsFrame = false
     private weak var pressedSpoiler: Element?
     private var pressedLink: (Element, String)?
     private var pressedTextAction: TextAction?
@@ -132,6 +132,9 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var isAccessibilityHidden = false
     var isSecret = false
     var dragThreshold = LoomPressTravel.dragThreshold
+    var accessHost: () -> (isOutside: Bool, screen: Screen?) = { (false, nil) }
+    var takesAccess: (CGPoint) -> Bool = { _ in true }
+    var isOutsideAccess: Bool { isAccessibilityHidden || accessHost().isOutside }
     var inputCaptureHint: String?
     var textFieldInset: CGFloat {
         get { type.textFieldInset }
@@ -143,6 +146,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var hostedTexts: [String: HostedText] = [:]
     static let hostedTextLimit = 512
     var hostFocus: ((Element?) -> Void)?
+    var hostActivation: ((Element) -> Void)?
     var maySelect: (() -> Bool)?
     weak var textHost: ScreenTextHost?
     var offersSelected = true
@@ -160,6 +164,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var liveScrollRests = false
     var glideStarted: (Element) -> Void = { _ in }
     var hostWheel: ((CGPoint, HostWheel) -> Bool)?
+    var userScrolled: () -> Void = {}
     var pageSwipes: [ObjectIdentifier: PageSwipe] = [:]
     var slides: [ObjectIdentifier: Slide] = [:]
     var elasticEdge: ElasticEdge?
@@ -806,6 +811,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         #if os(Linux) || os(Windows)
         sound?.didRender()
+        tiltsMoved()
         #endif
         if painter.flights == nil || rootScreen === self { finishPictures() }
         for screen in painter.flights != nil && rootScreen === self ? documents : [self] { screen.sendTimerEvents() }
@@ -1804,6 +1810,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             press(at: p)
             return loom_host_redraw()
         }
+        if clicks > 1, document.meta["tableRowPointerActivation"]?.isTruthy == true, pressTarget(p, Self.outranksText) == nil { return press(at: p) }
         pressedSpoiler = control == nil ? spoiler(at: p) : nil
         if pressedSpoiler != nil {
             painter.selection = nil
@@ -2209,6 +2216,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func pick(_ e: Element, _ index: Int) {
+        hostActivation?(e)
         if Double(index) != currentValue(e.style).rounded(.towardZero) { change(e, .int(index)) }
         if let action = e.style.onTap { runtime.perform(action: action, on: e, arguments: [.int(index)], directInput: true) }
     }
@@ -2229,6 +2237,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if let id = PieChart.of(e).click(at: local), let action = s.onChange { runtime.perform(action: action, on: e, arguments: [.string(id)], directInput: true) }
             return loom_host_redraw()
         }
+        hostActivation?(e)
         if e.kind == .toggle, !s.disabled, !setToggle(e, side ?? (currentValue(s) == 0)) { return }
         guard let action = s.onTap else { return }
         let arguments: [Value] = s.tapPoint ? [.double(Double(local.x)), .double(Double(local.y)), .double(Double(p.x)), .double(Double(p.y)), Self.modifiers(modifiers)] : []
@@ -4099,7 +4108,9 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let current = focused ?? painter.field?.element ?? painter.timeEntry?.element, shown = placement.bounds(CGRect(origin: .zero, size: size))
         var nodes = Access(screen: self, type: type, field: painter.field, timeEntry: painter.timeEntry, focus: current, texts: painter.texts, strings: environment.strings, readsSensitive: readsSensitive,
                            hidesText: sequence(first: self, next: \.parent).contains(where: \.isSecret), place: { self.stableLayer($0).then(self.placement) },
-                           embedded: { $0.kind == .media ? self.nested[Painter.source($0)].flatMap { $0.isAccessibilityHidden ? nil : $0 } : nil }).nodes(runtime.root, in: area?.intersection(shown) ?? shown)
+                           embedded: { $0.kind == .media ? self.nested[Painter.source($0)].flatMap { $0.isOutsideAccess ? nil : $0 } : nil }).nodes(runtime.root, in: area?.intersection(shown) ?? shown)
+        for index in nodes.indices where nodes[index].screen === self && !nodes[index].frame.isEmpty && !takesAccess(CGPoint(x: nodes[index].frame.midX, y: nodes[index].frame.midY)) { nodes[index].frame = .zero }
+        if !nested.isEmpty { Access.joinHosts(&nodes) }
         if !nodes.contains(where: \.focused), let current {
             for e in sequence(first: current, next: \.parent) {
                 let own = nodes.indices.filter { nodes[$0].element === e && nodes[$0].link == nil }

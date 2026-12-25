@@ -26,7 +26,6 @@ public protocol LoomViewSurface: AnyObject {
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage?
     func tokenRect(_ element: Element, token id: Int64) -> CGRect?
     func elementInspector(in bounds: CGRect, isInteractive: @escaping (Element) -> Bool) -> LoomElementInspector?
-    func reveal(_ element: Element, animated: Bool) -> Bool
     func wantShake(_ id: String, silent: Bool)
     func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool
     func secretField(_ name: String) -> LoomSecretField
@@ -68,6 +67,8 @@ public protocol LoomViewSurface: AnyObject {
     func placedText(_ element: Element, revealed: Bool, by measurer: TextMeasurer) -> LoomShownText?
     func revealsText(of element: Element) -> Bool
     func highlight(_ highlights: [LoomTextHighlight])
+    func pointerState(of element: Element) -> LoomPointerState?
+    func setPointerRoll(_ roll: Double, reference: String)
 }
 
 public struct LoomSurfaceSwipe {
@@ -142,7 +143,6 @@ public extension LoomViewSurface {
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { nil }
     func tokenRect(_ element: Element, token id: Int64) -> CGRect? { nil }
     func elementInspector(in bounds: CGRect, isInteractive: @escaping (Element) -> Bool) -> LoomElementInspector? { nil }
-    func reveal(_ element: Element, animated: Bool) -> Bool { false }
     func wantShake(_ id: String, silent: Bool) {}
     func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool { event.eventKind == .scroll && scroll(event, at: point) }
     func secretField(_ name: String) -> LoomSecretField { LoomSecretField() }
@@ -197,6 +197,8 @@ public extension LoomViewSurface {
     func textStyles(of element: Element) -> [LoomSurfaceTextStyle] { [] }
     func textAction(at point: CGPoint) -> (id: String, payload: Value, frame: CGRect, cursor: String)? { nil }
     func picture(in area: CGRect, scale: CGFloat) -> LoomPixelImage? { nil }
+    func pointerState(of element: Element) -> LoomPointerState? { nil }
+    func setPointerRoll(_ roll: Double, reference: String) {}
     var keepsFocus: ((CGPoint) -> Bool)? {
         get { nil }
         set {}
@@ -272,7 +274,12 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     private var contextEnvironment: ContextEnvironment
     public private(set) var surface: LoomViewSurface
-    public var trust: LoomTrust
+    public var trust: LoomTrust {
+        didSet {
+            runtime.trust = trust
+            if trust != oldValue { needsLayout = true }
+        }
+    }
     public private(set) var context: LoomUIContext
     public var runtime: LoomRuntime { surface.session.runtime }
     public var layoutEngine: LayoutEngine { surface.session.engine }
@@ -349,6 +356,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private struct Released { weak var element: Element? }
     private var released: [ObjectIdentifier: Released] = [:]
     public var hostAccessibilityIsElement: (() -> Bool)?
+    public var hostAccessibilityParent: ((() -> Any?) -> Any?)?
+    public var hostAccessibilityHitTest: ((CGPoint, () -> Any?) -> Any?)?
     public var hostAccessibilityChildren: ((() -> [Any]?) -> [Any]?)?
     public var hostedAccessibilityList: LoomHostedAccessibilityList?
     public var scrollerInsets = NSEdgeInsets() { didSet { if !NSEdgeInsetsEqual(scrollerInsets, oldValue) { insetScrollers() } } }
@@ -377,6 +386,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     let hostedPace = LoomHostedPace()
     var keyframeMirrors: [LoomKeyframeMirror] = []
     var plugins: [LoomViewPlugin] = []
+    var pointerObservers: [Int: () -> Void] = [:]
+    var nextPointerObserver = 0
     public static var buttonPointer = false
     public static var buttonFeedback = false
     public static var buttonHoverFallback = true
@@ -425,7 +436,12 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     var textVisibilityGeneration: UInt64 = 0
     public var onRenderedTextInvalidated: (() -> Void)?
     var eventPassed = false
-    var pendingReveal: LoomPendingReveal? { didSet { oldValue?.leave(for: pendingReveal) } }
+    var pendingReveal: LoomPendingReveal? {
+        didSet {
+            if pendingReveal !== oldValue { (surface.session.followsLists, surface.session.listsChanged) = (pendingReveal?.isMinimal == true, false) }
+            oldValue?.leave(for: pendingReveal)
+        }
+    }
     var pendingRevealScheduled = false
     public internal(set) var isPlacingMinimalReveal = false
     public var keepsLayoutOnResize = false
@@ -475,6 +491,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     deinit {
         runtime.stopSources()
         visibleRects.removeObservers()
+        pendingReveal?.finishPlacement()
     }
 
     private func adoptSwipeHooks() { (surface.onSwipedRowChange, surface.makeSwipeIcon) = (onRevealChange, makeRevealIcon) }
@@ -605,7 +622,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         onHostLayout?()
         plugins.forEach { $0.didRender(self) }
         onUpdate?(metrics)
-        recheckPendingMinimalReveal()
+        if surface.session.listsChanged {
+            surface.session.listsChanged = false
+            recheckPendingMinimalReveal()
+        }
         schedulePendingReveal()
         if runtime.hasPendingChanges { enqueue() }
     }
@@ -676,6 +696,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             return
         }
         let margin = surface.session.lazyMargin
+        pendingReveal = nil
         let retired = runtime, secrets = retired.secretSlotNames
         var state: [String: Value] = [:]
         for slot in retired.document.state where !secrets.contains(slot.name) { state[slot.name] = retired.value(of: slot.name) }
@@ -737,8 +758,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public func hostTooltips(at point: CGPoint) -> LoomHostTooltips? { tooltips.lazy.compactMap(\.tips).first { $0.rects.contains { $0.contains(point) } } }
 
     private func followScroll() {
-        scrollFollower.map(removeScrollObserver)
+        let previous = scrollFollower
         scrollFollower = onScroll == nil ? nil : addScrollObserver { [weak self] in self?.onScroll?($0) }
+        previous.map(removeScrollObserver)
     }
 
     public var lazyMargin: CGFloat {
@@ -960,6 +982,26 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             self?.measureChildDocument(element, maxWidth: maxWidth) ?? self?.mediaMeasure?(element, maxWidth)
         }
         if let explicitLayoutDirection { _ = turnLayout(rightToLeft: explicitLayoutDirection == .rightToLeft) }
+    }
+
+    public override func accessibilityParent() -> Any? {
+        if let hostAccessibilityParent { return hostAccessibilityParent(defaultAccessibilityParent) }
+        return defaultAccessibilityParent()
+    }
+
+    private func defaultAccessibilityParent() -> Any? {
+        if trust == .app, let hostedAccessibilityList, !hostedAccessibilityList.isEnabled() { return nil }
+        return accessibility.parent ?? superview
+    }
+
+    public override func accessibilityHitTest(_ point: CGPoint) -> Any? {
+        if let hostAccessibilityHitTest { return hostAccessibilityHitTest(point) { defaultAccessibilityHitTest(point) } }
+        return defaultAccessibilityHitTest(point)
+    }
+
+    private func defaultAccessibilityHitTest(_ point: CGPoint) -> Any? {
+        let hit = super.accessibilityHitTest(point)
+        return hit as? LoomHostView === self ? accessibilityHitFallback?(point) ?? self : hit
     }
 
     public func setInteractionHidden(_ hidden: Bool, id: String) {
