@@ -11,7 +11,7 @@ extension LoomTextEditor {
     public var caretIsUpstream: Bool { isUpstream(at: head) }
 
     func isUpstream(at index: Int) -> Bool {
-        upstreamIndex == index && head == index
+        upstreamIndex == index && head == index && anchor == index
     }
 
     struct Movement {
@@ -30,10 +30,10 @@ extension LoomTextEditor {
             return Movement(vertical: false) { editor in editor.horizontalTarget(forward: false, extending: name != base) }
         case "moveForward:":
             return Movement(vertical: false) { editor in editor.horizontalTarget(forward: true, extending: name != base) }
-        case "moveUp:", "pageUp:":
-            return Movement(vertical: true) { editor in editor.verticalTarget(down: false, page: base == "pageUp:", extending: name != base) }
-        case "moveDown:", "pageDown:":
-            return Movement(vertical: true) { editor in editor.verticalTarget(down: true, page: base == "pageDown:", extending: name != base) }
+        case "moveUp:":
+            return Movement(vertical: true) { editor in editor.verticalTarget(down: false, extending: name != base) }
+        case "moveDown:":
+            return Movement(vertical: true) { editor in editor.verticalTarget(down: true, extending: name != base) }
         case "moveWordLeft:", "moveWordRight:":
             let right = base == "moveWordRight:"
             return Movement(vertical: false) { editor in editor.wordTarget(forward: right != editor.isRightToLeftParagraph(at: editor.head)) }
@@ -63,9 +63,9 @@ extension LoomTextEditor {
                 let end = editor.paragraphEnd(at: editor.head)
                 return end > editor.head ? end : editor.paragraphEnd(at: NSMaxRange(editor.paragraphRange(at: end)))
             }
-        case "moveToBeginningOfDocument:":
+        case "moveToBeginningOfDocument:", "pageUp:":
             return Movement(vertical: false) { _ in 0 }
-        case "moveToEndOfDocument:":
+        case "moveToEndOfDocument:", "pageDown:":
             return Movement(vertical: false) { editor in editor.length }
         default:
             return nil
@@ -99,35 +99,29 @@ extension LoomTextEditor {
         return head == 0 ? 0 : lines.nextWord(from: head, forward: false)
     }
 
-    func verticalTarget(down: Bool, page: Bool, extending: Bool) -> Int {
+    func verticalTarget(down: Bool, extending: Bool) -> Int {
         let range = selection
         let origin = extending || range.length == 0 ? head : (down ? NSMaxRange(range) : range.location)
         let caret = caretRectInContainer(at: origin, upstream: isUpstream(at: origin))
-        let next = down ? caret.maxY + 1 : caret.minY - 1
-        var point = CGPoint(x: verticalGoal?.x ?? caret.minX, y: next)
-        if page, next >= 0, next < lines.used.maxY {
-            let height = lines.lineHeight(defaultAttributes)
-            let visible = view.map { $0.bounds.intersection($0.visibleRect).height } ?? viewport?.height ?? 0
-            let rows = LoomTextEdit.linesPerPage(height: Double(visible), lineHeight: Double(height))
-            let distance = CGFloat(rows) * height
-            let start = verticalGoal.flatMap { (caret.minY..<caret.maxY).contains($0.y) ? $0.y : nil } ?? caret.midY
-            point.y = down ? min(lines.used.maxY - 1, max(next, start + distance)) : max(0, min(next, start - distance))
-        }
-        verticalGoal = point
-        let index = indexInContainer(at: point)
-        pendingUpstream = isSoftLineStart(index) && point.y < caretRectInContainer(at: index).minY
+        let x = goalX ?? caret.minX
+        goalX = x
+        let y = down ? caret.maxY + 1 : caret.minY - 1
+        if y < 0 { return 0 }
+        if y > lines.used.maxY { return length }
+        let index = indexInContainer(at: CGPoint(x: x, y: y))
+        pendingUpstream = isSoftLineStart(index) && y < caretRectInContainer(at: index).minY
         return index
     }
 
     func move(_ target: Int, extending: Bool, vertical: Bool) {
-        let goal = verticalGoal
+        let goal = goalX
         moveHead(to: target, extending: extending)
-        if vertical { verticalGoal = goal }
+        if vertical { goalX = goal }
     }
 
     func moveHead(to index: Int, extending: Bool) {
         let clamped = min(max(0, index), length)
-        upstreamIndex = pendingUpstream ? clamped : nil
+        upstreamIndex = pendingUpstream && !extending ? clamped : nil
         pendingUpstream = false
         let current = selection
         if extending {
@@ -137,7 +131,7 @@ extension LoomTextEditor {
             head = clamped
         }
         applySelectionFilter(from: current)
-        verticalGoal = nil
+        goalX = nil
         closeUndoGroup()
         updateTypingAttributes()
         selectionDidChange()
@@ -150,7 +144,7 @@ extension LoomTextEditor {
         anchor = range.location
         head = NSMaxRange(range)
         if user { applySelectionFilter(from: current) }
-        verticalGoal = nil
+        goalX = nil
         if user {
             closeUndoGroup()
             updateTypingAttributes()

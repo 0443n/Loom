@@ -217,7 +217,7 @@ func letterOffered(_ kind: UInt32, _ text: String) -> Bool {
 
 func typeText(_ kind: UInt32, session: UInt32, range: Range<Int>? = nil, text: String, selected: Range<Int>? = nil) {
     defer { RunLoopAlarm.follow() }
-    if letterOffered(kind, text) || Desktop.stage?.menuTakesText(kind, text) == true { return }
+    if letterOffered(kind, text) { return }
     if Desktop.stage?.takesText(kind, session: session, range: range, text: text, selected: selected) == true { return }
     Desktop.screen?.edit(kind, session: session, range: range, text: text, selected: selected)
 }
@@ -255,6 +255,11 @@ func listen() {
         default: Desktop.screen?.dragFiles(to: nil)
         }
     })
+    loom_host_on_drop_content { hasText, text, hasPicture, type, count in
+        var bytes = [UInt8](repeating: 0, count: count)
+        let picture = loom_host_drop_picture(&bytes, count) ? DraggedContent.Picture(mimeType: String(cString: type), data: Data(bytes)) : .unread
+        Desktop.screen?.carry(DraggedContent(text: hasText ? String(cString: text) : nil, picture: hasPicture ? picture : nil))
+    }
     loom_host_access { id, part, action, value, text in
         defer { RunLoopAlarm.follow() }
         Desktop.screen?.perform(id, part: part, action: action, value: value, text: String(cString: text))
