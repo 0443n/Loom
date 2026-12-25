@@ -1355,6 +1355,35 @@ public final class LoomRuntime {
     private func meterLeave() {
         let now = meter.closing ? LoomTraceClock.uptimeNanoseconds() : 0
         meter.leave(at: now)
+        if meter.idle { callMemory?.clear() }
+    }
+
+    private var callMemory: CallMemory?
+
+    @inline(__always)
+    private func calls(_ i: Int) -> CallMemory? { exprs[i].reachesCostly ? openCallMemory() : nil }
+
+    @inline(never)
+    private func openCallMemory() -> CallMemory {
+        guard let callMemory else {
+            callMemory = CallMemory(self)
+            return openCallMemory()
+        }
+        callMemory.open(remembers: meter.running && !running)
+        return callMemory
+    }
+
+    func callKernel(_ i: Int, _ given: ValueBuffer, _ steps: inout Int, compile: Bool) -> Value? {
+        guard let k = kernel(i, atOnce: compile) else { return nil }
+        let start = steps
+        if let r = k.run(slots, given, hostEnvironment ?? environment, fusedExprs.isEmpty ? exprs : fusedExprs, &steps, calls: callMemory) { return r }
+        steps = start
+        kernelMissed(i, k)
+        return nil
+    }
+
+    func noteCall(_ i: Int, _ steps: Int) {
+        if storedTrust == .app, steps >= LoomRuntime.expensiveSteps { compileNextTime(i, after: steps) }
     }
 
     private var meterExpired: Bool {
@@ -2861,14 +2890,14 @@ public final class LoomRuntime {
     private static let kernelPlain: UInt8 = 253
 
     @inline(__always)
-    private func kernel(_ i: Int) -> Kernel? {
+    private func kernel(_ i: Int, atOnce: @autoclosure () -> Bool) -> Kernel? {
         guard compiledTiers, i >= 0, i < exprs.count, exprs[i].compiles else { return nil }
         if kernelState.count != exprs.count { kernelState = [UInt8](repeating: 0, count: exprs.count) }
         let state = kernelState[i]
         if state == LoomRuntime.kernelSpeculative || state == LoomRuntime.kernelPlain { return i < kernels.count ? kernels[i] : nil }
         if state >= LoomRuntime.treeNone { return nil }
         if state == 0, storedTrust == .app, i < sharedKernels.count, let cached = sharedKernels[i] { return adoptKernel(i, cached) }
-        if !(storedTrust == .app && exprs[i].iterates), state + 1 < LoomRuntime.kernelAfter {
+        if !atOnce(), state + 1 < LoomRuntime.kernelAfter {
             kernelState[i] = state + 1
             return nil
         }
@@ -2884,7 +2913,7 @@ public final class LoomRuntime {
         var affordable = steps / LoomRuntime.stepsPerCompiledInstruction
         var pending = [i]
         while let n = pending.popLast() {
-            guard exprs.indices.contains(n) else { continue }
+            guard exprs.indices.contains(n), n == i || exprs[n].costlyHeight == nil else { continue }
             affordable -= exprs[n].code.count
             if affordable < 0 { return }
             for callee in exprs[n].callees() { pending.append(callee.index) }
@@ -3086,10 +3115,10 @@ public final class LoomRuntime {
 
     @inline(__always)
     private func runKernel(_ i: Int, _ locals: ValueBuffer, allowance: Int) -> Value? {
-        guard let k = kernel(i) else { return nil }
+        guard let k = kernel(i, atOnce: storedTrust == .app && exprs[i].iterates) else { return nil }
         let start = VM.stepLimit - Swift.max(VM.stepLimit, allowance)
         var steps = start
-        if let r = k.run(slots, locals, hostEnvironment ?? environment, fusedExprs.isEmpty ? exprs : fusedExprs, &steps) {
+        if let r = k.run(slots, locals, hostEnvironment ?? environment, fusedExprs.isEmpty ? exprs : fusedExprs, &steps, calls: calls(i)) {
             work += steps - start
             return r
         }
@@ -4272,6 +4301,7 @@ public final class LoomRuntime {
         defer { meterLeave() }
         let outer = running
         if !outer {
+            callMemory?.clear()
             running = true
             actionSteps = 0
             if trust < .app { beginRestrictedAction() }
@@ -4340,9 +4370,11 @@ public final class LoomRuntime {
             var spent = 0
             var stack = VMValues()
             swap(&stack, &vmStack)
+            stack.calls = calls(i)
             let value = fusedExprs.isEmpty
                 ? VM.eval(exprs[i], slots: slots, locals: locals, env: hostEnvironment ?? environment, program: exprs, work: &spent, stack: &stack)
                 : VM.eval(fusedExprs[i], slots: slots, locals: locals, env: hostEnvironment ?? environment, program: fusedExprs, work: &spent, stack: &stack)
+            stack.calls = nil
             swap(&stack, &vmStack)
             work += spent
             if running {
@@ -4388,11 +4420,16 @@ public final class LoomRuntime {
         var spent = 0
         var stack = VMValues()
         swap(&stack, &vmStack)
+        stack.calls = calls(i)
         let value = fusedExprs.isEmpty
             ? VM.eval(exprs[i], slots: slots, locals: locals, env: hostEnvironment ?? environment, program: exprs, work: &spent, allowance: LoomRuntimeLimits.appExpressionSteps, stack: &stack)
             : VM.eval(fusedExprs[i], slots: slots, locals: locals, env: hostEnvironment ?? environment, program: fusedExprs, work: &spent, allowance: LoomRuntimeLimits.appExpressionSteps, stack: &stack)
-        swap(&stack, &vmStack)
         work += spent
+        if let calls = stack.calls {
+            spent -= calls.stepsInCalls
+            stack.calls = nil
+        }
+        swap(&stack, &vmStack)
         if spent >= LoomRuntime.expensiveSteps { compileNextTime(i, after: spent) }
         return value
     }
@@ -4703,6 +4740,7 @@ public final class LoomRuntime {
         defer { meterLeave() }
         let outer = running
         if !outer {
+            callMemory?.clear()
             running = true
             actionSteps = 0
             if trust < .app { beginRestrictedAction() }

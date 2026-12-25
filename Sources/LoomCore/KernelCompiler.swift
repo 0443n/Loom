@@ -175,6 +175,7 @@ struct KCompiler {
     var liveIn: Set<Int32> = []
     var loopIndex: Int32 = 0
     var pendingSteps = 0
+    private var sharesCalls = false
 
     static let inlineDepth = 10
 
@@ -195,6 +196,7 @@ struct KCompiler {
     }
 
     mutating func compileRoot(_ expr: Expr) -> Kernel? {
+        sharesCalls = expr.reachesCostly
         do {
             var env = KEnv(vals: [], root: true, size: nil)
             let r = try run(expr.code, 0, expr.code.count, &env)
@@ -1018,7 +1020,8 @@ struct KCompiler {
             }
             return hit.value
         }
-        if inline.count < KCompiler.inlineDepth, !inline.contains(f), code.count < Kernel.codeLimit / 2 {
+        let shares = sharesCalls && nest == 0 && !looping && inPlaceSlot == nil && volatileSlots.isEmpty && program[Int(f)].costlyHeight != nil
+        if !shares, inline.count < KCompiler.inlineDepth, !inline.contains(f), code.count < Kernel.codeLimit / 2 {
             let callee = program[Int(f)]
             var size = args.count
             if case let .frame(s)? = callee.code.first { size = Swift.max(size, Int(s)) }
@@ -1045,10 +1048,19 @@ struct KCompiler {
             }
             return result
         }
-        impureOps += 1
         let start = try operandList(args)
         let d = try newV()
-        try emit(KI(op: .applyV, d: d, a: start, b: Int32(args.count), c: f, e: Int32(calleeDepth)))
+        let call = KI(op: .applyV, d: d, a: start, b: Int32(args.count), c: f, e: Int32(calleeDepth))
+        guard shares, !program[Int(f)].asksHost, let key else {
+            impureOps += 1
+            try emit(call)
+            return .v(d)
+        }
+        let mark = try newS(), delta = try newS()
+        try emit(KI(op: .stMark, d: mark))
+        try emit(call)
+        try emit(KI(op: .stDiff, d: delta, a: mark))
+        rememberExpr(key, .v(d), 0, costDelta: delta)
         return .v(d)
     }
 

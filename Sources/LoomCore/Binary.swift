@@ -762,7 +762,10 @@ extension Document {
                     guard let key = PropKey(rawValue: UInt16(keyHigh) << 8 | UInt16(keyLow)) else { throw r.fail("bad prop key") }
                     switch tag & PropKey.valueTagMask {
                     case 0: props.append(Prop(key, .constant(try r.value())))
-                    case 1: props.append(Prop(key, .expr(try r.index32(below: exprCount))))
+                    case 1:
+                        let index = try r.index32(below: exprCount)
+                        facts.add(shown: index)
+                        props.append(Prop(key, .expr(index)))
                     case 2: props.append(Prop(key, .binding(try r.index32(below: stateCount))))
                     case 3: props.append(Prop(key, .action(try r.index32(below: actionCount))))
                     default: throw r.fail("bad prop tag")
