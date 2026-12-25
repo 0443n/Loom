@@ -100,7 +100,7 @@ public final class LoomHostProgram {
         if let buttons { Desktop.main.coverTitleBar(buttons: buttons) }
         PresentedWindows.shared.start(with: stage)
         defer { PresentedWindows.shared.end() }
-        return try Desktop.followingTheAppScale { try Desktop.run(stage.screen, options) }
+        return try Desktop.followingTheAppScale { try Desktop.run(stage.screen, options.limited(by: window)) }
     }
 }
 
@@ -252,6 +252,15 @@ public final class LoomHostPictures {
                 Desktop.screen?.edit(0, session: session, range: nil, text: typed, selected: nil)
             }
         }
+    }
+}
+
+extension Options {
+    func limited(by window: LoomViewWindow) -> Self {
+        guard minimumSize == nil, let least = (window as? LoomPresentedWindow)?.minSize, least != .zero else { return self }
+        var options = self
+        options.minimumSize = least
+        return options
     }
 }
 #endif

@@ -284,7 +284,7 @@ let window = LoomViewWindow(size: program.size)
 exit(try program.run(window, title: "App") ? 0 : 1)
 ```
 
-It takes the options `--shot`, `--click`, `--key`, `--wait` and the others that act on a window, and refuses a screen file.
+It takes the options `--shot`, `--click`, `--key`, `--wait` and the others that act on a window, and refuses a screen file. The `minSize` of a `LoomPresentedWindow` limits its window as `--min-size` does.
 
 When the first window can't open, `run` prints the reason and returns `false`. Without a display that is so too, unless `GPUI_HEADLESS` asks for a window that nobody sees. When a later window can't open, the reason is printed too, the app hears that the window closed, and the program goes on as long as another window is open.
 
