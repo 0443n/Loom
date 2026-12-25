@@ -3783,12 +3783,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard routesShortcutKeys, modifiers & 30 == 18, LoomKeyNames.shortcut(0, characters: name, modifiers: .control) != nil, !keepsShortcuts else { return false }
         if editing ? ["a", "c", "x", "z"].contains(name) : name == "c" && copyingScreen != nil { return false }
         if let child = keyboardChild, child.takesShortcut(name, modifiers: modifiers) { return true }
-        var names = [name]
-        if modifiers & 1 == 0 {
-            if name == "f" { names = ["search", name] }
-            if "rt0123456789".contains(name) { names = ["cmd" + name.uppercased(), name] }
-        }
-        guard names.contains(where: { offersKey($0, in: painter.field?.element, modifiers: modifiers) }) else { return false }
+        guard Self.shortcutKeys(name, modifiers: modifiers).contains(where: { offersKey($0, in: painter.field?.element, modifiers: modifiers) }) else { return false }
         hideTooltips()
         loom_host_redraw()
         return true

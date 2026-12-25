@@ -2111,6 +2111,12 @@ extension Screen {
         return name == "space" ? nil : documented[name]
     }
 
+    static func shortcutKeys(_ name: String, modifiers: UInt32) -> [String] {
+        guard modifiers & 1 == 0 else { return [name] }
+        if name == "f" { return ["search", name] }
+        return "rt0123456789".contains(name) ? ["cmd" + name.uppercased(), name] : [name]
+    }
+
     var keyboardChild: Screen? {
         guard painter.field == nil, painter.timeEntry == nil, focused == nil else { return nil }
         return keyScreen?() ?? nested.values.first(where: \.holdsKeyboard) ?? hoveredChild
