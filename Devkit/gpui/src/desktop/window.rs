@@ -1506,7 +1506,15 @@ pub fn loom_host_presence(changed: extern "C" fn(bool, bool)) {
 
 #[ffi_export]
 pub fn loom_host_activate() {
-    let comes_back = stay::comes_back();
+    activate(stay::comes_back(panes::current() == stay::MAIN));
+}
+
+#[ffi_export]
+pub fn loom_host_activate_main() {
+    activate(stay::comes_back(true));
+}
+
+fn activate(comes_back: bool) {
     PENDING.with_borrow_mut(|p| (p.activate, p.hide) = (!comes_back, false));
     loom_host_signal();
 }
