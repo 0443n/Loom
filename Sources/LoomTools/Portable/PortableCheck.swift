@@ -297,6 +297,148 @@ public enum LoomPortableCheck {
         return document
     }
 
+    static func screenGroups(_ files: [URL]) -> [ArraySlice<URL>] {
+        var groups: [ArraySlice<URL>] = []
+        var start = files.startIndex
+        for index in files.indices.dropFirst() where !isSidecar(files[index]) {
+            groups.append(files[start..<index])
+            start = index
+        }
+        if start < files.endIndex { groups.append(files[start...]) }
+        return groups
+    }
+
+    private static func isSidecar(_ file: URL) -> Bool {
+        [".test.loom", ".mock.loom", ".mock.json"].contains { file.lastPathComponent.hasSuffix($0) }
+    }
+
+    private struct Findings {
+        var issues: [LoomCheckIssue] = []
+        var nodes = 0
+        var checked = 0
+        var skipped = 0
+        var costs: [String: LoomScreenCost] = [:]
+        var costLimits: [String: [String: Double]] = [:]
+        var costLimitSources: [String: String] = [:]
+        var costRegressions: [String: [String]] = [:]
+
+        mutating func add(_ other: Findings) {
+            issues += other.issues
+            nodes += other.nodes
+            checked += other.checked
+            skipped += other.skipped
+            costs.merge(other.costs) { _, new in new }
+            costLimits.merge(other.costLimits) { _, new in new }
+            costLimitSources.merge(other.costLimitSources) { _, new in new }
+            costRegressions.merge(other.costRegressions) { _, new in new }
+        }
+    }
+
+    private static func examine(
+        _ group: ArraySlice<URL>,
+        among files: [URL],
+        strings: [String: String],
+        registry baseRegistry: LoomLibraries,
+        prelude: LoomSharedPrelude,
+        trust: LoomTrust,
+        theme: LoomThemeVocabulary?
+    ) -> Findings {
+        func compileScreen(
+            _ file: URL,
+            registry: LoomLibraries,
+            localizationReferences: (([(key: String, line: Int)]) -> Void)? = nil,
+            warnings: ((CompileError) -> Void)? = nil
+        ) throws -> Document {
+            try Self.compileScreen(
+                file,
+                prelude: try prelude.get(),
+                registry: registry,
+                trust: trust,
+                theme: theme,
+                localizationReferences: localizationReferences,
+                warnings: warnings
+            )
+        }
+
+        var found = Findings()
+        var previousScreen: (url: URL, document: Document)?
+        for file in group {
+            do {
+                if file.lastPathComponent.hasSuffix(".test.loom") {
+                    let source = try String(contentsOf: file, encoding: .utf8)
+                    let tests = try LoomFixtureBlock.parse(source, keyword: "test")
+                    guard !tests.isEmpty else { throw LoomToolError("expected at least one test") }
+                    let testIssues = checkTestCommands(tests, file: file)
+                    if !testIssues.isEmpty {
+                        found.issues += testIssues
+                        continue
+                    }
+                } else if file.lastPathComponent.hasSuffix(".mock.loom") || file.lastPathComponent.hasSuffix(".mock.json") {
+                    let screen = file.deletingPathExtension().deletingPathExtension().appendingPathExtension("loom")
+                    let registry = try fixtureRegistry(for: screen, base: baseRegistry)
+                    let doc: Document
+                    do {
+                        if let previousScreen, previousScreen.url == screen.standardizedFile {
+                            doc = previousScreen.document
+                        } else {
+                            doc = try compileScreen(screen, registry: registry)
+                        }
+                    } catch let error as CompileError {
+                        let path = screen.standardizedFile.path
+                        if files.contains(where: { $0.standardizedFile.path == path }) {
+                            found.skipped += 1
+                            found.issues.append(LoomCheckIssue(file: file.path, severity: "skipped", message: "skipped: \(screen.lastPathComponent) does not compile"))
+                        } else {
+                            found.issues.append(LoomCheckIssue(file: error.file ?? screen.path, line: error.line, column: error.column, severity: "error", message: error.message))
+                        }
+                        continue
+                    }
+                    let scenarios = try LoomScenarioFile.load(beside: screen)
+                    for name in scenarios.names {
+                        do {
+                            try scenarios.resolve(name).validate(document: doc, registry: registry)
+                        } catch {
+                            throw LoomToolError("\(name): \(error)")
+                        }
+                    }
+                } else {
+                    previousScreen = nil
+                    func checkLocalization(_ references: [(key: String, line: Int)]) {
+                        for reference in references where strings[reference.key] == nil {
+                            found.issues.append(LoomCheckIssue(file: file.path, line: reference.line, severity: "error", message: "unknown localization key \(reference.key)"))
+                        }
+                    }
+                    do {
+                        let registry = try fixtureRegistry(for: file, base: baseRegistry)
+                        let doc = try compileScreen(file, registry: registry, localizationReferences: strings.isEmpty ? nil : checkLocalization) { warning in
+                            found.issues.append(LoomCheckIssue(file: warning.file ?? file.path, line: warning.line, column: warning.column, severity: warning.strict ? "error" : "warning", message: warning.message))
+                        }
+                        previousScreen = (file.standardizedFile, doc)
+                        found.nodes += doc.nodes.count
+                        let cost = LoomScreenCost.estimate(doc)
+                        let budget = try LoomScreenBudget(doc, file: file)
+                        found.costs[file.path] = cost
+                        if !budget.costLimits.isEmpty {
+                            found.costLimits[file.path] = budget.costLimits
+                            found.costLimitSources[file.path] = budget.costSource
+                            let regressions = cost.regressions(over: budget.costLimits)
+                            if !regressions.isEmpty {
+                                found.costRegressions[file.path] = regressions
+                                found.issues += regressions.map { LoomCheckIssue(file: file.path, severity: "warning", message: "screen cost budget: \($0)") }
+                            }
+                        }
+                    } catch let error as CompileError where error.isViewlessModule {}
+                }
+                found.checked += 1
+            } catch let error as CompileError {
+                found.issues.append(LoomCheckIssue(file: error.file ?? file.path, line: error.line, column: error.column, severity: "error", message: error.message))
+            } catch {
+                found.issues.append(LoomCheckIssue(file: file.path, severity: "error", message: String(describing: error)))
+            }
+        }
+        return found
+    }
+
     public static func check(
         path: URL?,
         root: URL?,
@@ -313,113 +455,13 @@ public enum LoomPortableCheck {
         let strings = providedStrings ?? (root.flatMap { root in
             profile.tooling.stringsPath.map { loadStrings(root.appendingPathComponent($0)) }
         } ?? [:])
-        var preparedPrelude: Result<LoomCompiler.PreparedPrelude, Error>?
-        func prelude() throws -> LoomCompiler.PreparedPrelude {
-            if let preparedPrelude { return try preparedPrelude.get() }
-            let built = Result { try LoomCompiler.PreparedPrelude(profile.prelude ?? "") }
-            preparedPrelude = built
-            return try built.get()
+        let prelude = LoomSharedPrelude(profile.prelude ?? "")
+        let parts = LoomScreenWorkers.map(screenGroups(files)) { group in
+            examine(group, among: files, strings: strings, registry: baseRegistry, prelude: prelude, trust: trust, theme: theme)
         }
-        func compileScreen(
-            _ file: URL,
-            registry: LoomLibraries,
-            localizationReferences: (([(key: String, line: Int)]) -> Void)? = nil,
-            warnings: ((CompileError) -> Void)? = nil
-        ) throws -> Document {
-            try Self.compileScreen(
-                file,
-                prelude: try prelude(),
-                registry: registry,
-                trust: trust,
-                theme: theme,
-                localizationReferences: localizationReferences,
-                warnings: warnings
-            )
-        }
-
-        var issues: [LoomCheckIssue] = []
-        var nodes = 0
-        var checked = 0
-        var skipped = 0
-        var previousScreen: (url: URL, document: Document)?
-        var costs: [String: LoomScreenCost] = [:]
-        var costLimits: [String: [String: Double]] = [:]
-        var costLimitSources: [String: String] = [:]
-        var costRegressions: [String: [String]] = [:]
-        lazy var paths = Set(files.map { $0.standardizedFile.path })
-        for file in files {
-            do {
-                if file.lastPathComponent.hasSuffix(".test.loom") {
-                    let source = try String(contentsOf: file, encoding: .utf8)
-                    let tests = try LoomFixtureBlock.parse(source, keyword: "test")
-                    guard !tests.isEmpty else { throw LoomToolError("expected at least one test") }
-                    let testIssues = checkTestCommands(tests, file: file)
-                    if !testIssues.isEmpty {
-                        issues += testIssues
-                        continue
-                    }
-                } else if file.lastPathComponent.hasSuffix(".mock.loom") || file.lastPathComponent.hasSuffix(".mock.json") {
-                    let screen = file.deletingPathExtension().deletingPathExtension().appendingPathExtension("loom")
-                    let registry = try fixtureRegistry(for: screen, base: baseRegistry)
-                    let doc: Document
-                    do {
-                        if let previousScreen, previousScreen.url == screen.standardizedFile {
-                            doc = previousScreen.document
-                        } else {
-                            doc = try compileScreen(screen, registry: registry)
-                        }
-                    } catch let error as CompileError {
-                        if paths.contains(screen.standardizedFile.path) {
-                            skipped += 1
-                            issues.append(LoomCheckIssue(file: file.path, severity: "skipped", message: "skipped: \(screen.lastPathComponent) does not compile"))
-                        } else {
-                            issues.append(LoomCheckIssue(file: error.file ?? screen.path, line: error.line, column: error.column, severity: "error", message: error.message))
-                        }
-                        continue
-                    }
-                    let scenarios = try LoomScenarioFile.load(beside: screen)
-                    for name in scenarios.names {
-                        do {
-                            try scenarios.resolve(name).validate(document: doc, registry: registry)
-                        } catch {
-                            throw LoomToolError("\(name): \(error)")
-                        }
-                    }
-                } else {
-                    previousScreen = nil
-                    func checkLocalization(_ references: [(key: String, line: Int)]) {
-                        for reference in references where strings[reference.key] == nil {
-                            issues.append(LoomCheckIssue(file: file.path, line: reference.line, severity: "error", message: "unknown localization key \(reference.key)"))
-                        }
-                    }
-                    do {
-                        let registry = try fixtureRegistry(for: file, base: baseRegistry)
-                        let doc = try compileScreen(file, registry: registry, localizationReferences: strings.isEmpty ? nil : checkLocalization) { warning in
-                            issues.append(LoomCheckIssue(file: warning.file ?? file.path, line: warning.line, column: warning.column, severity: warning.strict ? "error" : "warning", message: warning.message))
-                        }
-                        previousScreen = (file.standardizedFile, doc)
-                        nodes += doc.nodes.count
-                        let cost = LoomScreenCost.estimate(doc)
-                        let budget = try LoomScreenBudget(doc, file: file)
-                        costs[file.path] = cost
-                        if !budget.costLimits.isEmpty {
-                            costLimits[file.path] = budget.costLimits
-                            costLimitSources[file.path] = budget.costSource
-                            let regressions = cost.regressions(over: budget.costLimits)
-                            if !regressions.isEmpty {
-                                costRegressions[file.path] = regressions
-                                issues += regressions.map { LoomCheckIssue(file: file.path, severity: "warning", message: "screen cost budget: \($0)") }
-                            }
-                        }
-                    } catch let error as CompileError where error.isViewlessModule {}
-                }
-                checked += 1
-            } catch let error as CompileError {
-                issues.append(LoomCheckIssue(file: error.file ?? file.path, line: error.line, column: error.column, severity: "error", message: error.message))
-            } catch {
-                issues.append(LoomCheckIssue(file: file.path, severity: "error", message: String(describing: error)))
-            }
-        }
+        var found = Findings()
+        for part in parts { found.add(part) }
+        let issues = found.issues, skipped = found.skipped, costs = found.costs, costRegressions = found.costRegressions
         var sources: [String: String] = [:]
         func excerpt(_ issue: LoomCheckIssue) -> String? {
             guard let line = issue.line, let column = issue.column, column > 0 else { return nil }
@@ -432,25 +474,25 @@ public enum LoomPortableCheck {
         }
         let errors = issues.filter { $0.severity == "error" }.count
         let warnings = issues.count - errors - skipped
-        let sidecars = files.filter { file in [".test.loom", ".mock.loom", ".mock.json"].contains { file.lastPathComponent.hasSuffix($0) } }.count
+        let sidecars = files.filter(isSidecar).count
         let counts = sidecars > 0 ? " (\(files.count - sidecars) screens, \(sidecars) sidecars)" : ""
-        let summary = "Checked \(checked)/\(files.count) files\(counts), \(errors) errors, \(warnings) warnings" + (skipped > 0 ? ", \(skipped) skipped" : "")
+        let summary = "Checked \(found.checked)/\(files.count) files\(counts), \(errors) errors, \(warnings) warnings" + (skipped > 0 ? ", \(skipped) skipped" : "")
         let costLines = costs.keys.sorted().flatMap { file -> [String] in
             guard let cost = costs[file], costs.count == 1 || costRegressions[file] != nil else { return [] }
             return [cost.text(file: file)] + cost.top.map(\.text)
         }
         return LoomCheckReport(
             files: files.count,
-            checked: checked,
-            nodes: nodes,
+            checked: found.checked,
+            nodes: found.nodes,
             errors: errors,
             warnings: warnings,
             skipped: skipped,
             issues: issues,
             message: ([summary] + lines + costLines).joined(separator: "\n"),
             costs: costs,
-            costLimits: costLimits,
-            costLimitSources: costLimitSources,
+            costLimits: found.costLimits,
+            costLimitSources: found.costLimitSources,
             costRegressions: costRegressions
         )
     }

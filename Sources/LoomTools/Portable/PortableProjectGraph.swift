@@ -4,13 +4,7 @@ import LoomCompiler
 @_spi(LoomTools) import LoomUI
 
 public struct LoomProjectGraph {
-    private static func withPool<T>(_ body: () throws -> T) rethrows -> T {
-        #if canImport(ObjectiveC)
-        return try autoreleasepool(invoking: body)
-        #else
-        return try body()
-        #endif
-    }
+    private static let stepPerWorker = 16
 
     public static func edges(_ document: Document, contracts: Set<String>) -> [String: [String]] {
         let components = Set((document.symbols?.calls ?? []).filter { $0.kind == .component }.map(\.name))
@@ -44,7 +38,7 @@ public struct LoomProjectGraph {
                 "functions": Set(functions).sorted(), "handlers": document.handlers.map(\.name).sorted()]
     }
 
-    public static func slice(_ query: String, screens: [String], contracts: Set<String>, offset: Int, limit: Int, batch: Int,
+    public static func slice(_ query: String, screens: [String], contracts: Set<String>, offset: Int, limit: Int, batch: Int, workers: Int = 1,
                              compile: (String) throws -> Document) throws -> [String: Any] {
         guard !query.isEmpty, (0...1000000).contains(offset), (1...1000000).contains(limit) else {
             throw LoomToolError("Expected a graph query, a positive limit and a nonnegative offset")
@@ -60,14 +54,23 @@ public struct LoomProjectGraph {
         }
         let ordered = screens.sorted()
         var matches = [[String: Any]](), failed = [String](), index = offset
-        for id in ordered.dropFirst(offset).prefix(batch) {
-            index += 1
-            do {
-                let graph = try withPool { edges(try compile(id), contracts: contracts) }
+        var waiting = ordered.dropFirst(offset).prefix(batch)
+        while !waiting.isEmpty, matches.count < limit {
+            let ids = Array(waiting.prefix(workers > 1 ? workers * stepPerWorker : 1))
+            waiting = waiting.dropFirst(ids.count)
+            let graphs = LoomScreenWorkers.map(ids, workers: workers) { id in
+                Result { edges(try compile(id), contracts: contracts) }
+            }
+            for (id, result) in zip(ids, graphs) {
+                index += 1
+                guard case let .success(graph) = result else {
+                    failed.append(id)
+                    continue
+                }
                 let uses = fields.filter { graph[$0]?.contains(query) == true }
                 if !uses.isEmpty { matches.append(["screen": id, "edges": uses]) }
                 if matches.count == limit { break }
-            } catch { failed.append(id) }
+            }
         }
         var result: [String: Any] = ["query": query, "users": matches, "scanned": index - offset]
         if !failed.isEmpty { result["unavailable"] = Array(failed.prefix(10)); result["errors"] = failed.count }
@@ -88,18 +91,13 @@ public struct LoomProjectGraph {
     ) throws -> [String: Any] {
         let files = LoomPortableCheck.repositoryScreens(root: root)
         let baseRegistry = providedRegistry ?? LoomPortableCheck.buildRegistry(profile: profile, libraries: libraries)
-        var preparedPrelude: Result<LoomCompiler.PreparedPrelude, Error>?
-        func prelude() throws -> LoomCompiler.PreparedPrelude {
-            if let preparedPrelude { return try preparedPrelude.get() }
-            let built = Result { try LoomCompiler.PreparedPrelude(profile.prelude ?? "") }
-            preparedPrelude = built
-            return try built.get()
-        }
+        let prelude = LoomSharedPrelude(profile.prelude ?? "")
         return try slice(query, screens: Array(files.keys), contracts: profile.contractNames,
-                         offset: offset, limit: min(200, limit), batch: files.count) { id in
+                         offset: offset, limit: min(200, limit), batch: files.count,
+                         workers: LoomScreenWorkers.available) { id in
             guard let file = files[id] else { throw LoomToolError("Missing screen " + id) }
             let registry = try LoomPortableCheck.fixtureRegistry(for: file, base: baseRegistry)
-            return try LoomPortableCheck.compileScreen(file, prelude: try prelude(), registry: registry, trust: trust, theme: theme)
+            return try LoomPortableCheck.compileScreen(file, prelude: try prelude.get(), registry: registry, trust: trust, theme: theme)
         }
     }
 }

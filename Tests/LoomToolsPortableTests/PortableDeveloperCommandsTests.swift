@@ -144,6 +144,32 @@ final class PortableDeveloperCommandsTests: XCTestCase {
         XCTAssertTrue(noRepo.stderr.contains("A project root is required"), noRepo.stderr)
     }
 
+    func testGraphPagesAreTheSameWithAnyNumberOfWorkers() throws {
+        let screens = (100..<240).map { "screen\($0)" }
+        let sources = Dictionary(uniqueKeysWithValues: screens.enumerated().map { index, id in
+            (id, index % 7 == 0 ? "VStack { Text( }" : index % 3 == 0 ? "component Tag(label) { Text(label) }\nTag(label: \"a\")" : "Text(\"b\")")
+        })
+        func pages(workers: Int, limit: Int) throws -> [String] {
+            var offset = 0, texts: [String] = []
+            while true {
+                let page = try LoomProjectGraph.slice("Tag", screens: screens.shuffled(), contracts: [], offset: offset, limit: limit, batch: 90, workers: workers) { id in
+                    try LoomCompiler.compile(sources[id] ?? "")
+                }
+                texts.append(String(decoding: try JSONSerialization.data(withJSONObject: page, options: [.sortedKeys]), as: UTF8.self))
+                guard let next = page["next"] as? Int else { return texts }
+                offset = next
+            }
+        }
+        for limit in [1, 5, 200] {
+            let expected = try pages(workers: 1, limit: limit)
+            XCTAssertGreaterThan(expected.count, 1)
+            for workers in [2, 6] { XCTAssertEqual(try pages(workers: workers, limit: limit), expected) }
+        }
+        XCTAssertThrowsError(try LoomProjectGraph.slice("Tag", screens: screens, contracts: [], offset: -1, limit: 1, batch: 1, workers: 6) { _ in throw LoomToolError("unused") })
+        let past = try LoomProjectGraph.slice("Tag", screens: screens, contracts: [], offset: 500, limit: 1, batch: 1, workers: 6) { _ in throw LoomToolError("unused") }
+        XCTAssertEqual(past["scanned"] as? Int, 0)
+    }
+
     func testDiffComparesRawAndWrappedTreesWithTolerancesAndValidation() throws {
         let folder = try makeDirectory("loomc-diff")
         _ = try write("before.json", ##"[{"id":"title","kind":"text","frame":[0,0,80,20],"text":"Old","style":{"foreground":"#101010"}}]"##, in: folder)

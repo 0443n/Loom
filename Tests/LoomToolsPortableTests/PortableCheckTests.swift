@@ -326,6 +326,80 @@ final class PortableCheckTests: XCTestCase {
         XCTAssertTrue(result.stdout.hasPrefix("Checked 3/4 files, 1 errors"), result.stdout)
     }
 
+    func testCheckOfAFolderReportsWhatEveryScreenReportsAlone() throws {
+        let folder = try makeDirectory()
+        _ = try write("parts.loom", "component Chip(label) { Text(label) }\n", in: folder)
+        var screens: [String] = ["parts.loom"]
+        for number in 100..<160 {
+            let name = "screen\(number)"
+            screens.append(name + ".loom")
+            switch number % 5 {
+            case 0:
+                _ = try write(name + ".loom", "VStack { Text( }\n", in: folder)
+                _ = try write(name + ".mock.json", #"{"state":{"x":1}}"#, in: folder)
+            case 1:
+                _ = try write(name + ".loom", "state title = \"Hi\"\nVStack { Text(title).frame(width: 20).padding(\(number)) }\n", in: folder)
+                _ = try write(name + ".mock.json", #"{"state":{"missing\#(number)":1}}"#, in: folder)
+            case 2:
+                _ = try write(name + ".loom", "import Chip from \"parts\"\nVStack { Chip(label: \"\(number)\") }\n", in: folder)
+                _ = try write(name + ".test.loom", "test \"t\" {\n    invented\(number)(\"t\")\n}\n", in: folder)
+            case 3:
+                _ = try write(name + ".loom", "VStack { ForEach(0..<3) { i in Text(\"\(number)\") }; missing\(number)() }\n", in: folder)
+            default:
+                _ = try write(name + ".loom", "state title = \"\(number)\"\nVStack { Text(title); Text(\"b\") }\n", in: folder)
+                _ = try write(name + ".mock.json", #"{"state":{"title":"x"}}"#, in: folder)
+                if number % 2 == 0 { _ = try write(name + ".budget.json", #"{"cost":{"views":1}}"#, in: folder) }
+            }
+        }
+
+        func report(_ url: URL) throws -> LoomCheckReport {
+            try LoomPortableCheck.check(path: url, root: nil, currentDirectory: folder, profile: .engine)
+        }
+        func lines(_ report: LoomCheckReport) -> [String] {
+            report.issues.map { "\(URL(fileURLWithPath: $0.file).lastPathComponent):\($0.line ?? 0):\($0.column ?? 0) \($0.severity) \($0.message)" }
+        }
+        let alone = try screens.map { try report(folder.appendingPathComponent($0)) }
+        let together = try report(folder)
+        XCTAssertEqual(lines(together), alone.flatMap(lines))
+        XCTAssertEqual(together.files, alone.reduce(0) { $0 + $1.files })
+        XCTAssertEqual(together.checked, alone.reduce(0) { $0 + $1.checked })
+        XCTAssertEqual(together.nodes, alone.reduce(0) { $0 + $1.nodes })
+        XCTAssertEqual(together.errors, alone.reduce(0) { $0 + $1.errors })
+        XCTAssertEqual(together.warnings, alone.reduce(0) { $0 + $1.warnings })
+        XCTAssertEqual(together.skipped, 12)
+        func named<Value>(_ values: [String: Value]) -> [String: Value] {
+            Dictionary(uniqueKeysWithValues: values.map { (URL(fileURLWithPath: $0.key).lastPathComponent, $0.value) })
+        }
+        func joined<Value>(_ part: (LoomCheckReport) -> [String: Value]) -> [String: Value] {
+            Dictionary(uniqueKeysWithValues: alone.flatMap { named(part($0)).map { ($0.key, $0.value) } })
+        }
+        XCTAssertEqual(named(together.costs), joined(\.costs))
+        XCTAssertEqual(named(together.costLimits), joined(\.costLimits))
+        XCTAssertEqual(named(together.costLimitSources), joined(\.costLimitSources))
+        XCTAssertEqual(named(together.costRegressions), joined(\.costRegressions))
+        XCTAssertEqual(together.costRegressions.count, 6)
+        XCTAssertGreaterThan(together.warnings, 0)
+        XCTAssertEqual(try report(folder).message, together.message)
+    }
+
+    func testScreenWorkersKeepTheOrderAndRunEveryItemOnce() {
+        for count in [0, 1, 2, 7, 500] {
+            for workers in [0, 1, 2, 6, 64] {
+                XCTAssertEqual(LoomScreenWorkers.map(Array(0..<count), workers: workers) { $0 * 3 }, (0..<count).map { $0 * 3 })
+            }
+        }
+        XCTAssertGreaterThanOrEqual(LoomScreenWorkers.available, 1)
+        XCTAssertLessThanOrEqual(LoomScreenWorkers.available, LoomScreenWorkers.limit)
+    }
+
+    func testScreenGroupsKeepSidecarsWithTheirScreen() {
+        let files = ["a.loom", "a.mock.json", "a.test.loom", "b.loom", "c.loom", "c.mock.loom"].map { URL(fileURLWithPath: "/" + $0) }
+        XCTAssertEqual(LoomPortableCheck.screenGroups(files).map { $0.map(\.lastPathComponent) },
+                       [["a.loom", "a.mock.json", "a.test.loom"], ["b.loom"], ["c.loom", "c.mock.loom"]])
+        XCTAssertEqual(LoomPortableCheck.screenGroups([files[1], files[2], files[3]]).map(\.count), [2, 1])
+        XCTAssertTrue(LoomPortableCheck.screenGroups([]).isEmpty)
+    }
+
     func testCheckRejectsBadArgumentsAndUnknownOptions() throws {
         let folder = try makeDirectory()
         let unknown = LoomPortableCommandLine.run(["loomc", "check", "--bogus"], currentDirectory: folder)
