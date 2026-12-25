@@ -23,6 +23,7 @@ extension Desktop {
 
     static func dragFiles(_ paths: [String], from document: Screen, picture: () -> (FlightPicture, CGRect)? = { nil }) -> Bool {
         guard dragFiles(paths) else { return false }
+        document.releaseCursor()
         if let (picture, frame) = picture() {
             FileDrag.show(picture, document.placement.bounds(frame))
         } else if let e = document.heldElement, let picture = document.painter.unpressed({ FlightPicture.taken(of: e, in: document, withPadding: false) }) {
