@@ -133,6 +133,10 @@ impl Kept {
     }
 }
 
+pub fn asks() -> bool {
+    PENDING.with_borrow(|asked| *asked != Pending::default())
+}
+
 pub fn swap(kept: &mut Kept) {
     use std::mem::swap;
     PENDING.with_borrow_mut(|v| swap(v, &mut kept.pending));

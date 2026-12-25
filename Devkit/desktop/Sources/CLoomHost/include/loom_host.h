@@ -478,6 +478,7 @@ static inline void loom_start_bytes(uint32_t id, const uint8_t *_Nonnull data, s
 
 void loom_host_attend(void (*_Nonnull work)(void));
 void loom_host_signal(void);
+bool loom_host_asks(void);
 #if defined(__linux__) && !defined(__ANDROID__)
 bool loom_host_watch_main_queue(void);
 bool loom_host_main_queue_waits(void);

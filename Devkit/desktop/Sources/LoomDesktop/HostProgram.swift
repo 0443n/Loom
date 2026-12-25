@@ -11,8 +11,16 @@ extension Desktop {
     }
     #endif
 
+    #if os(macOS)
+    private static let requests = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in
+        if loom_host_asks() { loom_host_signal() }
+    }
+    #endif
+
     static func followMainQueue() {
-        #if os(Linux)
+        #if os(macOS)
+        CFRunLoopAddObserver(CFRunLoopGetMain(), requests, .commonModes)
+        #elseif os(Linux)
         guard loom_host_watch_main_queue() else { return }
         loom_host_attend { RunLoopAlarm.attend(Desktop.runMainQueue) }
         #endif
