@@ -678,7 +678,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private func observeVisibleRect() {
         guard visibleRects.restart(attached: window != nil, hasCallback: onVisibleRectChange != nil) else { return }
         for view in sequence(first: self as LoomHostView, next: \.superview) {
-            visibleRects.observers.append(NotificationCenter.default.addObserver(forName: Self.frameDidChangeNotification, object: view, queue: nil) { [weak self] _ in self?.reportVisibleRect() })
+            visibleRects.observers.append(NotificationCenter.default.observe(Self.frameDidChangeNotification, of: view) { [weak self] in self?.reportVisibleRect() })
         }
         reportVisibleRect()
     }
