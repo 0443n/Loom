@@ -130,7 +130,7 @@ public final class WindowsPlatform: PlatformServicing {
         filePanels = WindowsFilePanels(driver: HostFileDialogs(), deliver: Self.onMain)
         let previewBus = filePreviews ?? HostFilePreviews(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 })
         self.filePreviews = WindowsFilePreviews(bus: previewBus, workspace: workspace, deliver: Self.onMain)
-        sharing = WindowsSharing(transport: HostShare())
+        sharing = DesktopSharing(transport: HostShare())
         mediaControls = WindowsMediaControls(host: HostMediaControls())
         network = WindowsNetwork(source: HostNetwork(), address: address)
         power = WindowsPower(source: HostPower())
