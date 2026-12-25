@@ -1873,8 +1873,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let revealLists = pendingReveal?.isMinimal == true ? LoomListStamps(runtime) : nil
         let settled = !runtime.root.touched && heldUpdate == nil
         var result = flushRuntime()
-        if let e = colorPickerTracking, e.style.disabled || (runtime.hasBusy && e.isInBusySubtree) {
+        if let e = colorPickerTracking ?? stepSliderTracking, e.style.disabled || (runtime.hasBusy && e.isInBusySubtree) {
             (e.renderObject as? ColorPickerLayer)?.cancelTracking()
+            (e.renderObject as? StepSliderLayer)?.cancelTracking()
         }
         if let revealLists, reorderAnimation != nil || revealLists.differ(in: runtime) {
             recheckPendingMinimalReveal()
@@ -4029,10 +4030,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if let e = stepSliderTracking {
             stepSliderTracking = nil
-            if isBusy(e) {
-                (e.renderObject as? StepSliderLayer)?.cancelTracking()
-                return
-            }
             (e.renderObject as? StepSliderLayer)?.release { [weak self, weak e] index in
                 guard let self, let e, e.renderObject is StepSliderLayer else { return }
                 self.nativeChanged(e, .int(index))
