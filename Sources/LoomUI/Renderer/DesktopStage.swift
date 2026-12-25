@@ -1678,6 +1678,10 @@ public final class DesktopStage: LoomWindowSystem {
         return LoomPortableInput.shared.offer(event) || (window.focusTarget as? LoomView)?.pluginTakesKey(event, down: true) == true
     }
 
+    public func offersLetter(_ name: String, modifiers: UInt32) -> Bool {
+        offersKey(name, modifiers: modifiers) || LoomMenuPresenter.isShown && takesKey(name, modifiers: modifiers)
+    }
+
     public func forgetOfferedKey() { offeredKey = nil }
 
     public func offersKeyUp(_ name: String) -> Bool {
@@ -1969,6 +1973,7 @@ public final class DesktopStage {
     public func changesModifiers(to _: UInt32) {}
     public func takesKey(_: String, modifiers _: UInt32) -> Bool { false }
     public func offersKey(_: String, modifiers _: UInt32) -> Bool { false }
+    public func offersLetter(_: String, modifiers _: UInt32) -> Bool { false }
     public func forgetOfferedKey() {}
     public func offersKeyUp(_: String) -> Bool { false }
     public func offersWheel(_: CGPoint, dx _: Double, dy _: Double) -> Bool { false }
