@@ -466,7 +466,7 @@ open class LoomViewWindow: NSObject, LoomHostWindow {
     open var canBecomeKey: Bool { true }
     public var isOccluded: Bool? { isVisible ? system?.isOccluded(self) : true }
     open var isFullScreen: Bool? { system?.isFullScreen(self) }
-    public var visibleScreenFrame: CGRect? { system?.visibleScreenFrame(of: self) }
+    open var visibleScreenFrame: CGRect? { system?.visibleScreenFrame(of: self) }
 
     @discardableResult
     public func setCaptureExclusion(_ rect: CGRect?) -> Bool { system?.setCaptureExclusion(rect, of: self) ?? (rect == nil) }

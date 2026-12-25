@@ -143,6 +143,14 @@ final class HostDeliveryTests: XCTestCase {
         XCTAssertEqual(window.isFullScreen, false)
     }
 
+    func testAWindowOfTheAppAnswersForItsScreen() {
+        final class AppWindow: LoomViewWindow {
+            override var visibleScreenFrame: CGRect? { super.visibleScreenFrame ?? CGRect(x: 0, y: 0, width: 640, height: 480) }
+        }
+        let window: LoomViewWindow = AppWindow(size: CGSize(width: 50, height: 50))
+        XCTAssertEqual(window.visibleScreenFrame, CGRect(x: 0, y: 0, width: 640, height: 480))
+    }
+
     func testAWindowComesForwardWithoutTheKeys() {
         let shown = LoomPresentedWindow(size: CGSize(width: 50, height: 50))
         (shown.isVisible, shown.isKeyWindow, shown._canBecomeKey) = (false, false, false)
