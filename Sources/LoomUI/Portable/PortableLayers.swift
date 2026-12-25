@@ -443,7 +443,7 @@ open class SimpleLayer: LoomHostLayer {
         return turnedOver(CGPoint(x: point.x - start.x, y: point.y - start.y))
     }
 
-    private func resizeSublayers(from previous: CGSize) {
+    func resizeSublayers(from previous: CGSize) {
         let change = CGSize(width: bounds.width - previous.width, height: bounds.height - previous.height)
         for layer in sublayers ?? [] where !layer.autoresizingMask.isEmpty { layer.resize(by: change) }
     }

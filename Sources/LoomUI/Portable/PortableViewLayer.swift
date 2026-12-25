@@ -20,6 +20,7 @@ public final class LoomViewLayer: SimpleLayer {
                     CGSize(width: scale.width * pressed.scale.width, height: scale.height * pressed.scale.height))
         }
         view.windowChanged = { [weak self] in self?.syncHost() }
+        view.sizeChanged = { [weak self] in self?.resizeSublayers(from: $0) }
         syncHost()
     }
 
