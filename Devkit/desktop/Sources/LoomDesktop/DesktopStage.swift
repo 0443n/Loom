@@ -594,7 +594,6 @@ final class DesktopStage: LoomWindowSystem {
             }
             (frame, clip) = (DesktopStage.mirrored(frame, in: container, side), DesktopStage.mirrored(clip, in: container, side))
             mirror = CGPoint(x: mirror.x * side.x, y: mirror.y * side.y)
-            if side.x * side.y < 0 { turn = -turn }
         }
 
         func turned(_ point: CGPoint) -> CGPoint { LoomViewTurn(CGFloat(turn))?.apply(point, around: .zero) ?? point }
@@ -621,7 +620,7 @@ final class DesktopStage: LoomWindowSystem {
             }
             let middle = CGPoint(x: clip.midX, y: clip.midY), moved = turn.apply(middle, around: center)
             (frame, clip) = (frame.offsetBy(dx: moved.x - middle.x, dy: moved.y - middle.y), clip.offsetBy(dx: moved.x - middle.x, dy: moved.y - middle.y))
-            self.turn += turn.degrees
+            self.turn += mirror.x * mirror.y < 0 ? -turn.degrees : turn.degrees
         }
     }
 
