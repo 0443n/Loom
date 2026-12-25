@@ -72,7 +72,7 @@ public final class LoomHostProgram {
     }
     private let options: Options
 
-    public init(_ arguments: [String], size: CGSize) throws {
+    public init(_ arguments: [String], size: CGSize, identity: HostIdentity? = nil) throws {
         if let unknown = arguments.first(where: { $0.hasPrefix("--") && !Self.arguments.contains($0) }) { throw Failure("unknown option \(unknown)") }
         options = try Options(arguments, opensScreen: false)
         #if os(Linux) || os(Windows)
@@ -84,7 +84,7 @@ public final class LoomHostProgram {
         #endif
         Log.verbose = options.verbose
         GlassSetting.requested = options.glass
-        Desktop.installPlatform(followsSystem: options.followsSystem)
+        Desktop.installPlatform(followsSystem: options.followsSystem, identity: identity)
         if options.shot == nil {
             HostAudio.install()
             Desktop.installSpeller(Speller.make())
