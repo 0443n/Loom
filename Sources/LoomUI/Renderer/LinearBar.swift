@@ -2,54 +2,50 @@ import Foundation
 import LoomCore
 
 final class LinearBar {
-    struct Shown {
-        let container: CGRect
-        let fetching: CGRect
-        let ranges: [CGRect]
-        let preview: CGRect?
-        let progress: CGRect
-        let scrubber: CGRect?
-        let wait: Double?
-    }
-
     private var run = LoomLinearPlayback()
+    private var glide: LoomLinearGlide?
+    private var end: LoomLinearParts?
+    private var link: ElementLink?
+    private var turn = 0
     private var stamp: UInt32?
     private(set) var geometry = LoomLinearGeometry()
     private var playback: LoomLinearOptions.Playback?
-    private(set) var shown: Shown?
+    private(set) var shown: LoomLinearParts?
+    private(set) var wait: Double?
 
-    private static func value(_ s: ElementStyle) -> CGFloat {
-        let span = s.maxValue - s.minValue
-        return CGFloat(span > 0 ? max(0, min(1, (s.value - s.minValue) / span)) : 0)
-    }
-
-    func show(_ e: Element, scrubbed: Double?, in bounds: CGRect, scale: CGFloat, visible: Bool, at time: Double, size: (String) -> CGSize?) -> Shown {
+    func show(_ e: Element, scrubbed: Double?, in bounds: CGRect, scale: CGFloat, visible: Bool, curve: LoomCurve?, turn: Int, at time: Double, media: Double, size: (String) -> CGSize?) -> LoomLinearParts {
         if stamp != e.styleStamp {
             stamp = e.styleStamp
             geometry = SeekBar.geometry(e)
             playback = LoomLinearOptions.playback(e.style.playback)
         }
-        let c = geometry.container(in: bounds, scale: scale), value = scrubbed.map { CGFloat($0) } ?? Self.value(e.style)
-        var progress = geometry.progress(at: value, in: c, scale: scale), wait: Double?, played: CGFloat?
+        let value = scrubbed.map { CGFloat($0) } ?? SliderBar.fraction(e), picture = geometry.options.scrubber, knob = picture.isEmpty ? nil : size(picture)
+        func layout(_ size: CGSize) -> LoomLinearParts { geometry.parts(at: value, in: CGRect(origin: .zero, size: size), scale: scale, scrubber: knob) }
+        if scrubbed != nil || link !== e.link || turn > self.turn + 1 { (glide, shown) = (nil, nil) }
+        (link, self.turn, wait) = (scrubbed == nil ? e.link : nil, turn, nil)
+        var parts = layout(bounds.size)
         if let playback, scrubbed == nil {
-            _ = run.apply(playback, at: time, width: 0, scrubber: .zero, attached: run.isRunning(at: time))
-            let fraction = CGFloat(run.fraction(at: time))
-            played = fraction
-            progress.size.width = LoomLinearGeometry.floor(c.width * fraction, scale)
-            if visible { wait = run.wait(at: time, steps: Double(c.width * scale)) }
+            _ = run.apply(playback, at: media, width: 0, scrubber: .zero, attached: run.isRunning(at: media))
+            parts = parts.played(CGFloat(run.fraction(at: media)))
+            parts.progress.size.width = LoomLinearGeometry.floor(parts.progress.width, scale)
+            if visible { wait = run.wait(at: media, steps: Double(parts.container.width * scale)) }
+            (glide, end) = (nil, nil)
         } else {
             run = LoomLinearPlayback()
+            let next = bounds.size == e.layerFrame.size ? parts : layout(e.layerFrame.size)
+            if end != next {
+                glide = LoomLinearGlide(from: shown.map { glide?.place($0, at: time) ?? $0 }, to: next, curve: curve, at: time)
+                end = next
+            }
+            if glide?.isOver(at: time) == true { glide = nil }
+            if let glide {
+                parts = glide.place(parts, at: time)
+                parts.progress.size.width = LoomLinearGeometry.floor(parts.progress.width, scale)
+                if visible { wait = 1.0 / 60 }
+            }
         }
-        let preview = geometry.preview(at: value, in: c, scale: scale)
-        let knob = geometry.options.scrubber.isEmpty ? nil : size(geometry.options.scrubber).map { size in
-            var frame = geometry.scrubber(size: size, progressWidth: progress.width, in: c, bounds: bounds, scale: scale)
-            if let played { frame.origin.x = c.minX + c.width * played - size.width / 2 }
-            return frame
-        }
-        let made = Shown(container: c, fetching: geometry.fetching(in: c, scale: scale), ranges: geometry.visibleRanges(at: value).map { geometry.frame(of: $0, in: c, scale: scale) },
-                         preview: preview.flatMap { $0.hidden ? nil : $0.frame }, progress: progress, scrubber: knob, wait: wait)
-        shown = made
-        return made
+        shown = parts
+        return parts
     }
 }
 
@@ -58,7 +54,8 @@ extension Painter {
         let bar = look.linear ?? LinearBar(), s = e.style
         look.linear = bar
         let shown = bar.show(e, scrubbed: scrub.flatMap { $0.element === e ? $0.fraction : nil }, in: bounds, scale: scale,
-                             visible: !c.t.area(bounds).shared(visible).isEmpty, at: media, size: images.size)
+                             visible: !c.t.area(bounds).shared(visible).isEmpty, curve: reducesMotion || isFixture ? nil : animations.curves(s).move,
+                             turn: turn, at: time, media: media, size: images.size)
         let options = bar.geometry.options, track = shown.container, radius = bar.geometry.radius
         let loaded = palette.ink(ColorRef(options.fetchingColor), "disabledTrack"), corners = Radii(Double(radius)).clamped(track.size)
         c.clipping(track, corners) { inner in
@@ -72,6 +69,6 @@ extension Painter {
             fill(shown.progress, bar.geometry.progressRadius, palette.ink(s.tint, "accent"))
         }
         if let rect = shown.scrubber { draw(options.scrubber, c, rect, Radii(), mode: "stretch", current: palette.ink(e.effectiveForeground, "text"), tint: nil) }
-        if let wait = shown.wait { again(wait) }
+        if let wait = bar.wait { again(wait) }
     }
 }

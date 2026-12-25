@@ -27,14 +27,4 @@ package struct LoomLinearLayerState {
     package mutating func didShowImage(size: CGSize) {
         frame.size = size
     }
-
-    package static let slideDuration = 0.2
-
-    package static func slideTiming(_ curve: LoomCurve) -> LoomTiming {
-        switch curve.kind {
-        case let .timing(name): return .named(name)
-        case let .bezier(a, b, c, d): return .bezier(a, b, c, d)
-        case .spring: return .named("linear")
-        }
-    }
 }

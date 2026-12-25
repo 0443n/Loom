@@ -10,7 +10,6 @@ public enum LoomPlainLayer {
 
 public final class LoomLinearLayer: CALayer {
     private var layoutState = LoomLinearLayerState()
-    public var appliedFrame: CGRect { layoutState.frame }
 
     public static func plain(delegate: CALayerDelegate) -> LoomLinearLayer {
         let layer = LoomLinearLayer()
@@ -47,15 +46,6 @@ public final class LoomLinearLayer: CALayer {
         contentsScale = scale
         bounds = LoomLinearLayerState.imageBounds(width: image.width, height: image.height, scale: scale)
         layoutState.didShowImage(size: bounds.size)
-    }
-
-    public func slide(from origin: CGPoint, curve: LoomCurve, key: String) {
-        let animation = CABasicAnimation(keyPath: "position")
-        animation.fromValue = NSValue(point: origin)
-        animation.toValue = NSValue(point: position)
-        animation.duration = LoomLinearLayerState.slideDuration
-        animation.timingFunction = LoomLinearLayerState.slideTiming(curve).function
-        add(animation, forKey: key)
     }
 
     public func play(_ keyPath: String, from: Any, to: Any, duration: Double, begin: Double?, offset: Double, speed: Float, key: String) {

@@ -2507,17 +2507,10 @@ public final class Painter {
         c.fill(knob, Radii(Double(knob.height) / 2), Ink(1, 1, 1, solid))
     }
 
-    private static func fraction(_ e: Element) -> CGFloat {
-        let s = e.style
-        let low = s.minValue, high = s.maxValue
-        guard high > low else { return CGFloat(max(0, min(1, s.progress ?? s.value))) }
-        return CGFloat(max(0, min(1, ((s.progress ?? s.value) - low) / (high - low))))
-    }
-
     private func progress(_ e: Element, _ c: Canvas, _ rect: CGRect) {
-        let radii = Radii(Double(rect.height) / 2)
-        c.fill(rect, radii, palette.ink(e.style.background, "track"))
-        c.fill(CGRect(x: rect.minX, y: rect.minY, width: rect.width * Self.fraction(e), height: rect.height), radii, palette.ink(e.style.tint ?? e.style.foreground, "accent"))
+        let bar = LoomSliderLayout(.bar, in: rect.size, fraction: SliderBar.fraction(e)), radii = Radii(Double(rect.height) / 2)
+        c.fill(bar.track.offsetBy(dx: rect.minX, dy: rect.minY), radii, palette.ink(e.style.background, "track"))
+        c.fill(bar.fill.offsetBy(dx: rect.minX, dy: rect.minY), radii, palette.ink(e.style.tint ?? e.style.foreground, "accent"))
     }
 
     private func input(_ e: Element, _ c: Canvas, _ bounds: CGRect) {

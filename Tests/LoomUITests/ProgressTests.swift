@@ -410,6 +410,47 @@ final class ProgressTests: XCTestCase {
         XCTAssertFalse(bar.isPlaying)
     }
 
+    func testALinearBarGlidesWithACurveAndStopsWithoutOne() throws {
+        let bar = LoomLinearBar(), curve = LoomCurve(kind: .timing("linear"), duration: 0.3, delay: 0)
+        let progress = try XCTUnwrap(bar.container.sublayers?.last)
+        func move(_ fraction: CGFloat, _ curve: LoomCurve?, playback: Value = .null) -> CABasicAnimation? {
+            bar.motion(playback: playback, fraction: fraction, lineWidth: 4, bounds: CGRect(x: 0, y: 0, width: 200, height: 20), scale: 1, curve: curve)
+            return progress.animation(forKey: LoomLinearBar.widthKey) as? CABasicAnimation
+        }
+        XCTAssertNil(move(0.2, curve))
+        let glide = try XCTUnwrap(move(0.8, curve))
+        XCTAssertEqual(glide.keyPath, "bounds.size.width")
+        XCTAssertEqual(glide.fromValue as? Double, 40)
+        XCTAssertEqual(glide.toValue as? Double, 160)
+        XCTAssertEqual(glide.duration, 0.3)
+        XCTAssertNil(move(0.5, nil))
+        XCTAssertEqual(progress.bounds.width, 100)
+        XCTAssertNil(move(0.5, curve))
+        XCTAssertEqual(move(0.5, curve, playback: .record(["duration": .double(30)]))?.toValue as? Double, 200)
+        XCTAssertEqual(progress.bounds.width, 200)
+    }
+
+    func testTheScrubberOfALinearBarSlidesInAFifthOfASecond() throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 12, height: 6, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let picture = try XCTUnwrap(context.makeImage()), host = LoomLayer(), bar = LoomLinearBar()
+        bar.attach(to: host)
+        let scrubber = try XCTUnwrap(host.sublayers?.last)
+        func move(_ fraction: CGFloat, _ curve: LoomCurve?) -> CABasicAnimation? {
+            var style = Style()
+            style.linear = .record(["scrubber": .string("dot")])
+            bar.configure(style, theme: .light, fraction: fraction, lineWidth: 4, bounds: CGRect(x: 0, y: 0, width: 200, height: 20), scale: 1, curve: curve, images: { _ in picture })
+            return scrubber.animation(forKey: LoomLinearBar.positionKey) as? CABasicAnimation
+        }
+        XCTAssertNil(move(0.2, nil))
+        XCTAssertEqual(scrubber.frame, CGRect(x: 34, y: 7, width: 12, height: 6))
+        let slide = try XCTUnwrap(move(0.8, .spring(response: 0.5, bounce: 0)))
+        XCTAssertEqual((slide.fromValue as? NSValue)?.pointValue, CGPoint(x: 34, y: 7))
+        XCTAssertEqual((slide.toValue as? NSValue)?.pointValue, CGPoint(x: 154, y: 7))
+        XCTAssertEqual(slide.duration, 0.2)
+        XCTAssertEqual(slide.timingFunction, CAMediaTimingFunction(name: .linear))
+        XCTAssertNil(move(0.2, nil))
+    }
+
     func testProgressLayersAreReleased() throws {
         weak var weakView: LoomView?
         weak var weakLayer: RadialProgressLayer?

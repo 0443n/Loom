@@ -147,6 +147,65 @@ public struct LoomLinearGeometry {
         let p = Self.unit(preview)
         return (p <= Self.unit(a)) == (p <= Self.unit(b))
     }
+
+    public func parts(at value: CGFloat, in bounds: CGRect, scale: CGFloat, scrubber size: CGSize?) -> LoomLinearParts {
+        let container = container(in: bounds, scale: scale), progress = progress(at: value, in: container, scale: scale)
+        let preview = preview(at: value, in: container, scale: scale)
+        return LoomLinearParts(
+            container: container, fetching: fetching(in: container, scale: scale),
+            ranges: visibleRanges(at: value).map { frame(of: $0, in: container, scale: scale) },
+            preview: preview?.hidden == false ? preview?.frame : nil, progress: progress,
+            scrubber: size.map { scrubber(size: $0, progressWidth: progress.width, in: container, bounds: bounds, scale: scale) })
+    }
+}
+
+public struct LoomLinearParts: Equatable {
+    public let container: CGRect
+    public let fetching: CGRect
+    public let ranges: [CGRect]
+    public let preview: CGRect?
+    public var progress: CGRect
+    public var scrubber: CGRect?
+
+    public func played(_ fraction: CGFloat) -> LoomLinearParts {
+        var parts = self
+        parts.progress.size.width = container.width * fraction
+        if let scrubber { parts.scrubber?.origin.x = container.minX + container.width * fraction - scrubber.width / 2 }
+        return parts
+    }
+}
+
+public struct LoomLinearGlide {
+    public let from: LoomLinearParts
+    public let to: LoomLinearParts
+    private let curve: LoomCurve
+    private let start: Double
+
+    public init?(from shown: LoomLinearParts?, to parts: LoomLinearParts, curve: LoomCurve?, at time: Double) {
+        guard let shown, let curve, (shown.container, shown.progress, shown.scrubber) != (parts.container, parts.progress, parts.scrubber) else { return nil }
+        (from, to, self.curve, start) = (shown, parts, curve, time)
+    }
+
+    public var width: LoomCurve? { from.progress.width == to.progress.width ? nil : curve }
+
+    public var scrubber: LoomCurve? {
+        guard let a = from.scrubber, let b = to.scrubber, a.origin != b.origin else { return nil }
+        if case .spring = curve.kind { return LoomCurve(kind: .timing("linear"), duration: 0.2, delay: 0) }
+        return LoomCurve(kind: curve.kind, duration: 0.2, delay: 0)
+    }
+
+    public func isOver(at time: Double) -> Bool { time - start >= max(curve.delay + curve.duration, scrubber?.duration ?? 0) }
+
+    public func place(_ parts: LoomLinearParts, at time: Double) -> LoomLinearParts {
+        func left(_ curve: LoomCurve?) -> CGFloat { CGFloat(1 - (curve?.progress(at: time - start) ?? 1)) }
+        var parts = parts
+        parts.progress.size.width = max(0, to.progress.width + (from.progress.width - to.progress.width) * left(width))
+        if let a = from.scrubber?.origin, let b = to.scrubber?.origin {
+            let left = left(scrubber)
+            parts.scrubber?.origin = CGPoint(x: b.x + (a.x - b.x) * left, y: b.y + (a.y - b.y) * left)
+        }
+        return parts
+    }
 }
 
 public struct LoomLinearPlayback {

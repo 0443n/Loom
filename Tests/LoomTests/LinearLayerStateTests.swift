@@ -43,14 +43,4 @@ final class LinearLayerStateTests: XCTestCase {
         XCTAssertEqual(state.radius, 3.5)
         XCTAssertTrue(state.round(0))
     }
-
-    func testSlideKeepsNamedAndBezierCurvesButUsesLinearTimingForSprings() {
-        func timing(_ kind: LoomCurve.Kind) -> LoomTiming {
-            LoomLinearLayerState.slideTiming(LoomCurve(kind: kind, duration: 1, delay: 0.5))
-        }
-        XCTAssertEqual(LoomLinearLayerState.slideDuration, 0.2)
-        XCTAssertEqual(timing(.timing("easeOut")), .named("easeOut"))
-        XCTAssertEqual(timing(.bezier(0.1, 0, 0.8, 1)), .bezier(0.1, 0, 0.8, 1))
-        XCTAssertEqual(timing(.spring(mass: 1, stiffness: 80, damping: 7)), .named("linear"))
-    }
 }

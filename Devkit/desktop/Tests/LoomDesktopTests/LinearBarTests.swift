@@ -28,18 +28,23 @@ final class LinearBarTests: XCTestCase {
 
     private func draw(_ screen: Screen, at time: Double = 0, scale: Double = 1) { screen.frame(size, scale: scale, time: time) }
 
-    private func shown(_ screen: Screen) throws -> LinearBar.Shown {
-        var found: LinearBar.Shown?
-        screen.change(0) { $0.root.forEachDescendant { if let bar = ($0.renderObject as? Look)?.linear?.shown { found = bar } } }
+    private func linear(_ screen: Screen) throws -> LinearBar {
+        var found: LinearBar?
+        screen.change(0) { $0.root.forEachDescendant { if let bar = ($0.renderObject as? Look)?.linear { found = bar } } }
         return try XCTUnwrap(found)
     }
 
+    private func shown(_ screen: Screen) throws -> LoomLinearParts { try XCTUnwrap(linear(screen).shown) }
+
+    private func wait(_ screen: Screen) throws -> Double? { try linear(screen).wait }
+
     func testEveryOptionGivesTheRectanglesOfLoomUI() throws {
-        let plain = try shown(open(bar("[:]")))
+        let opened = try open(bar("[:]")), plain = try shown(opened)
         XCTAssertEqual(plain.container, CGRect(x: 0, y: 36, width: 200, height: 4))
         XCTAssertEqual(plain.progress, CGRect(x: 0, y: 0, width: 50, height: 4))
         XCTAssertEqual(plain.fetching.width, 0)
-        XCTAssertTrue(plain.ranges.isEmpty && plain.preview == nil && plain.scrubber == nil && plain.wait == nil)
+        XCTAssertTrue(plain.ranges.isEmpty && plain.preview == nil && plain.scrubber == nil)
+        XCTAssertNil(try wait(opened))
         XCTAssertEqual(try shown(open(bar("[\"align\": \"top\"]"))).container.minY, 0)
         let padded = try shown(open(bar("[\"align\": \"center\"]", ".padding(leading: 20, trailing: 30)")))
         XCTAssertEqual(padded.container, CGRect(x: 20, y: 18, width: 150, height: 4))
@@ -69,7 +74,7 @@ final class LinearBarTests: XCTestCase {
         func scrubber(_ slider: String) throws -> CGRect? {
             var found: CGRect?
             try open(slider).change(0) { runtime in
-                runtime.root.forEachDescendant { if $0.kind == .slider { found = LinearBar().show($0, scrubbed: nil, in: bounds, scale: 1, visible: true, at: 1000, size: { _ in size }).scrubber } }
+                runtime.root.forEachDescendant { if $0.kind == .slider { found = LinearBar().show($0, scrubbed: nil, in: bounds, scale: 1, visible: true, curve: nil, turn: 1, at: 0, media: 1000, size: { _ in size }).scrubber } }
             }
             return found
         }
@@ -124,12 +129,12 @@ final class LinearBarTests: XCTestCase {
 
     func testOnlyAPlayingBarOnScreenAsksForFrames() throws {
         let playing = try open(bar("[:]", ".playback([\"duration\": 100])"))
-        XCTAssertEqual(try shown(playing).wait ?? 0, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(try wait(playing) ?? 0, 0.5, accuracy: 1e-9)
         draw(playing, at: 1, scale: 2)
-        XCTAssertEqual(try shown(playing).wait ?? 0, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(try wait(playing) ?? 0, 0.25, accuracy: 1e-9)
         draw(playing, at: 200)
-        XCTAssertNil(try shown(playing).wait)
-        XCTAssertNil(try shown(open(bar("[:]", ".playback([\"duration\": 100, \"speed\": 0])"))).wait)
+        XCTAssertNil(try wait(playing))
+        XCTAssertNil(try wait(open(bar("[:]", ".playback([\"duration\": 100, \"speed\": 0])"))))
 
         let scrolled = try Screen(document: LoomCompiler.compile("""
         VStack(spacing: 0) {
@@ -144,11 +149,11 @@ final class LinearBarTests: XCTestCase {
         """), title: "", size: size, state: [:])
         scrolled.clock.uptime = { 1000 }
         draw(scrolled)
-        XCTAssertNil(try shown(scrolled).wait)
+        XCTAssertNil(try wait(scrolled))
         for (offset, plays) in [(20, false), (21, true), (30, true), (99, true), (100, false), (120, false)] as [(CGFloat, Bool)] {
             scrolled.change(0) { $0.root.forEachDescendant { if $0.kind == .scroll { $0.scrollOffset.y = offset } } }
             draw(scrolled, at: 10)
-            XCTAssertEqual(try shown(scrolled).wait != nil, plays, "\(offset)")
+            XCTAssertEqual(try wait(scrolled) != nil, plays, "\(offset)")
             XCTAssertEqual(try shown(scrolled).progress.width, 20)
         }
     }
@@ -162,12 +167,186 @@ final class LinearBarTests: XCTestCase {
         screen.move(CGPoint(x: 125, y: 20), held: true)
         draw(screen)
         XCTAssertEqual(try shown(screen).progress.width, 75)
-        XCTAssertNil(try shown(screen).wait)
+        XCTAssertNil(try wait(screen))
         XCTAssertEqual(changes, [])
         screen.up(CGPoint(x: 125, y: 20), button: 0, clicks: 1, modifiers: 0)
         draw(screen)
         XCTAssertEqual(changes, [0.75])
         XCTAssertEqual(try shown(screen).progress.width, 0)
+    }
+
+    private func storage(_ width: String = ".frame(width: width, height: 4)", _ animation: String = ".animation(duration: 0.2, curve: \"linear\")", reduced: Bool = false) throws -> Screen {
+        let screen = try Screen(document: LoomCompiler.compile("""
+        state progress = 0.2
+        state width = 200
+        state gone = false
+        component StorageUsageBar(width, progress) {
+            Slider(progress, lineWidth: 4).linear(["round": true]).tint("accent@0.8").background("accent@0.2")
+                \(width)\(animation)
+                .layoutDirection(.leftToRight).hitThrough().accessibility(role: "none").id("usageProgress")
+        }
+        VStack(spacing: 0) { StorageUsageBar(width: width, progress: progress).hidden(gone) }.opacity(env.reduceMotion ? 1 : 0.9)
+        """), title: "", size: size, state: ["env.reduceMotion": .bool(reduced)])
+        screen.clock.uptime = { 1000 }
+        draw(screen)
+        return screen
+    }
+
+    private func check(_ screen: Screen, at time: Double, width: CGFloat, moves: Bool, line: UInt = #line) throws {
+        draw(screen, at: time)
+        XCTAssertEqual(try shown(screen).progress.width, width, accuracy: 1, line: line)
+        XCTAssertEqual(try wait(screen), moves ? 1.0 / 60 : nil, line: line)
+    }
+
+    func testTheBarOfTheStoragePageGlidesToItsNewLength() throws {
+        let screen = try storage()
+        try check(screen, at: 0.5, width: 40, moves: false)
+        screen.show(["progress": 0.8])
+        try check(screen, at: 1, width: 40, moves: true)
+        try check(screen, at: 1.1, width: 100, moves: true)
+        try check(screen, at: 1.119, width: 111, moves: true)
+        XCTAssertEqual(try shown(screen).progress.width, 111)
+        try check(screen, at: 1.3, width: 160, moves: false)
+        XCTAssertEqual(try shown(screen).progress.width, 160)
+    }
+
+    func testAChangeInTheMiddleStartsFromTheShownLength() throws {
+        let screen = try storage()
+        screen.show(["progress": 0.8])
+        draw(screen, at: 1)
+        try check(screen, at: 1.05, width: 70, moves: true)
+        screen.show(["progress": 0.2])
+        try check(screen, at: 1.1, width: 100, moves: true)
+        try check(screen, at: 1.2, width: 70, moves: true)
+        try check(screen, at: 1.4, width: 40, moves: false)
+    }
+
+    func testABarThatAlsoGetsAnotherWidthGlidesOnceToItsFinalLength() throws {
+        let screen = try storage()
+        screen.show(["progress": 0.8, "width": 100])
+        try check(screen, at: 1, width: 40, moves: true)
+        try check(screen, at: 1.1, width: 60, moves: true)
+        XCTAssertEqual(try shown(screen).container.width, 100)
+        try check(screen, at: 1.3, width: 80, moves: false)
+        XCTAssertEqual(try shown(screen).container.width, 100)
+    }
+
+    func testAnAnimatedUpdateMovesABarWithoutAnAnimationOfItsOwn() throws {
+        let screen = try storage(".frame(width: width, height: 4)", "")
+        screen.change(0) {
+            $0.animateNextFlush(0.2, curve: LoomCurve(kind: .timing("linear"), duration: 0.2, delay: 0))
+            $0.set("progress", 0.8)
+        }
+        try check(screen, at: 1, width: 40, moves: true)
+        try check(screen, at: 1.1, width: 100, moves: true)
+        try check(screen, at: 1.3, width: 160, moves: false)
+        screen.show(["progress": 0.5])
+        try check(screen, at: 2, width: 100, moves: false)
+    }
+
+    func testReduceMotionAPictureAndANewWindowSizePlaceTheBarAtOnce() throws {
+        let reduced = try storage(reduced: true), fixture = try storage(), resized = try storage(".fillWidth().frame(height: 4)")
+        fixture.painter.isFixture = true
+        for screen in [reduced, fixture] {
+            screen.show(["progress": 0.8])
+            try check(screen, at: 1, width: 160, moves: false)
+        }
+        resized.frame(CGSize(width: 100, height: 40), scale: 1, time: 1)
+        XCTAssertEqual(try shown(resized).progress.width, 20)
+        XCTAssertNil(try wait(resized))
+    }
+
+    func testABarThatWasAwayDoesNotGlideWhenItComesBack() throws {
+        let screen = try storage()
+        screen.show(["gone": true])
+        draw(screen, at: 1)
+        screen.show(["gone": false, "progress": 0.8])
+        try check(screen, at: 2, width: 160, moves: false)
+        screen.show(["progress": 0.2])
+        try check(screen, at: 3, width: 160, moves: true)
+    }
+
+    func testAPressedBarFollowsThePointerWithoutAGlide() throws {
+        let screen = try open(bar("[\"live\": false]", ".animation(duration: 0.2, curve: \"linear\")"))
+        screen.show(["at": 0.75])
+        draw(screen, at: 1)
+        try check(screen, at: 1.1, width: 100, moves: true)
+        screen.down(CGPoint(x: 40, y: 20), button: 0, clicks: 1, modifiers: 0)
+        try check(screen, at: 1.1, width: 40, moves: false)
+        screen.move(CGPoint(x: 180, y: 20), held: true)
+        try check(screen, at: 1.15, width: 180, moves: false)
+        screen.up(CGPoint(x: 180, y: 20), button: 0, clicks: 1, modifiers: 0)
+        try check(screen, at: 1.2, width: 180, moves: false)
+        XCTAssertEqual(changes, [0.9])
+    }
+
+    func testAReleasedBarWhoseValueStaysGoesBackAtOnce() throws {
+        let screen = try open("Slider(0.25, min: 0, max: 1, lineWidth: 4).linear([\"live\": false]).animation(duration: 0.2, curve: \"linear\")")
+        screen.down(CGPoint(x: 180, y: 20), button: 0, clicks: 1, modifiers: 0)
+        try check(screen, at: 1, width: 180, moves: false)
+        screen.up(CGPoint(x: 180, y: 20), button: 0, clicks: 1, modifiers: 0)
+        try check(screen, at: 1.01, width: 50, moves: false)
+        XCTAssertEqual(changes, [0.9])
+    }
+
+    func testABarThatStopsPlayingGlidesFromThePlaceItReached() throws {
+        let screen = try open(bar("[:]", ".playback(clock).animation(duration: 0.2, curve: \"linear\")"), state: "state clock = null")
+        screen.show(["clock": ["duration": 100]])
+        draw(screen, at: 1)
+        draw(screen, at: 41)
+        XCTAssertEqual(try shown(screen).progress.width, 80)
+        screen.show(["clock": .null])
+        try check(screen, at: 41, width: 80, moves: true)
+        try check(screen, at: 41.1, width: 65, moves: true)
+        try check(screen, at: 41.3, width: 50, moves: false)
+    }
+
+    func testAGlidingBarOutOfSightAsksForNoFrames() throws {
+        let screen = try Screen(document: LoomCompiler.compile("""
+        state progress = 0.2
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    Rect().frame(width: 200, height: 60)
+                    Slider(progress, lineWidth: 4).linear([:]).frame(width: 200, height: 40).animation(duration: 0.2, curve: "linear")
+                    Rect().frame(width: 200, height: 200)
+                }
+            }.frame(width: 200, height: 40)
+        }
+        """), title: "", size: size, state: [:])
+        draw(screen)
+        screen.show(["progress": 0.8])
+        try check(screen, at: 1, width: 40, moves: false)
+        try check(screen, at: 1.1, width: 100, moves: false)
+        screen.change(0) { $0.root.forEachDescendant { if $0.kind == .scroll { $0.scrollOffset.y = 60 } } }
+        try check(screen, at: 1.15, width: 130, moves: true)
+    }
+
+    func testTheScrubberArrivesBeforeASlowBar() throws {
+        let screen = try open(bar("[\"scrubber\": \"dot\"]")), bar = LinearBar(), curve = LoomCurve(kind: .timing("linear"), duration: 1, delay: 0)
+        func show(_ turn: Int, at time: Double, on screen: Screen, width: CGFloat = 200) throws -> [CGFloat] {
+            var found: LoomLinearParts?
+            screen.change(0) { runtime in
+                runtime.root.forEachDescendant {
+                    guard $0.kind == .slider else { return }
+                    found = bar.show($0, scrubbed: nil, in: CGRect(x: 0, y: 0, width: width, height: 40), scale: 1, visible: true, curve: curve, turn: turn, at: time, media: 0, size: { _ in CGSize(width: 12, height: 12) })
+                }
+            }
+            let parts = try XCTUnwrap(found)
+            return [parts.progress.width, parts.scrubber?.minX ?? -1].map { $0.rounded() }
+        }
+        XCTAssertEqual(try show(1, at: 0, on: screen), [50, 44])
+        screen.show(["at": 0.75])
+        draw(screen)
+        XCTAssertEqual(try show(2, at: 0, on: screen), [50, 44])
+        XCTAssertEqual(try show(3, at: 0.105, on: screen), [60, 97])
+        XCTAssertEqual(try show(4, at: 0.205, on: screen), [70, 144])
+        XCTAssertEqual(try show(5, at: 1, on: screen), [150, 144])
+        XCTAssertEqual(try show(6, at: 1, on: screen, width: 199), [149, 143])
+        XCTAssertNil(bar.wait)
+        let another = try open(self.bar("[\"scrubber\": \"dot\"]"))
+        XCTAssertEqual(try show(7, at: 1, on: another), [50, 44])
+        XCTAssertNil(bar.wait)
     }
 
     func testArrowKeysMoveAFocusedBar() throws {
