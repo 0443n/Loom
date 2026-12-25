@@ -18,4 +18,21 @@ public enum LoomBitmap {
 }
 
 public func convertPixelsToDisplayColorSpace(source: [UInt8], destination: inout [UInt8], width: Int, height: Int, bytesPerRow: Int, target: DisplayColorTarget = .window) -> LoomColorSpace? { nil }
+
+#if canImport(CoreGraphics)
+public extension LoomBitmap {
+    static let bgra = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+}
+
+public protocol LoomPixelImageMaking {}
+
+public extension LoomPixelImageMaking {
+    init?(width: Int, height: Int, bytesPerRow: Int, pixels: [UInt8]) {
+        guard let image = LoomBitmap.image(pixels, width: width, height: height, bytesPerRow: bytesPerRow, space: LoomRasterSpace.sRGB) as? Self else { return nil }
+        self = image
+    }
+}
+
+extension LoomPixelImage: LoomPixelImageMaking {}
+#endif
 #endif
