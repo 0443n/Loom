@@ -5,7 +5,7 @@ import LoomCore
 #if os(Linux) || os(Windows)
 import LoomGeometry
 import LoomNavigation
-import LoomUI
+@_spi(LoomDesktop) import LoomUI
 
 extension Palette {
     init(_ theme: LoomTheme) throws {
@@ -37,6 +37,7 @@ extension Ink {
 
 extension Images {
     func wear(_ theme: LoomTheme) {
+        isWatched = LoomImageNames.isWatched
         wear(icons: theme.icons, pictures: theme.images.map { images in
             { name in
                 guard let image = images(name) else { return nil }
@@ -87,6 +88,11 @@ extension Screen: LoomViewSurface {
             let scale = max(1, view.theme.imageScale ?? view.window?.backingScaleFactor ?? System.backingScale)
             return view.images?.imageSize(name, scale: scale)
         }
+        images.isDrawn = { [weak self] in self?.drawingWindows.isEmpty == false }
+        images.asking = { [weak self, id = ObjectIdentifier(images)] name, isAsking in
+            Self.askers[name, default: [:]][id] = isAsking ? { self } : nil
+            if Self.askers[name]?.isEmpty == true { Self.askers[name] = nil }
+        }
     }
 
     var measuresText: Bool { Desktop.drawsFrames }
@@ -109,6 +115,27 @@ extension Screen: LoomViewSurface {
 
     var hostingView: LoomView? { host as? LoomView }
 
+    private(set) static var askers: [String: [ObjectIdentifier: () -> Screen?]] = [:]
+
+    private static func screens(asking names: Set<String>) -> [Screen] {
+        names.reduce(into: [:]) { $0.merge(askers[$1] ?? [:]) { screen, _ in screen } }.values.compactMap { $0() }
+    }
+
+    fileprivate static func refresh(_ names: Set<String>) {
+        for screen in screens(asking: names) where screen.images.invalidate(names) {
+            screen.drawingWindows.forEach { $0.perform { LoomHostMotion.requestFrame() } }
+        }
+    }
+
+    fileprivate static func letGo(_ names: Set<String>) { screens(asking: names).forEach { $0.images.forget(names) } }
+
+    private var paintingWindow: HostWindow? { Desktop.windows.values.first { $0.perform { isInWindow } } }
+
+    private var drawingWindows: [HostWindow] {
+        guard let view = hostingView, view.isShown, !view.isHiddenOrHasHiddenAncestor else { return [] }
+        return paintingWindow.map { [$0] } ?? (view.window == nil ? Array(Desktop.windows.values) : [])
+    }
+
     var measuresMedia: LoomNativeControlMeasure? {
         get { hostMeasure }
         set {
@@ -127,6 +154,8 @@ extension Screen: LoomViewSurface {
 
     func snapshot(scale: CGFloat) -> LoomPixelImage? {
         guard measuresText, let root = runtime.root else { return nil }
+        if paintingWindow == nil { images.beginFrame() }
+        defer { images.endFrame() }
         return picture(of: root, in: CGRect(origin: .zero, size: hostingView?.frame.size ?? size), scale: scale)
     }
 
@@ -666,6 +695,8 @@ final class DesktopStage: LoomWindowSystem {
                 return nil
             }
         }
+        LoomImageNames.refresh = { Screen.refresh($0) }
+        LoomImageNames.letGo = { Screen.letGo($0) }
         LoomTypesetEditor.copiesText = { Screen.copy($0) }
         _ = TextQueries.install
         if LoomPictureBackends.current == nil { LoomPictureBackends.current = PicturePixels() }
@@ -851,7 +882,10 @@ final class DesktopStage: LoomWindowSystem {
         pictures = drawn
         turn += 1
         loaded = loaded.filter { turn - $0.value.turn < Self.keptTurns }
-        screen.nested = screen.nested.filter { entry in hosted[entry.key] === entry.value }
+        for (id, child) in screen.nested where hosted[id] !== child {
+            screen.nested[id] = nil
+            child.images.letGoUnlessDrawn()
+        }
         let next = Value.list(views)
         if shown != next {
             shown = next

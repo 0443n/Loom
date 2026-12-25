@@ -134,7 +134,7 @@ extension LoomView {
         }
     }
 
-    var isShown: Bool { window != nil || documentLayer?.isInHierarchy == true }
+    @_spi(LoomDesktop) public var isShown: Bool { window != nil || documentLayer?.isInHierarchy == true }
 
     func syncHostedLayers() {
         for mounted in mountedLayers where mounted.isCurrent { mounted.view.syncHost() }
