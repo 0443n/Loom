@@ -1333,7 +1333,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             painter.pressed = nil
             pointerPress = nil
         } else if let e = painter.pressed {
-            painter.leftPress = pressedHit(e, at: p) == nil ? e : nil
+            dragPress(e, to: p)
         }
         hover(p, cause: .move, redraws: !rests)
     }

@@ -19,6 +19,9 @@ extension Screen {
     func windowPointerHit(_ e: Element, at p: CGPoint) -> CGPoint? {
         hostingView.flatMap { $0.windowPointerHit(e, in: $0.window, at: $0.convert(p, to: nil))?.local }
     }
+    func pressOutsideGlass(_ e: Element, at p: CGPoint) { hostingView?.pressOutsideGlass(e, at: p) }
+    func dragOutsideGlass(to p: CGPoint) { if painter.toggleDrag == nil { hostingView?.dragOutsideGlass(to: p) } }
+    func releaseOutsideGlass() { hostingView?.releaseOutsideGlass() }
 }
 #else
 extension Screen {
@@ -35,5 +38,8 @@ extension Screen {
     func checksWindowPointer(_ e: Element) -> Bool { false }
     func pressedHit(_ e: Element, at p: CGPoint) -> CGPoint? { hit(p, { $0 === e })?.local }
     func windowPointerHit(_ e: Element, at p: CGPoint) -> CGPoint? { nil }
+    func pressOutsideGlass(_ e: Element, at p: CGPoint) {}
+    func dragOutsideGlass(to p: CGPoint) {}
+    func releaseOutsideGlass() {}
 }
 #endif

@@ -3530,8 +3530,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         case .outside:
             guard let externalGlassPress else { return }
-            let touch = LoomGlassTouch(element: e, start: p, external: externalGlassPress)
-            if touch.update(p, tracking: true, animated: true) { glassPress = touch }
+            outsideGlassTouch = LoomOutsideGlassTouch(on: e, at: p) { externalGlassPress($0, $1.map { CATransform3D($0) }, $2) }
         case let .glass(glass):
             let touch = LoomGlassTouch(element: glass, start: p)
             touch.view = self
@@ -3541,6 +3540,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func endGlassPress(animated: Bool) {
+        if let outside = outsideGlassTouch {
+            outsideGlassTouch = nil
+            outside.end(animated: animated)
+            if let e = outside.element { pressedGlass[ObjectIdentifier(e)] = nil }
+        }
         guard let g = glassPress else { return }
         glassPress = nil
         g.update(g.start, tracking: false, animated: animated)
@@ -3586,6 +3590,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     private var glassPress: LoomGlassTouch?
     public var externalGlassPress: ((Element, CATransform3D?, LoomGlassPressMotion) -> Bool)?
+    private var outsideGlassTouch: LoomOutsideGlassTouch?
     private var pressPoint: CGPoint = .zero
     private var pointer: CGPoint = .zero
     var activeRipple: LoomRippleLayer?
@@ -3986,6 +3991,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         glassPress?.update(p, tracking: true, animated: false)
+        outsideGlassTouch?.drag(to: p)
         if let e = pressed {
             pointer = p
             let inside = pressedHit(e, at: p) != nil

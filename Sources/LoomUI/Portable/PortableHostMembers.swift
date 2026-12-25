@@ -182,8 +182,9 @@ public extension LoomHostView {
 public extension LoomView {
     @discardableResult
     func pressScale(_ element: Element, on: Bool) -> Bool {
-        guard LoomPressFeedback.scaling(of: element, pressed: on, allowed: Self.allowsPressScaling) != .none else { return false }
-        surface.press(element, on)
+        let scaling = LoomPressFeedback.scaling(of: element, pressed: on, allowed: Self.allowsPressScaling)
+        guard scaling != .none else { return false }
+        if scaling == .animated { surface.press(element, on) }
         return true
     }
 
@@ -192,6 +193,22 @@ public extension LoomView {
     func pointerPosesChanged() { callPointerObservers() }
 
     @discardableResult func dragFiles(_ paths: [String]) -> Bool { surface.dragFiles(paths) }
+}
+
+@_spi(LoomDesktop) extension LoomView {
+    public func pressOutsideGlass(_ element: Element, at point: CGPoint) {
+        releaseOutsideGlass(animated: false)
+        guard case .outside = LoomGlassTouchPlan.answer(to: element), let externalGlassPress else { return }
+        outsideGlassTouch = LoomOutsideGlassTouch(on: element, at: point, press: externalGlassPress)
+    }
+
+    public func dragOutsideGlass(to point: CGPoint) { outsideGlassTouch?.drag(to: point) }
+
+    public func releaseOutsideGlass(animated: Bool = true) {
+        let touch = outsideGlassTouch
+        outsideGlassTouch = nil
+        touch?.end(animated: animated)
+    }
 }
 
 public extension LoomHostedArtwork {

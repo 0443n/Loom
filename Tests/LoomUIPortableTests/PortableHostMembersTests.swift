@@ -13,6 +13,16 @@ final class PortableHostMembersTests: XCTestCase {
         override func playbackChanged() { played.append(isPlayable) }
     }
 
+    private final class PressSurface: LoomViewSurface {
+        let session: LoomLayoutSession
+        var inputCaptureHint: String?
+        var presses: [Bool] = []
+
+        init(_ request: LoomViewSurfaceRequest) { session = LoomPlainSurface(request).session }
+        func wear(_ theme: LoomTheme) {}
+        func press(_ element: Element, _ pressed: Bool) { presses.append(pressed) }
+    }
+
     private let window = LoomViewWindow(size: CGSize(width: 200, height: 200))
 
     private func view(_ source: String, layers: LoomHostedLayerFactory? = nil) throws -> LoomView {
@@ -308,6 +318,22 @@ final class PortableHostMembersTests: XCTestCase {
         view.updateNow()
         XCTAssertTrue(view.pressScale(try XCTUnwrap(view.element(id: "scales")), on: true))
         XCTAssertFalse(view.pressScale(try XCTUnwrap(view.element(id: "plain")), on: true))
+    }
+
+    func testAPressFromOutsideDoesNotScaleWhileTheHostSwitchesScalingOff() throws {
+        let previous = (LoomView.makeSurface, LoomView.allowsPressScaling)
+        defer { (LoomView.makeSurface, LoomView.allowsPressScaling) = previous }
+        LoomView.makeSurface = { PressSurface($0) }
+        let view = try view("Rect().frame(width: 10, height: 10).pressScale(0.9).id(\"scales\")")
+        view.updateNow()
+        let button = try XCTUnwrap(view.element(id: "scales")), surface = try XCTUnwrap(view.surface as? PressSurface)
+        LoomView.allowsPressScaling = false
+        XCTAssertTrue(view.pressScale(button, on: true))
+        XCTAssertEqual(surface.presses, [])
+        XCTAssertTrue(view.pressScale(button, on: false))
+        LoomView.allowsPressScaling = true
+        XCTAssertTrue(view.pressScale(button, on: true))
+        XCTAssertEqual(surface.presses, [false, true])
     }
 }
 #endif

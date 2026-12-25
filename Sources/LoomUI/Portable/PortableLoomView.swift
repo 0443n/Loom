@@ -563,6 +563,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public internal(set) var isPlacingMinimalReveal = false
     public var keepsLayoutOnResize = false
     public var externalGlassPress: ((Element, LoomTransform3D?, LoomGlassPressMotion) -> Bool)?
+    var outsideGlassTouch: LoomOutsideGlassTouch?
     private var changesPresentation = false
     private var changedPresentation = false
     private(set) var committed = false
@@ -1408,6 +1409,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         if window != nil { updateIfPending() } else {
             endPaging()
             closeWindowOverlays()
+            releaseOutsideGlass(animated: false)
         }
         syncHostedLayers()
         followsKeyWindow()
