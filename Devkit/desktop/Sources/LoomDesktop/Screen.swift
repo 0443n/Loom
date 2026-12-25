@@ -20,6 +20,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         var prepare: (LoomRuntime) -> Void = { _ in }
         var diagnostics: LoomDiagnostics?
         var profiler: LoomProfiler?
+        var keepsSizeSlots = false
     }
 
     struct Parts {
@@ -288,16 +289,15 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         (origin, models, probe) = (parts.origin, parts.models, parts.probe)
         (theme, chosenTheme, self.images, environment, clock) = (parts.theme, parts.chosenTheme, images, parts.environment, parts.clock)
         shade = parts.background ?? document.meta["background"]?.asString
-        tooltips = Tooltips(clock)
-        type = Typesetter(palette: theme, images: images)
+        (tooltips, type) = (Tooltips(clock), Typesetter(palette: theme, images: images))
+        if probe?.keepsSizeSlots == true { publishedSize = size }
         painter = Painter(type: type, images: images, clock: clock, document: document)
         environment.type = type
         environment.sizes = { images.size($0) }
         environment.symbols = { images.drawsSymbol($0) }
         painter.nativeControls = parts.nativeControls
         painter.isFixture = parts.isFixture
-        painter.changingNodes = document.contentTransitionNodes
-        painter.swappingNodes = document.containerTransitionNodes
+        (painter.changingNodes, painter.swappingNodes) = (document.contentTransitionNodes, document.containerTransitionNodes)
         dress(nil)
     }
 
