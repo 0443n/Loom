@@ -3146,6 +3146,7 @@ dependencies = [
  "linuxvideo",
  "log",
  "loom_media",
+ "loom_wayland_window",
  "loom_win32_shell",
  "lyon_path",
  "objc2 0.6.5",
@@ -3187,6 +3188,14 @@ dependencies = [
  "tempfile",
  "tlottie",
  "zune-jpeg",
+]
+
+[[package]]
+name = "loom_wayland_window"
+version = "0.1.0"
+dependencies = [
+ "raw-window-handle",
+ "wayland-client",
 ]
 
 [[package]]
