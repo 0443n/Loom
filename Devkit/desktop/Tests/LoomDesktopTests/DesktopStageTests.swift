@@ -1981,6 +1981,29 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(shown.map { $0 == [255, 255, 255] }, [false, true, false, false])
     }
 
+    func testAChildAtOneEdgeTakesTheCornersItCovers() throws {
+        let corners = [(21, 31), (78, 31), (21, 68), (78, 68)]
+        for (child, inside) in [(CGRect(x: 0, y: 0, width: 60, height: 20), (50, 31)), (CGRect(x: 0, y: 20, width: 60, height: 20), (50, 68)), (CGRect(x: -5, y: -10, width: 70, height: 60), (50, 31))] {
+            let shown = try colors(corners + [inside], [{
+                let part = LoomHostView(frame: child)
+                part.backgroundColor = .black
+                $0.addSubview(part)
+                ($0.cornerRadius, $0.masksToBounds) = (16, true)
+            }])
+            XCTAssertEqual(shown.map { $0 == [255, 255, 255] }, [true, true, true, true, false], "\(child)")
+        }
+    }
+
+    func testAChildKeepsItsCornersWhenTheViewAroundItDoesNotClip() throws {
+        let shown = try colors([(21, 31), (78, 31), (21, 68), (78, 68)], [{
+            let part = LoomHostView(frame: CGRect(x: 0, y: 0, width: 60, height: 20))
+            part.backgroundColor = .black
+            $0.addSubview(part)
+            ($0.cornerRadius, $0.masksToBounds) = (16, false)
+        }])
+        XCTAssertEqual(shown.filter { $0 == [0, 0, 0] }.count, 2, "\(shown)")
+    }
+
     func testATurnedChildLeavesTheNamedCornersOfItsParentWhereTheyAre() throws {
         for degrees in [CGFloat(90), 180, -90] {
             let shown = try colors([(31, 31), (68, 31), (68, 68), (31, 68)], [{
