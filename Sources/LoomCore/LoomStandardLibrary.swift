@@ -229,12 +229,17 @@ public enum LoomStandardLibrary {
     static let minimumTickMs = 33.0
     static var clockFactory: ((Double, Bool, @escaping () -> Bool) -> () -> Void)?
 
+    package static var hostTime: LoomHostTime?
+
+    private static var wallTime: Double { hostTime?.date() ?? Date().timeIntervalSince1970 }
+
     static let maximumClockIntervalSeconds = 9_000_000_000.0
 
     static func clock(intervalMs: Double, aligned: Bool, fire: @escaping () -> Bool) -> () -> Void {
         let milliseconds = max(minimumTickMs, intervalMs.isFinite ? intervalMs : 1000)
         let interval = min(milliseconds / 1000, maximumClockIntervalSeconds)
         if let clockFactory { return clockFactory(interval * 1000, aligned, fire) }
+        if let hostTime { return hostTime.clock(interval, aligned: aligned, fire: fire) }
         let timer = DispatchSource.makeTimerSource(queue: .main)
         let leeway = DispatchTimeInterval.milliseconds(Int(min(interval * 100, 50)))
         let untilMultiple = { interval - Date().timeIntervalSince1970.truncatingRemainder(dividingBy: interval) }
@@ -706,10 +711,10 @@ public enum LoomStandardLibrary {
             return reduceMotionSource?.observe { emit(.bool(reduceMotion)) } ?? {}
         }
         l.implementSource("time.now") { args, _, emit in
-            emit(.double(Date().timeIntervalSince1970))
+            emit(.double(wallTime))
             guard args.count < 2 || args[1].isTruthy else { return {} }
             return clock(intervalMs: args.first?.asDouble ?? 1000, aligned: true) {
-                emit(.double(Date().timeIntervalSince1970))
+                emit(.double(wallTime))
                 return true
             }
         }
@@ -735,6 +740,7 @@ public enum LoomStandardLibrary {
                 call.reply(.bool(true))
                 return
             }
+            if let hostTime { return call.onCancel(hostTime.wait(ms / 1000) { call.reply(.bool(true)) }) }
             let item = DispatchWorkItem { call.reply(.bool(true)) }
             call.onCancel { item.cancel() }
             DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000.0, execute: item)

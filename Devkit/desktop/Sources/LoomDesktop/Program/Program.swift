@@ -187,6 +187,7 @@ public enum LoomDesktopProgram {
                 throw Failure("this build cannot measure \(name)")
                 #endif
             } else {
+                if options.shot != nil { Desktop.beginShot() }
                 screen = try options.home ? Desktop.start(options) : Desktop.start(with: Screen(options))
             }
             if options.watch { Desktop.follow(screen) }

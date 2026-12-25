@@ -235,7 +235,7 @@ public final class Painter {
     var framed: ((() -> Void) -> Void)?
     var replicaLimit = LoomReplicas.limit(.app)
     var silhouetteLimit: CGFloat = 64
-    var wall: () -> Double = { Date().timeIntervalSince1970 }
+    var wall: () -> Double = { Shot.wall }
     var fireTimerEvents: [(Element, Int32, FireTimerEvent)] = []
     let mediaPlayers = MediaPlayers()
 

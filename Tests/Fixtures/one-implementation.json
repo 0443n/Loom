@@ -114,6 +114,7 @@
     "ShaderFill.swift": "shader fills",
     "ShaderInputs.swift": "shader textures",
     "ShaderInstances.swift": "instanced shaders",
+    "Shot.swift": "the clock of --shot",
     "Specks.swift": "dust dots",
     "Stroke.swift": "stroke outlines",
     "SystemColors.swift": "colours of the system",

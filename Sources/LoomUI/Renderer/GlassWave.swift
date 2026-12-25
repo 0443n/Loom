@@ -51,7 +51,13 @@ final class GlassWave {
 
     init(_ spec: LoomGlassWaveSpec) {
         self.spec = spec
-        _ = shapes.configure(spec, after: LoomGlassWaveSpec())
+        _ = shapes.configure(Self.seeded(spec), after: LoomGlassWaveSpec())
+    }
+
+    private static func seeded(_ spec: LoomGlassWaveSpec) -> LoomGlassWaveSpec {
+        var spec = spec
+        if spec.seed == nil, GlassHost.capturing { spec.seed = 1 }
+        return spec
     }
 
     static func of(_ e: Element) -> GlassWave {
@@ -59,7 +65,7 @@ final class GlassWave {
         if let known = e.renderObject as? GlassWave {
             let previous = known.spec
             known.spec = spec
-            _ = known.shapes.configure(spec, after: previous)
+            _ = known.shapes.configure(seeded(spec), after: seeded(previous))
             return known
         }
         let made = GlassWave(spec)

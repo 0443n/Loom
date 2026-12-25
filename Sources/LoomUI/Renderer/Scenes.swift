@@ -203,7 +203,7 @@ final class Scenes {
                 scene.rest()
                 continue
             }
-            let rate = GlassHost.capturing ? Self.frameRates[0] : Self.frameRate(drawMs: scene.driver.drawMs)
+            let rate = GlassHost.capturing ? Self.frameRates[0] : Self.frameRate(drawMs: Self.drawTime(scene.driver))
             guard rate != scene.rate else { continue }
             scene.rest()
             scene.rate = rate
@@ -211,6 +211,8 @@ final class Scenes {
         }
         updateHover()
     }
+
+    static var drawTime: (SceneDriver3D) -> Double = { $0.drawMs }
 
     static func frameRate(drawMs: Double) -> Double {
         let limit = shareOfTime * 1000 / max(drawMs, 0.001), slowest = frameRates[frameRates.count - 1]

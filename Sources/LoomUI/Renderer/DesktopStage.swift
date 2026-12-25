@@ -806,7 +806,7 @@ public final class DesktopStage: LoomWindowSystem {
 
     private final class Loaded {
         let source: LoomImageSource
-        private static var clock: Double { LoomHostMotion.now() - RenderWindows.ahead }
+        private static var clock: Double { LoomHostMotion.now() - RenderWindows.ahead + Shot.passed }
         let asked = Loaded.clock
         let identity: String
         let number: Int
@@ -1067,7 +1067,7 @@ public final class DesktopStage: LoomWindowSystem {
         _ = TextQueries.install
         if LoomPictureBackends.current == nil { LoomPictureBackends.current = PicturePixels() }
         if let palette = try? Palette(file: nil, name: "Day") { LoomTextShapers.current = LabelShaper(palette) }
-        LoomHostMotion.now = { LoomHostClock.now + RenderWindows.ahead }
+        LoomHostMotion.now = { Shot.uptime + RenderWindows.ahead }
         LoomHostMotion.onNeedsFrame = { RenderWindows.redraw() }
         LoomHostMotion.onNeedsWindowFrame = { RenderWindows.redraw($0) }
         if let presenter { LoomPresentedWindow.presenter = presenter }

@@ -17,7 +17,7 @@ public final class Clock {
 
     private static let longestFrame = 0.1
 
-    public var uptime: () -> Double = { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+    public var uptime: () -> Double = { Shot.uptime }
     public private(set) var advanced = 0.0
     private var advancedAt: Double?
     private var origin: Double?

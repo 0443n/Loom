@@ -90,6 +90,7 @@ public final class LoomHostProgram {
             Desktop.installSpeller(Speller.make())
         }
         Desktop.followMainQueue()
+        if options.shot != nil { Desktop.beginShot() }
         DesktopStage.install(presenter: PresentedWindows.shared)
     }
 

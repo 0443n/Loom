@@ -15,6 +15,7 @@ final class FireTimer {
     private var blend = FireTimerBlend([])
     private var key: Key?
     private var startupSparkTime: Double?
+    private var shotRandom = LoomParticleRandom(0)
 
     static func of(_ e: Element) -> FireTimer {
         let timer = e.renderObject as? FireTimer ?? FireTimer()
@@ -48,11 +49,13 @@ final class FireTimer {
         if atStartupClamp, let startupSparkTime { return startupSparkTime }
         let angle = FireTimerTiming.angle(share), head = geometry.head(angle)
         var sparks = overlay ?? LoomFireTimerSparksSimulation()
-        sparks.advance(time: time, head: LoomPoint(x: Double(head.x), y: Double(head.y)), angle: Double(angle), random: { .random(in: 0..<$0) }, speedRandom: { .random(in: 0...(.max)) })
+        sparks.advance(time: time, head: LoomPoint(x: Double(head.x), y: Double(head.y)), angle: Double(angle), random: { UInt32(random() * Double($0)) }, speedRandom: { UInt32(random() * 4_294_967_296) })
         overlay = sparks
         startupSparkTime = atStartupClamp ? time : nil
         return time
     }
+
+    private func random() -> Double { GlassHost.capturing ? shotRandom.unit() : .random(in: 0..<1) }
 
     func stopOverlay() {
         overlay = nil

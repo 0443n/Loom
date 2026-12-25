@@ -28,7 +28,10 @@ enum Desktop {
     static var pause: ((Double) -> Void)?
     static var problem: Error?
 
+    static func beginShot() { Shot.begin(drivesTimers: pause == nil) }
+
     static func now(at hostTime: Double) -> Double {
+        let hostTime = Shot.start == nil ? hostTime : 0
         if let nextFrame { ahead = nextFrame - hostTime }
         nextFrame = nil
         shownAt = hostTime + ahead
@@ -54,9 +57,13 @@ enum Desktop {
         tree = options.tree
         let width = Float(screen.initialSize.width), height = Float(screen.initialSize.height)
         listen()
+        if options.shot != nil, Shot.start == nil { Shot.begin(at: LoomHostClock.now, date: Date().timeIntervalSince1970, drivesTimers: pause == nil) }
         GlassHost.capturing = options.shot != nil
         PressFades.areInstant = options.shot != nil
-        defer { PressFades.areInstant = false }
+        defer {
+            Shot.end()
+            PressFades.areInstant = false
+        }
         if let shot = options.shot {
             #if LOOM_CAPTURE
             problem = nil
@@ -109,6 +116,7 @@ func frame(_ width: Float, _ height: Float, _ scale: Float, _ time: Double) {
     SystemDisplay.followRenderer()
     if let draw = Desktop.draw { return draw(Double(scale)) }
     let now = Desktop.now(at: time)
+    Shot.advance(to: now)
     Desktop.drawsFrames = true
     RenderWindows.followFocus()
     Desktop.window.glide(at: now)
