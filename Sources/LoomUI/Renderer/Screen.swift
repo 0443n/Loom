@@ -1148,6 +1148,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let childKeepsFocus = target.map { child in
             child.preparePress(at: child.local(p), button: button)
         } ?? false
+        if target == nil, !hostTakesFocus, (hit(p) { Field.takes($0) }?.element ?? inputNear(p)) == nil { return true }
         guard button == 0, runtime.declinesFocus, let (e, _) = hit(p, { e in
             e.style.declinesFocus || e.isPointerControl(isInteractive: Self.interactive)
                 || self.screen(in: e, takes: p)
