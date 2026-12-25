@@ -73,6 +73,9 @@ extension Screen: LoomViewSurface {
         startsSourcesOnOpen = false
         paintsBackground = false
         keepsTheme = true
+        painter.spaceInks = { element, gradient, top, height in
+            request.gradientSpaces.colors(of: element, gradient: gradient, top: top, height: height)?.compactMap(Ink.init) ?? []
+        }
         images.wear(request.context.theme)
         images.hostHandles = { [weak self] name in self?.hostingView?.images?.handles(name) == true }
         painter.hostsContent = { [weak self] element in self?.hostingView?.hostsContent(of: element) == true }
@@ -133,7 +136,9 @@ extension Screen: LoomViewSurface {
         return list.tokens.first { Int64($0.id) == id && !list.removed.contains($0.part) }?.frame.offsetBy(dx: origin.x, dy: origin.y)
     }
 
-    private func picture(of element: Element, in frame: CGRect, over background: Ink? = nil, scale: CGFloat) -> LoomPixelImage? {
+    func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? { picture(of: element, in: frame, over: nil, scale: scale) }
+
+    private func picture(of element: Element, in frame: CGRect, over background: Ink?, scale: CGFloat) -> LoomPixelImage? {
         guard canCapture(element) else { return nil }
         let bounds = CGRect(origin: .zero, size: frame.size), area = Area(bounds), painter = painter
         let look = painter.look(element)
@@ -845,19 +850,33 @@ final class DesktopStage: LoomWindowSystem {
     private static func id(_ object: AnyObject) -> String { "view\(UInt(bitPattern: ObjectIdentifier(object)))" }
 
     private func collect(_ layer: SimpleLayer, at origin: CGPoint, scale outer: CGSize = CGSize(width: 1, height: 1), clip: CGRect, radius: CGFloat, opacity: Double, into placed: inout [Placed]) {
+        if layer.needsFlattening {
+            guard !layer.isHidden, outer.width > 0, outer.height > 0 else { return }
+            let visible = Self.scaled(clip.offsetBy(dx: -origin.x, dy: -origin.y), CGSize(width: 1 / outer.width, height: 1 / outer.height))
+            guard let flat = layer.flattened(scale: SimpleLayer.screenScale, visible: visible) else { return }
+            let frame = Self.scaled(flat.frame, outer).offsetBy(dx: origin.x, dy: origin.y), shown = frame.intersection(clip)
+            guard !shown.isNull, shown.width > 0, shown.height > 0 else { return }
+            let picture = (image: flat.image, frame: CGRect(origin: .zero, size: frame.size), tint: LoomColor?.none)
+            placed.append(Placed(id: Self.id(layer), fill: .clear, document: nil, picture: picture, frame: frame, clip: shown, radius: 0, opacity: opacity))
+            return
+        }
         let frame = Self.scaled(layer.shownFrame, outer).offsetBy(dx: origin.x, dy: origin.y), opacity = opacity * layer.shownOpacity
-        let scale = CGSize(width: outer.width * layer.shownScale.width, height: outer.height * layer.shownScale.height), picture = layer.paintedPicture.map { (image: $0.image, frame: Self.scaled($0.frame, scale), tint: $0.tint) }
         guard !layer.isHidden, opacity > 0 else { return }
-        let radius = layer.cornerRadius > 0 ? layer.cornerRadius : radius, own = frame.intersection(clip)
+        let scale = CGSize(width: outer.width * layer.shownScale.width, height: outer.height * layer.shownScale.height), picture = layer.paintedPicture.map { (image: $0.image, frame: Self.scaled($0.frame, scale), tint: $0.tint) }
+        let radius = layer.shownCornerRadius > 0 ? layer.shownCornerRadius : radius, own = frame.intersection(clip)
         let shown = layer.masksToBounds || picture.map { CGRect(origin: .zero, size: frame.size).insetBy(dx: -0.01, dy: -0.01).contains($0.frame) } != false ? own : clip
         if !shown.isNull, shown.width > 0, shown.height > 0, picture != nil || (layer.paintedFill?.alpha ?? 0) > 0 {
             placed.append(Placed(id: Self.id(layer), fill: layer.paintedFill ?? .clear, document: nil, picture: picture, frame: frame, clip: shown, radius: shown == frame ? radius : 0, opacity: opacity,
-                                 turn: atan2(Double(layer.affineTransform.b), Double(layer.affineTransform.a)) * 180 / .pi))
+                                 turn: layer.shownTurn))
         }
         let inner = layer.masksToBounds ? own : clip
         guard !inner.isNull else { return }
         if let host = (layer as? LoomLayerHostRootLayer)?.host { collect(host.view, at: frame.origin, scale: scale, clip: inner, radius: 0, opacity: opacity, into: &placed) }
         for child in layer.paintedSublayers { collect(child, at: frame.origin, scale: scale, clip: inner, radius: 0, opacity: opacity, into: &placed) }
+        if !own.isNull, own.width > 0, own.height > 0, let border = layer.paintedBorder {
+            let ring = (image: border.image, frame: Self.scaled(border.frame, scale), tint: LoomColor?.none)
+            placed.append(Placed(id: Self.id(layer) + "-border", fill: .clear, document: nil, picture: ring, frame: frame, clip: own, radius: 0, opacity: opacity, turn: layer.shownTurn))
+        }
     }
 
     var embeddedScreens: [Screen] { order.compactMap { $0.surface as? Screen } }

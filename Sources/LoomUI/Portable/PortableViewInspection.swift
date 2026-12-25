@@ -112,6 +112,7 @@ extension LoomView: LoomControlTimelineHost {
 
 public enum LoomShaders {
     public static var isAvailable: Bool { LoomView.makeSurface != nil }
+    public static func register(bundle: Bundle) {}
 }
 
 private final class LoomViewFrames: LoomHostMotionPlayer {
@@ -176,8 +177,8 @@ public extension LoomView {
 
     func snapshotImage(scale: CGFloat) -> LoomPixelImage? {
         updateIfPending()
-        guard let pixels = AutomationSnapshotPlan.viewPixels(size: bounds.size, scale: scale) else { return nil }
-        return surface.snapshot(scale: pixels.scale)
+        guard let pixels = AutomationSnapshotPlan.viewPixels(size: bounds.size, scale: scale), let document = surface.snapshot(scale: pixels.scale) else { return nil }
+        return drawingHostedLayers(over: document, scale: pixels.scale)
     }
 
     func snapshotPicture(in region: CGRect) -> LoomPixelImage? {

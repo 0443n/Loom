@@ -26,6 +26,7 @@ public protocol LoomViewSurface: AnyObject {
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage?
     func tokenRect(_ element: Element, token id: Int64) -> CGRect?
     func elementInspector(in bounds: CGRect, isInteractive: @escaping (Element) -> Bool) -> LoomElementInspector?
+    func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage?
     func wantShake(_ id: String, silent: Bool)
     func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool
     func secretField(_ name: String) -> LoomSecretField
@@ -144,6 +145,7 @@ public extension LoomViewSurface {
     func picture(of element: Element, scale: CGFloat) -> LoomPixelImage? { nil }
     func tokenRect(_ element: Element, token id: Int64) -> CGRect? { nil }
     func elementInspector(in bounds: CGRect, isInteractive: @escaping (Element) -> Bool) -> LoomElementInspector? { nil }
+    func picture(of element: Element, in frame: CGRect, scale: CGFloat) -> LoomPixelImage? { nil }
     func wantShake(_ id: String, silent: Bool) {}
     func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool { event.eventKind == .scroll && scroll(event, at: point) }
     func secretField(_ name: String) -> LoomSecretField { LoomSecretField() }
@@ -215,6 +217,7 @@ public struct LoomViewSurfaceRequest {
     public let state: [String: Value]
     public let trust: LoomTrust
     public let environment: LoomEnvironment
+    public let gradientSpaces: LoomSurfaceGradientSpaces
 }
 
 public enum LoomWindowChange {
@@ -273,6 +276,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     private var contextEnvironment: ContextEnvironment
     public private(set) var surface: LoomViewSurface
+    let gradientSpaces: LoomSurfaceGradientSpaces
     public var trust: LoomTrust {
         didSet {
             runtime.trust = trust
@@ -467,9 +471,11 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         self.hostTextRegistry = hostTextRegistry
         self.media = media
         hostedLayers = layers
+        let spaces = LoomSurfaceGradientSpaces()
+        gradientSpaces = spaces
         contextEnvironment = (environment as? ContextEnvironment) ?? ContextEnvironment(context)
         contextEnvironment.theme = context.theme
-        surface = Self.surface(environment: environment ?? contextEnvironment, for: document, context: context, state: initialState, trust: trust)
+        surface = Self.surface(environment: environment ?? contextEnvironment, for: document, context: context, state: initialState, trust: trust, gradientSpaces: spaces)
         super.init(frame: frame)
         autoresizesSubviews = true
         adoptContextTextActions()
@@ -517,8 +523,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public override func viewDidHide() { onHostHide?() }
     public override func viewDidUnhide() { onHostUnhide?() }
 
-    private static func surface(environment: LoomEnvironment, for document: Document, context: LoomUIContext, state: [String: Value], trust: LoomTrust) -> LoomViewSurface {
-        let request = LoomViewSurfaceRequest(document: document, context: context, state: state, trust: trust, environment: environment)
+    private static func surface(environment: LoomEnvironment, for document: Document, context: LoomUIContext, state: [String: Value], trust: LoomTrust,
+                                gradientSpaces: LoomSurfaceGradientSpaces) -> LoomViewSurface {
+        let request = LoomViewSurfaceRequest(document: document, context: context, state: state, trust: trust, environment: environment,
+                                             gradientSpaces: gradientSpaces)
         return makeSurface.flatMap { $0(request) } ?? LoomPlainSurface(request)
     }
 
@@ -712,7 +720,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         (surface as? LoomDesktopGlassPressSurface)?.cancelExternalGlassPresses()
         #endif
         contextEnvironment = ContextEnvironment(context)
-        surface = Self.surface(environment: contextEnvironment, for: next, context: context, state: state, trust: trust)
+        surface = Self.surface(environment: contextEnvironment, for: next, context: context, state: state, trust: trust, gradientSpaces: gradientSpaces)
         surface.report(to: self)
         for (name, text) in secretTexts { surface.setSecretText(text, for: name) }
         retired.replacement = runtime
@@ -1038,6 +1046,12 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public override func liveResizeChanged(_ resizing: Bool) {
         onLiveResize?(resizing ? .began : .ended)
         super.liveResizeChanged(resizing)
+    }
+
+    public override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        rescaleHostedLayers()
+        window.map { onWindowChange?(.backingProperties($0)) }
     }
 
     public override func viewDidMoveToWindow() {

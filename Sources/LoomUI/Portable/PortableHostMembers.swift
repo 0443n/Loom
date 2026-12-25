@@ -41,6 +41,11 @@ func inPaintOrder<Item>(_ items: [Item], _ depth: (Item) -> CGFloat) -> [Item] {
 }
 
 public extension LoomView {
+    func artworkImage(source: String, scale: CGFloat) -> LoomPixelImage? {
+        guard scale > 0, let artwork = element(id: source) else { return nil }
+        return surface.picture(of: artwork, in: artwork.frame.offsetBy(dx: artwork.style.offsetX, dy: artwork.style.offsetY), scale: scale)
+    }
+
     static var glideActive: Bool { LoomTraceClock.glideActive }
     static func glassPressTransform(size: CGSize, stretch: CGPoint) -> LoomTransform3D {
         let press = LoomGlassTouchPlan.stretch(size: size, tracking: true, delta: stretch)
@@ -89,7 +94,7 @@ extension LoomHostView {
 }
 
 public extension SimpleLayer {
-    func contentsAreFlipped() -> Bool { true }
+    func contentsAreFlipped() -> Bool { !hasFlippedSublayers }
 }
 
 public enum LoomMaterialWarmup {
@@ -160,7 +165,6 @@ public extension LoomHostedArtwork {
         return !exposed || window.root.hitTest(location)?.isDescendant(of: host) == true
     }
 
-    var colorSpace: LoomColorSpace { LoomRasterSpace.sRGB }
     func hosted(in host: LoomHostView?) { mount(in: host) }
 }
 
