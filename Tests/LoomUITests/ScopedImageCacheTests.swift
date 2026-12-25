@@ -222,6 +222,8 @@ final class ScopedImageCacheTests: XCTestCase {
         guard let after = footprintBytes() else { throw XCTSkip("footprint is unavailable") }
         XCTAssertEqual(stores.count, images.count)
         XCTAssertLessThan(after - before, bytes / 10, "parked copies of \(bytes >> 20) MB must not count")
-        XCTAssertEqual(stores[3].makeImage().map(pixels), sources[3].1)
+        let kept = zip(stores, sources).compactMap { store, source in store.makeImage().map { (pixels($0), source.1) } }
+        if kept.isEmpty { throw XCTSkip("the system took every parked image back") }
+        for (parked, original) in kept { XCTAssertEqual(parked, original) }
     }
 }
