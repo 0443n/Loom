@@ -244,6 +244,7 @@ public enum LoomCompiler {
         gen.moduleResolver = modules
         gen.sourceID = sourceID
         gen.collectsWarnings = warnings != nil
+        gen.checksTimelines = performanceChecks && warnings != nil
         gen.lintsUnscrolledLists = warnings != nil && trust < .app
         gen.themeVocabulary = theme
         if let localizationReferences { localizationReferences(LoomSourceIndex.scan(tokens).strings) }
@@ -577,6 +578,8 @@ struct Codegen {
     var constantRepeatSlots: [Int32: Int32] = [:]
     var lintedPadding: Set<Int> = []
     var lintedTransparent: Set<String> = []
+    var checksTimelines = false
+    var timelines: [TimelinePlace] = []
     var opaquePreludeScreens: Set<String> = []
     var preludeComponents: [String: ComponentAST] = [:]
     var jointSources: [PropValue: [(ExprAST, Scope)]] = [:]
@@ -776,6 +779,7 @@ struct Codegen {
         }
         if performanceChecks {
             warnAboutCheckedRows(root, written: dynamicRepeatWarnings.isEmpty ? [] : Codegen.writtenSlots(actions), state: state, sources: sources)
+            warnAboutTimelineEnds(root)
             warnAboutUnsizedPictures(root, state: state)
         } else if !dynamicRepeatWarnings.isEmpty { warnAboutEagerRepeats(root, written: Codegen.writtenSlots(actions)) }
         if !unscrolledLists.isEmpty { warnAboutUnscrolledLists(root) }
@@ -1564,6 +1568,7 @@ struct Codegen {
         let checked = try Codegen.checkedProps(view.props, for: kind, at: loc)
         let index = add(Node(kind: kind, props: checked, children: view.children))
         recorder.nodeSites.append((index, self.site(loc, module: scope.module)))
+        if checksTimelines { noteTimeline(modifiers, on: index, scope: scope) }
         if let site = site { sourceMap?[index] = site }
         if lintsUnscrolledLists, kind == .list {
             let importedFile = scope.module == 0 ? nil : modules?.sources[scope.module]
@@ -1801,6 +1806,7 @@ struct Codegen {
         if !added.isEmpty { lintTransparentModifiers(added, all: node.props, component: comp.name, kind: node.kind, scope: scope, loc: loc) }
         node.props = try Codegen.checkedProps(node.props, for: node.kind, at: loc)
         replaceNode(target, with: node)
+        if checksTimelines { noteTimeline(modifiers, on: target, scope: scope) }
         if let field, var routed = fieldNode {
             routed.props = try Codegen.checkedProps(routed.props, for: routed.kind, at: loc)
             replaceNode(field.index, with: routed)
