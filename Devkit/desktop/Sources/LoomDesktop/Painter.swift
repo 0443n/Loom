@@ -185,6 +185,7 @@ final class Painter {
     var toggleDrag: LoomToggleDrag.Session?
     var toggleChoices: [ObjectIdentifier: LoomToggleChoice] = [:]
     let texts = FieldTexts()
+    var hoveredChart: Element?
     var chartPointer = CGPoint.zero
     var art: ((String, Canvas, CGRect) -> Bool)?
     var menu: EditMenu? {
@@ -201,6 +202,7 @@ final class Painter {
     var hoverColored: Element?
     var hoverContent: Element?
     let hoverColors: Bool
+    let hasCharts: Bool
     let stateContent: Bool
     var fades = PressFades()
     var poses: [String: Pose] = [:]
@@ -270,6 +272,7 @@ final class Painter {
         self.document = document
         self.clock = clock
         hoverColors = document.uses(.hoverColor)
+        hasCharts = document.nodes.contains { $0.kind == .chart || $0.kind == .pieChart }
         stateContent = document.uses(.hoverImage, .pressImage, .hoverTint, .pressTint)
         swipes = RowSwipes(type: type, images: images, clock: clock)
         self.type = type
