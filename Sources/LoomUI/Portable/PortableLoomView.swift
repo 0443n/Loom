@@ -293,7 +293,6 @@ final class LoomPlainSurface: LoomViewSurface {
     let session: LoomLayoutSession
     var inputCaptureHint: String?
     var nativeControls: Set<NodeKind> = []
-    #if !canImport(CoreText)
     private let measurer = LoomLabelMeasurer()
 
     var measuresControls: LoomNativeControlMeasure? {
@@ -305,9 +304,6 @@ final class LoomPlainSurface: LoomViewSurface {
         get { measurer.measuresMedia }
         set { measurer.measuresMedia = newValue }
     }
-    #else
-    private let measurer = LoomEmptyMeasurer()
-    #endif
 
     init(_ request: LoomViewSurfaceRequest) {
         session = LoomLayoutSession(document: request.document, state: request.state, measurer: measurer, environment: request.environment,
@@ -316,19 +312,10 @@ final class LoomPlainSurface: LoomViewSurface {
     }
 
     func wear(_ theme: LoomTheme) {
-        #if !canImport(CoreText)
         measurer.theme = theme
-        #endif
         session.runtime.root.invalidateSubtreeLayout()
     }
 }
-
-#if canImport(CoreText)
-private final class LoomEmptyMeasurer: TextMeasurer {
-    func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize { .zero }
-    func imageSize(_ element: Element) -> CGSize { .zero }
-}
-#endif
 
 public final class LoomHostTooltips {
     struct Held { weak var tips: LoomHostTooltips? }
