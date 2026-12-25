@@ -17,6 +17,7 @@ final class LayerStageTests: XCTestCase {
     override func setUp() {
         super.setUp()
         DesktopStage.install()
+        HeldClock.catchUp()
     }
 
     override func tearDown() {
@@ -822,7 +823,7 @@ final class LayerStageTests: XCTestCase {
                 pass(1)
                 let drawn = try colors([(110, 120), (290, 60), (60, 130), (98, 130), (301, 130), (200, 212)])
                 XCTAssertEqual(Array(drawn[..<3]), ["blue", "red", empty])
-                XCTAssertFalse(drawn[3...].contains(empty))
+                XCTAssertFalse(drawn[3...].contains(empty), "\(drawn)")
                 surface.remove()
             }
         }

@@ -186,7 +186,7 @@ public final class Flights {
         guard screen.document.hasFlightTargets else { return false }
         for landing in registry.landings where landing.screen === screen && !landing.isShown { land(landing) }
         guard !registry.pending.isEmpty else { return false }
-        let visible = screen.visibleRect
+        let visible = screen.restingRect
         var caught = false
         for record in registry.pending {
             let spots = LoomFlightArrival.spots(for: record, in: screen.runtime.root, visible: visible, isRendered: screen.isShown, frame: \.layoutFrameInRoot)
@@ -197,7 +197,7 @@ public final class Flights {
     }
 
     private func land(_ record: LoomFlightRecord, at spots: [LoomFlightArrival.Spot], on screen: Screen) -> Bool {
-        guard let back = screen.placement.inverse else { return false }
+        guard let back = screen.restingPlacement.inverse else { return false }
         take(record)
         unpark(record)
         let arrival = LoomFlightArrival(of: record, at: spots, since: screen.clock.advanced, rect: back.bounds, point: back.apply)
@@ -266,7 +266,7 @@ public final class Flights {
                 continue
             }
             var surroundings = canvas
-            surroundings.t = screen.surroundings(of: element).then(screen.placement)
+            surroundings.t = screen.surroundings(of: element).then(screen.restingPlacement)
             lifting = element
             screen.painter.lift(element, on: surroundings, Area(CGRect(origin: .zero, size: window.size)), isStretched: screen.stretches(element))
             lifting = nil
@@ -300,6 +300,20 @@ extension Screen {
         let shown = LoomElementReach(host, in: parent.visibleRect) { parent.window($0).bounds(CGRect(origin: .zero, size: $0.frame.size)) }.visibleFrame
         guard !shown.isNull, let back = placement.inverse else { return .null }
         return own.intersection(back.bounds(parent.placement.bounds(shown)))
+    }
+
+    private var totalSlide: CGPoint {
+        sequence(first: self, next: \.parent).reduce(into: CGPoint.zero) { $0 = CGPoint(x: $0.x + $1.slid.x, y: $0.y + $1.slid.y) }
+    }
+
+    fileprivate var restingPlacement: Affine {
+        let slide = totalSlide
+        return slide == .zero ? placement : placement.then(.translation(-Double(slide.x), -Double(slide.y)))
+    }
+
+    fileprivate var restingRect: CGRect {
+        guard totalSlide != .zero, let back = restingPlacement.inverse else { return visibleRect }
+        return CGRect(origin: .zero, size: size).intersection(back.bounds(CGRect(origin: .zero, size: top.size)))
     }
 
     func canCapture(_ e: Element) -> Bool { !protects(around: e) && !protects(inside: e) }
@@ -343,6 +357,7 @@ extension Screen {
                 inner.t = Affine.translation(Double(rect.minX), Double(rect.minY)).then(canvas.t)
                 let root: Element = child.runtime.root, look = child.painter.look(root), bounds = CGRect(origin: .zero, size: rect.size)
                 inner.fill(bounds, child.paintsBackground ? child.background : .clear)
+                child.painter.hold(on: inner)
                 if !look.hidden { child.betweenFrames(holdingRaised: raised.values.contains { $0.screen === child }, holdingContent: lifted.values.contains { $0 === child }) { child.painter.draw(root, look, inner, inner.t.area(bounds)) } }
             }
             return true

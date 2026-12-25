@@ -5,6 +5,7 @@ import LoomCore
 
 extension Screen {
     var allowsPressScaling: Bool { LoomView.allowsPressScaling }
+    var ignoresPointer: Bool { hostingView.map { $0.window == nil || sequence(first: $0 as LoomHostView, next: \.superview).contains { !$0.userInteractionEnabled } } == true }
     func beforePress(_ p: CGPoint) -> CGPoint { hostingView?.placeBeforePress(p) ?? p }
     var hostRow: Element? { hostingView?.accessibilityRow }
     func hostRaises(_ e: Element) -> Bool { hostingView?.raises(e) != false }
@@ -28,6 +29,7 @@ extension Screen {
 #else
 extension Screen {
     var allowsPressScaling: Bool { true }
+    var ignoresPointer: Bool { false }
     var pressedHost: PressedHost? { nil }
     func beforePress(_ p: CGPoint) -> CGPoint { p }
     var hostRow: Element? { nil }

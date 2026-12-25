@@ -110,7 +110,7 @@ extension Screen: LoomViewSurface {
     public var measuresText: Bool { RenderWindows.drawsFrames }
     public var secretTexts: [String: String] { type.secrets }
 
-    public func focusInput(_ element: Element) -> Bool { !element.style.disabled && focus(element, selectAll: false) }
+    public func focusInput(_ element: Element) -> Bool { !element.style.disabled && (element.kind == .timePicker ? focusPicker(element) : focus(element, selectAll: false)) }
 
     public func releasePointerLock() { PointerLock.end(on: self) }
     public var holdsPointer: Bool { PointerLock.holds(self) }
@@ -1127,7 +1127,7 @@ public final class DesktopStage: LoomWindowSystem {
         return CGFloat(loom_host_frame_inset(window.title, Ink(window.root.backgroundColor)?.packed ?? 0))
     }
 
-    private func follow(_ size: CGSize) {
+    public func follow(_ size: CGSize) {
         let content = Self.content(of: size, under: bar)
         guard window.root.frame != content else { return }
         if arranged {
@@ -1179,6 +1179,7 @@ public final class DesktopStage: LoomWindowSystem {
             if let leaving = picture.leaving { drawn[Self.leaving(id)] = leaving }
             return shown.frame
         }
+        let reachable = LoomDocumentModal.accessibilityChildren(of: window.root)
         func part(_ item: Placed) -> LayerPart {
             let frame = paint(item) ?? .zero, leaving = drawn[Self.leaving(item.id)], rounded = item.shape
             var radii = Radii()
@@ -1217,9 +1218,10 @@ public final class DesktopStage: LoomWindowSystem {
                     if surface.isReached == nil { surface.isReached = { [weak view] point in view.map { $0.reachedHit(at: $0.convert(point, to: nil)) != nil } != false } }
                     surface.routesKeys = view.routesKeys
                     surface.routesShortcutKeys = view.routesShortcutKeys
-                    surface.isAccessibilityHidden = view.hidesElementsFromAccessibility
+                    surface.isAccessibilityHidden = view.hidesElementsFromAccessibility || reachable.map { roots in !roots.contains { view.isDescendant(of: $0) } } == true
                     if surface.viewSpeech == nil { surface.viewSpeech = { [weak view] in (view?.accessibilityRole(), view?.accessibilityLabel()) } }
                     surface.isSecret = view.isInSecureTextField
+                    surface.slid = Self.slid(view)
                     hosted[id] = surface
                     let planes = raising[ObjectIdentifier(view)]
                     surface.painter.holdRaised(planes != nil, over: planes ?? [])
@@ -1301,7 +1303,7 @@ public final class DesktopStage: LoomWindowSystem {
     private static func scaled(_ rect: CGRect, _ scale: CGSize) -> CGRect { CGRect(x: rect.minX * scale.width, y: rect.minY * scale.height, width: rect.width * scale.width, height: rect.height * scale.height) }
 
     private func collect(_ view: LoomHostView, at origin: CGPoint, scale outer: CGSize = CGSize(width: 1, height: 1), clip: CGRect, rounding: Rounding = Rounding(), opacity: Double, into placed: inout [Placed]) {
-        let frame = Self.scaled(view.shownFrame, outer).offsetBy(dx: origin.x, dy: origin.y), opacity = opacity * view.shownOpacity
+        let frame = Self.scaled(view.shownFrame, outer).offsetBy(dx: origin.x, dy: origin.y), opacity = opacity * (view.isAppearing ? max(view.shownOpacity, 0.0019) : view.shownOpacity)
         let grown = view.shownScale, scale = CGSize(width: outer.width * grown.width, height: outer.height * grown.height)
         guard !view.isHidden, opacity > 0 else { return }
         let content = view.shownContent.map { Self.scaled($0, scale).offsetBy(dx: frame.minX, dy: frame.minY) }, whole = content ?? frame, ground = content == nil ? nil : frame
@@ -1388,6 +1390,13 @@ public final class DesktopStage: LoomWindowSystem {
             inPlace[ObjectIdentifier(document), default: []].append((element, parts))
         }
         return standing
+    }
+
+    private static func slid(_ view: LoomHostView) -> CGPoint {
+        sequence(first: view, next: \.superview).reduce(into: CGPoint.zero) { sum, view in
+            guard let slid = view.slid ?? view.comingSlide else { return }
+            sum = CGPoint(x: sum.x + slid.x, y: sum.y + slid.y)
+        }
     }
 
     private static func isSunk(_ view: LoomHostView) -> Bool { (view.layer?.zPosition ?? 0) < 0 }
@@ -1535,7 +1544,7 @@ public final class DesktopStage: LoomWindowSystem {
             return
         }
         let frame = Self.scaled(layer.shownFrame, outer).offsetBy(dx: origin.x, dy: origin.y), opacity = opacity * layer.shownOpacity
-        guard !layer.isHidden, opacity > 0 else { return }
+        guard !layer.isHidden, opacity > 1.0 / 510 else { return }
         let scale = CGSize(width: outer.width * layer.shownScale.width, height: outer.height * layer.shownScale.height), dust = (layer as? LoomDustLayer).flatMap { $0.words.isEmpty ? nil : $0 }, picture = dust != nil ? nil : layer.paintedPicture.map { (image: $0.image, frame: Self.scaled($0.frame, scale), tint: $0.tint) }
         let first = placed.count
         defer { if let mask { Self.cover(from: first, of: &placed, with: mask, on: layer, at: frame.origin, scale: scale) } }
@@ -1617,7 +1626,8 @@ public final class DesktopStage: LoomWindowSystem {
         return event
     }
 
-    private var offersInput: Bool { window.focusTarget is LoomView && !isTyping && RenderWindows.current.screen === screen && !screen.showsMenu }
+    public var asksFocusedViewFirst = true
+    private var offersInput: Bool { asksFocusedViewFirst && window.focusTarget is LoomView && !isTyping && RenderWindows.current.screen === screen && !screen.showsMenu }
 
     public func offersKey(_ name: String, modifiers: UInt32) -> Bool {
         guard modifiers & 30 == 0, offersInput, let event = key(.keyDown, name, modifiers: modifiers) else { return false }

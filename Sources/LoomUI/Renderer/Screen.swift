@@ -204,6 +204,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private weak var secondaryChild: Screen?
     weak var draggedChild: Screen?
     public private(set) var placement = Affine()
+    var slid = CGPoint.zero
     public var keyScreen: (() -> Screen?)?
     public var turnsSection: (() -> Bool)?
     public var hasKeyboard = { true }
@@ -1131,7 +1132,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if layer?.presented == nil, let child = layer?.screen ?? lifted[source] ?? nested[source], child.isReached?(child.local(p)) == false { return false }
         if let layer { return !passed.contains { $0 === layer.screen } && (layer.presented.map { $0.isForeground && $0.takes(p) } ?? layer.screen.takesRaised(layer.screen.local(p), in: layer.plane)) }
         if let child = lifted[source] { return !passed.contains { $0 === child } && child.takesOverSunk(child.local(p)) }
-        guard let child = nested[source], !passed.contains(where: { $0 === child }) else { return false }
+        guard let child = nested[source], !child.ignoresPointer, !passed.contains(where: { $0 === child }) else { return false }
         return !child.passesThroughNonInteractive || child.hit(child.local(p), Self.interactive) != nil || child.child(child.local(p)) != nil
     }
 
@@ -3828,6 +3829,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         loom_host_redraw()
     }
 
+    func focusPicker(_ e: Element) -> Bool {
+        if painter.timeEntry?.element !== e {
+            blurAll()
+            focus(e, field: 0)
+        }
+        return true
+    }
+
     private func focusField(_ id: String, selectAll: Bool) -> Bool {
         var found: Element?
         forEachVisibleField(pickers: true) { e in
@@ -3836,9 +3845,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard let found, hasKeyboard() else { return false }
         unrevealed = found
         if found.kind == .timePicker {
-            if painter.timeEntry?.element !== found { blurAll() }
-            focus(found, field: 0)
-            return true
+            return focusPicker(found)
         }
         if selectAll, painter.field?.element === found { _ = painter.field?.sync() }
         return focus(found, selectAll: selectAll)
