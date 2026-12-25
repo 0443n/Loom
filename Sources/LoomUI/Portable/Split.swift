@@ -922,6 +922,59 @@ extension LoomSplit {
             host.trailingContainer.removeFromSuperview()
         }
     }
+
+    final class Host {
+        let trailingContainer = LoomPlatformView(frame: .zero)
+        var explicitRightToLeft: Bool?
+        var endResize: (() -> Void)?
+
+        func endHandleLiveResize() {
+            let end = endResize
+            endResize = nil
+            end?()
+        }
+
+        static func layout(_ view: LoomPlatformView) { view.layoutSubtreeIfNeeded() }
+    }
+
+    var rightToLeft: Bool { host.explicitRightToLeft ?? LoomView.interfaceRightToLeft }
+
+    public var isHidden: Bool {
+        get { view.isHidden }
+        set { view.isHidden = newValue }
+    }
+
+    public func layoutSubtreeIfNeeded() {
+        view.layoutSubtreeIfNeeded()
+    }
+
+    var window: LoomPlatformWindow? { view.window }
+
+    func configureHost(corner: CGFloat) {
+        view.adoptLayer(true)
+        view.backgroundToken = "clear"
+        view.showOverflow()
+        view.autoresizesSubviews = false
+        view.autoresizingMask = [.width, .height]
+        view.acceptsFocus = false
+        view.nativesFollowPaintOrder = true
+        host.trailingContainer.adoptLayer(true)
+        host.roundTrailing(corner)
+        host.trailingContainer.smoothCorners()
+        host.trailingContainer.autoresizingMask = [.minXMargin, .height]
+        configurePlatformHost()
+    }
+
+    func hoverCursor(at point: CGPoint) -> LoomSplitCursor? {
+        guard inHandle(point), delegate?.splitViewIsCanMinimisize() == true else { return nil }
+        return resizeCursor
+    }
+
+    var animationsVisible: Bool {
+        SplitInteractionPolicy.visible(clock: clockNow != nil, window: window, assumed: LoomFrameClock.assumeVisible,
+                                       showing: Host.isShowing, minimized: { $0.isMiniaturized },
+                                       hidden: view.isHiddenOrHasHiddenAncestor, empty: bounds.isEmpty)
+    }
 }
 
 #if DEBUG

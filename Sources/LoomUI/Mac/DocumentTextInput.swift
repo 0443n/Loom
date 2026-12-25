@@ -537,100 +537,65 @@ public extension LoomSplitSidebarSide {
 
 public typealias LoomSplitCursor = NSCursor
 
-extension LoomSplit {
-    final class Host {
-        let trailingContainer = NSView(frame: .zero)
-        var explicitLayoutDirection: NSUserInterfaceLayoutDirection?
-        private var handleLiveResize: [WeakLiveResizeView]?
-
-        private struct WeakLiveResizeView {
-            weak var view: LoomView?
-        }
-
-        func beginHandleLiveResize(in view: LoomView) {
-            guard handleLiveResize == nil, view.window?.inLiveResize != true else { return }
-            var views: [WeakLiveResizeView] = []
-            func collect(_ parent: NSView) {
-                for subview in parent.subviews {
-                    if let loom = subview as? LoomView { views.append(WeakLiveResizeView(view: loom)) }
-                    collect(subview)
-                }
-            }
-            collect(view)
-            handleLiveResize = views
-            for entry in views { entry.view?.viewWillStartLiveResize() }
-        }
-
-        func endHandleLiveResize() {
-            guard let views = handleLiveResize else { return }
-            handleLiveResize = nil
-            for entry in views { entry.view?.viewDidEndLiveResize() }
-        }
-
-        static let leftCursor = NSCursor.resizeLeft, rightCursor = NSCursor.resizeRight
-        static var reducesMotion: Bool { LoomAccessibilityDisplay.reduceMotion() }
-
-        static func position(_ view: NSView) -> CGPoint? { view.layer?.position }
-        static func movingPosition(_ view: NSView) -> CGPoint? { view.layer?.presentation()?.position }
-        static func layout(_ view: NSView) { view.layoutSubtreeIfNeeded() }
-        func roundTrailing(_ radius: CGFloat) { trailingContainer.layer?.cornerRadius = radius }
-
-        func slide(_ view: NSView, from previous: CGPoint, _ metrics: LoomRecord) {
-            guard let layer = view.layer else { return }
-            guard layer.position != previous else {
-                layer.removeAnimation(forKey: "loomSidebarSide")
-                return
-            }
-            let motion = CABasicAnimation(keyPath: "position")
-            motion.fromValue = NSValue(point: previous)
-            motion.toValue = NSValue(point: layer.position)
-            motion.duration = metrics.dimension("slide")
-            motion.timingFunction = CAMediaTimingFunction(name: .init(rawValue: metrics.layoutName("sidebarCurve")))
-            layer.add(motion, forKey: "loomSidebarSide")
-        }
+extension LoomSplit.Host {
+    private struct WeakLiveResizeView {
+        weak var view: LoomView?
     }
 
+    func beginHandleLiveResize(in view: LoomView) {
+        guard endResize == nil, view.window?.inLiveResize != true else { return }
+        var views: [WeakLiveResizeView] = []
+        func collect(_ parent: NSView) {
+            for subview in parent.subviews {
+                if let loom = subview as? LoomView { views.append(WeakLiveResizeView(view: loom)) }
+                collect(subview)
+            }
+        }
+        collect(view)
+        endResize = {
+            for entry in views { entry.view?.viewDidEndLiveResize() }
+        }
+        for entry in views { entry.view?.viewWillStartLiveResize() }
+    }
+
+    static let leftCursor = NSCursor.resizeLeft, rightCursor = NSCursor.resizeRight
+    static var reducesMotion: Bool { LoomAccessibilityDisplay.reduceMotion() }
+
+    static func position(_ view: NSView) -> CGPoint? { view.layer?.position }
+    static func movingPosition(_ view: NSView) -> CGPoint? { view.layer?.presentation()?.position }
+    static func isShowing(_ window: NSWindow) -> Bool { window.occlusionState.contains(.visible) }
+    func roundTrailing(_ radius: CGFloat) { trailingContainer.layer?.cornerRadius = radius }
+
+    func slide(_ view: NSView, from previous: CGPoint, _ metrics: LoomRecord) {
+        guard let layer = view.layer else { return }
+        guard layer.position != previous else {
+            layer.removeAnimation(forKey: "loomSidebarSide")
+            return
+        }
+        let motion = CABasicAnimation(keyPath: "position")
+        motion.fromValue = NSValue(point: previous)
+        motion.toValue = NSValue(point: layer.position)
+        motion.duration = metrics.dimension("slide")
+        motion.timingFunction = CAMediaTimingFunction(name: .init(rawValue: metrics.layoutName("sidebarCurve")))
+        layer.add(motion, forKey: "loomSidebarSide")
+    }
+}
+
+extension LoomSplit {
     public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
-        get { host.explicitLayoutDirection ?? (LoomView.interfaceRightToLeft ? .rightToLeft : .leftToRight) }
+        get { rightToLeft ? .rightToLeft : .leftToRight }
         set {
-            host.explicitLayoutDirection = newValue
+            host.explicitRightToLeft = newValue == .rightToLeft
             needsLayout = true
         }
     }
 
-    var rightToLeft: Bool { userInterfaceLayoutDirection == .rightToLeft }
-
-    public var isHidden: Bool {
-        get { view.isHidden }
-        set { view.isHidden = newValue }
-    }
-
-    public func layoutSubtreeIfNeeded() {
-        view.layoutSubtreeIfNeeded()
-    }
-
-    var window: NSWindow? { view.window }
-
-    func configureHost(corner: CGFloat) {
-        view.wantsLayer = true
-        view.backgroundToken = "clear"
-        view.layer?.masksToBounds = false
-        view.autoresizesSubviews = false
-        view.autoresizingMask = [.width, .height]
+    func configurePlatformHost() {
         view.userInterfaceLayoutDirection = .leftToRight
-        view.acceptsFocus = false
-        view.nativesFollowPaintOrder = true
         view.pointerCursor = { [weak self] point in self?.hoverCursor(at: point) }
         view.firstMouse = { [weak self] event in self?.acceptsFirstMouse(for: event) ?? false }
         view.hostAccessibilityChildren = { [weak self] fallback in self?.accessibilityChildren() ?? fallback() }
-        let trailingContainer = host.trailingContainer
-        trailingContainer.wantsLayer = true
-        trailingContainer.layer?.cornerRadius = corner
-        if #available(macOS 10.15, *) {
-            trailingContainer.layer?.cornerCurve = .continuous
-        }
-        trailingContainer.layer?.masksToBounds = true
-        trailingContainer.autoresizingMask = [.minXMargin, .height]
+        host.trailingContainer.clipsContent(true)
     }
 
     private func accessibilityChildren() -> [Any]? {
@@ -650,160 +615,64 @@ extension LoomSplit {
     }
 
     func showResizeCursor() { resizeCursor.set() }
+}
 
-    private func hoverCursor(at point: NSPoint) -> NSCursor? {
-        guard inHandle(point), delegate?.splitViewIsCanMinimisize() == true else { return nil }
-        return resizeCursor
+extension LoomSections.Host {
+    func stop(_ index: Int) {
+        contents[index]?.layer?.removeAnimation(forKey: "position")
     }
 
-    var animationsVisible: Bool {
-        SplitInteractionPolicy.visible(clock: clockNow != nil, window: window, assumed: LoomFrameClock.assumeVisible,
-                                       showing: { $0.occlusionState.contains(.visible) }, minimized: { $0.isMiniaturized },
-                                       hidden: view.isHiddenOrHasHiddenAncestor, empty: bounds.isEmpty)
+    func settlingX(_ index: Int) -> CGFloat? {
+        guard let layer = contents[index]?.layer, layer.animation(forKey: "position") != nil else { return nil }
+        return layer.presentation()?.frame.minX
+    }
+
+    func move(_ index: Int, to origin: CGPoint, completion: ((Bool) -> Void)? = nil) {
+        guard let content = contents[index] else { return }
+        var from = content.frame.origin
+        if let layer = content.layer, layer.animation(forKey: "position") != nil, let p = layer.presentation() { from = p.frame.origin }
+        content.layer?.removeAnimation(forKey: "position")
+        content.setFrameOrigin(origin)
+        guard from != origin, let layer = content.layer else { completion?(true); return }
+        layer.add(Self.spring(from: from, to: origin, delegate: completion.map(LoomAnimationCompletion.init)), forKey: "position")
+    }
+
+    func preservePositionAnimation(from previous: NSView?, to content: NSView, placement: SectionPages.Placement) {
+        if let running = previous?.layer?.animation(forKey: "position"),
+           LoomSectionsPlan.shouldPreserveRunningAnimation(isDetached: placement == .detached, hasRunningAnimation: true),
+           let layer = content.layer {
+            layer.add(running, forKey: "position")
+        }
+    }
+
+    private static func spring(from: CGPoint, to: CGPoint, delegate: CAAnimationDelegate?) -> CASpringAnimation {
+        let a = CASpringAnimation(keyPath: "position")
+        a.mass = 3
+        a.stiffness = 1000
+        a.damping = 500
+        a.initialVelocity = 0
+        a.duration = 0.5
+        a.timingFunction = CAMediaTimingFunction(name: .linear)
+        a.fromValue = NSValue(point: from)
+        a.toValue = NSValue(point: to)
+        a.isRemovedOnCompletion = true
+        a.fillMode = .forwards
+        a.speed = Float(a.duration / LoomSections.settleDuration)
+        a.delegate = delegate
+        return a
     }
 }
 
 extension LoomSections {
-    private final class Slot: LoomHostFramedControl {
-        let view: NSView
-
-        init(_ view: NSView) {
-            self.view = view
-        }
-
-        func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
-    }
-
-    final class Host {
-        var contents: [NSView?]
-        var explicitLayoutDirection: NSUserInterfaceLayoutDirection?
-
-        init(_ contents: [NSView?]) {
-            self.contents = contents
-        }
-
-        func hasContent(_ index: Int) -> Bool { contents[index] != nil }
-
-        func slot(_ index: Int) -> LoomNativeControl? { contents[index].map(Slot.init) }
-
-        func mount(_ order: [Int], in view: NSView, update: () -> Void) {
-            let mounted = Set(view.subviews.map(ObjectIdentifier.init))
-            update()
-            let stack = order.compactMap { contents[$0] }.filter { $0.superview === view }
-            for mount in SectionPages.mounts(stack.map { mounted.contains(ObjectIdentifier($0)) }) {
-                view.addSubview(stack[mount.page], positioned: .below, relativeTo: stack[mount.above])
-            }
-        }
-
-        func prepare(_ index: Int, in frame: CGRect, alpha: CGFloat) {
-            contents[index]?.frame = frame
-            contents[index]?.alphaValue = alpha
-        }
-
-        func show(_ index: Int, in frame: CGRect) {
-            guard let content = contents[index] else { return }
-            content.alphaValue = 1
-            if content.frame != frame { content.frame = frame }
-        }
-
-        func stop(_ index: Int) {
-            contents[index]?.layer?.removeAnimation(forKey: "position")
-        }
-
-        func settlingX(_ index: Int) -> CGFloat? {
-            guard let layer = contents[index]?.layer, layer.animation(forKey: "position") != nil else { return nil }
-            return layer.presentation()?.frame.minX
-        }
-
-        func move(_ index: Int, to origin: CGPoint, completion: ((Bool) -> Void)? = nil) {
-            guard let content = contents[index] else { return }
-            var from = content.frame.origin
-            if let layer = content.layer, layer.animation(forKey: "position") != nil, let p = layer.presentation() { from = p.frame.origin }
-            content.layer?.removeAnimation(forKey: "position")
-            content.setFrameOrigin(origin)
-            guard from != origin, let layer = content.layer else { completion?(true); return }
-            layer.add(Self.spring(from: from, to: origin, delegate: completion.map(LoomAnimationCompletion.init)), forKey: "position")
-        }
-
-        private static func spring(from: CGPoint, to: CGPoint, delegate: CAAnimationDelegate?) -> CASpringAnimation {
-            let a = CASpringAnimation(keyPath: "position")
-            a.mass = 3
-            a.stiffness = 1000
-            a.damping = 500
-            a.initialVelocity = 0
-            a.duration = 0.5
-            a.timingFunction = CAMediaTimingFunction(name: .linear)
-            a.fromValue = NSValue(point: from)
-            a.toValue = NSValue(point: to)
-            a.isRemovedOnCompletion = true
-            a.fillMode = .forwards
-            a.speed = Float(a.duration / settleDuration)
-            a.delegate = delegate
-            return a
-        }
-    }
-
-    public convenience init(frame: NSRect, pages: [NSView], selected: Int = 0) {
-        precondition(!pages.isEmpty)
-        self.init(frame: frame, host: Host(pages), selected: selected, hostsContent: false)
-    }
-
-    public convenience init(frame: NSRect, count: Int, selected: Int = 0) {
-        self.init(frame: frame, host: Host(Array(repeating: nil, count: LoomSectionsPlan.clampedPageCount(count))), selected: selected, hostsContent: true)
-    }
-
-    public static func hosting(_ view: NSView) -> LoomSections? {
-        LoomView.liveSections.live.first { $0.view === view }
-    }
-
     public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
-        get { host.explicitLayoutDirection ?? (LoomView.interfaceRightToLeft ? .rightToLeft : .leftToRight) }
+        get { rightToLeft ? .rightToLeft : .leftToRight }
         set {
-            host.explicitLayoutDirection = newValue
+            host.explicitRightToLeft = newValue == .rightToLeft
             view.needsLayout = true
         }
     }
 
-    var rightToLeft: Bool { userInterfaceLayoutDirection == .rightToLeft }
-
-    var isInWindow: Bool { view.window != nil }
-
-    func isOwnWindow(_ window: LoomHostWindow?) -> Bool { window === view.window }
-
-    func pointInView(_ point: CGPoint?) -> CGPoint? {
-        guard let window = view.window else { return nil }
-        return view.convert(point ?? window.mouseLocationOutsideOfEventStream, from: nil)
-    }
-
-    public func content(at index: Int) -> NSView? {
-        guard host.contents.indices.contains(index) else { return nil }
-        return host.contents[index]
-    }
-
-    public func setContent(_ content: NSView?, at index: Int) {
-        guard hostsContent, host.contents.indices.contains(index) else { return }
-        let previous = host.contents[index]
-        guard previous !== content else { return }
-        host.contents[index] = content
-        contentChanged(at: index) { placement in
-            guard let content else { return }
-            content.removeFromSuperview()
-            content.frame = placement == .page ? pageFrame(index) : NSRect(origin: .zero, size: bounds.size)
-            content.alphaValue = LoomSectionsPlan.contentAlpha(isParked: placement == .parked)
-            if let running = previous?.layer?.animation(forKey: "position"),
-               LoomSectionsPlan.shouldPreserveRunningAnimation(isDetached: placement == .detached, hasRunningAnimation: true),
-               let layer = content.layer {
-                layer.add(running, forKey: "position")
-            }
-        }
-    }
-
-    func configureHost() {
-        view.wantsLayer = true
-        view.backgroundToken = "clear"
-        view.layer?.masksToBounds = false
-        view.autoresizesSubviews = false
-        view.acceptsFocus = false
+    func configurePlatformHost() {
         view.hostHitTest = { [weak self] point, fallback in self?.hitTest(point, fallback) ?? fallback() }
         view.hostAccessibilityChildren = { [weak self] fallback in self?.accessibilityChildren() ?? fallback() }
         guard hostsContent else { return }

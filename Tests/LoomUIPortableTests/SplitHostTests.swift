@@ -141,5 +141,64 @@ final class SplitHostTests: XCTestCase {
         XCTAssertNil(info.splitPaneView.superview)
         XCTAssertEqual(info.events, ["shown", "hidden"])
     }
+
+    func testSplitHiddenHoverCursorAndVisibilityFollowHostState() {
+        let columns = Columns(width: 1000), split = columns.split
+        XCTAssertEqual(split.hoverCursor(at: CGPoint(x: 300, y: 100)), "resizeLeft")
+        XCTAssertNil(split.hoverCursor(at: CGPoint(x: 500, y: 100)))
+        XCTAssertTrue(split.animationsVisible)
+        split.isHidden = true
+        XCTAssertTrue(split.view.isHidden)
+        XCTAssertFalse(split.animationsVisible)
+        split.isHidden = false
+        XCTAssertFalse(split.view.isHidden)
+        XCTAssertTrue(split.animationsVisible)
+    }
+
+    func testSectionsHostsPagesMountsAndReplacesContent() {
+        let window = LoomViewWindow(size: CGSize(width: 400, height: 300))
+        let sections = LoomSections(frame: window.root.bounds, count: 3, selected: 0)
+        XCTAssertTrue(LoomSections.hosting(sections.view) === sections)
+        XCTAssertEqual(sections.count, 3)
+        XCTAssertNil(sections.content(at: 0))
+        XCTAssertNil(sections.content(at: 9))
+        XCTAssertFalse(sections.isInWindow)
+        XCTAssertFalse(sections.isOwnWindow(window))
+        window.root.addSubview(sections.view)
+        XCTAssertTrue(sections.isInWindow)
+        XCTAssertTrue(sections.isOwnWindow(window))
+        XCTAssertFalse(sections.isOwnWindow(nil))
+        XCTAssertEqual(sections.pointInView(CGPoint(x: 20, y: 30)), CGPoint(x: 20, y: 30))
+
+        let first = LoomHostView(frame: .zero), second = LoomHostView(frame: .zero), replacement = LoomHostView(frame: .zero)
+        sections.setContent(first, at: 0)
+        sections.setContent(second, at: 1)
+        XCTAssertTrue(sections.content(at: 0) === first)
+        XCTAssertTrue(first.superview === sections.view)
+        XCTAssertEqual(first.frame, window.root.bounds)
+        XCTAssertEqual(first.alphaValue, 1)
+        XCTAssertTrue(sections.host.hasContent(0))
+        XCTAssertNotNil(sections.host.slot(0))
+        XCTAssertNil(sections.host.slot(2))
+
+        sections.select(1, animated: false)
+        XCTAssertEqual(sections.selectedIndex, 1)
+        XCTAssertTrue(second.superview === sections.view)
+        XCTAssertNil(first.superview)
+
+        sections.setContent(replacement, at: 1)
+        XCTAssertTrue(sections.content(at: 1) === replacement)
+        XCTAssertTrue(replacement.superview === sections.view)
+        XCTAssertNil(second.superview)
+
+        let fixed0 = LoomHostView(frame: .zero), fixed1 = LoomHostView(frame: .zero)
+        let fixed = LoomSections(frame: window.root.bounds, pages: [fixed0, fixed1], selected: 0)
+        XCTAssertTrue(fixed0.superview === fixed.view)
+        fixed.setContent(LoomHostView(frame: .zero), at: 0)
+        XCTAssertTrue(fixed.content(at: 0) === fixed0)
+        fixed.host.explicitRightToLeft = true
+        XCTAssertTrue(fixed.rightToLeft)
+        XCTAssertEqual(fixed.pageFrame(1).minX, -400)
+    }
 }
 #endif
