@@ -7,12 +7,14 @@ public final class LoomNativeSlotRegistry {
         var control: LoomNativeControl?
         var host: LoomHost?
         var frame = CGRect.zero
+        private(set) var isAdopted = false
         private var playing: Bool? = false
 
         init(_ element: Element) { self.element = element }
 
         func adopt(_ control: LoomNativeControl) {
             self.control = control
+            isAdopted = true
             playing = nil
         }
 
@@ -37,6 +39,8 @@ public final class LoomNativeSlotRegistry {
     private let attach: (LoomHost, LoomHost) -> Void
     private let onChange: (Element, Value) -> Void
     var onPlaybackEvent: ((Element, Value) -> Void)?
+    var onPlace: ((_ element: Element, _ control: LoomNativeControl, _ frame: CGRect, _ created: Bool) -> Void)?
+    var animates = false
     private var slots: [ObjectIdentifier: Slot] = [:]
     private var owners: [ObjectIdentifier: Slot] = [:]
     private var adopted: [String: LoomNativeControl] = [:]
@@ -58,7 +62,7 @@ public final class LoomNativeSlotRegistry {
     public func mount(_ element: Element, frame: CGRect, theme: LoomTheme, animated: Bool = false) -> LoomNativeControl? {
         guard let parent else { return nil }
         let id = ObjectIdentifier(element)
-        let existing = slots[id]
+        let existing = slots[id], known = existing?.host
         let slot = existing ?? Slot(element)
         slot.frame = frame
         if existing == nil {
@@ -74,9 +78,9 @@ public final class LoomNativeSlotRegistry {
             if slot.control == nil, slots[id] === slot { slots.removeValue(forKey: id) }
         }
         guard let control = slot.control, synchronizeHost(of: slot, id: id, in: parent) else { return nil }
-        control.update(element, theme: theme, animated: existing != nil && animated)
+        control.update(element, theme: theme, animated: existing != nil && (animated || animates))
         guard synchronizeHost(of: slot, id: id, in: parent) else { return nil }
-        return place(slot, id: id)
+        return place(slot, id: id, created: slot.host !== known)
     }
 
     func isPlaced(_ element: Element, at frame: CGRect) -> Bool { slots[ObjectIdentifier(element)].map { $0.frame == frame } ?? true }
@@ -85,10 +89,10 @@ public final class LoomNativeSlotRegistry {
         let id = ObjectIdentifier(element)
         guard let slot = slots[id], slot.frame != frame else { return }
         slot.frame = frame
-        _ = place(slot, id: id)
+        _ = place(slot, id: id, created: false)
     }
 
-    private func place(_ slot: Slot, id: ObjectIdentifier) -> LoomNativeControl? {
+    private func place(_ slot: Slot, id: ObjectIdentifier, created: Bool) -> LoomNativeControl? {
         guard let control = slot.control, let host = slot.host else { return nil }
         let requested = slot.frame
         let placement = control.frame(for: requested)
@@ -97,7 +101,7 @@ public final class LoomNativeSlotRegistry {
         if let framed = control as? LoomHostFramedControl {
             framed.slotChanged(placement)
         } else if host.frame != placement {
-            host.frame = placement
+            if let onPlace { onPlace(slot.element, control, placement, created) } else { host.frame = placement }
         }
         return slots[id] === slot && slot.host === host && control.mountHost === host ? control : nil
     }
@@ -167,6 +171,13 @@ public final class LoomNativeSlotRegistry {
         slot.host = nil
         owners.removeValue(forKey: ObjectIdentifier(host))
         return host
+    }
+
+    func wasAdopted(_ element: Element) -> Bool { slots[ObjectIdentifier(element)]?.isAdopted == true }
+
+    func retire(_ element: Element) -> LoomHost? {
+        slots[ObjectIdentifier(element)]?.setPlaying(false)
+        return release(element)
     }
 
     func hitPolicy(for host: LoomHost) -> LoomNativeHitPolicy {

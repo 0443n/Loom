@@ -121,5 +121,24 @@ public extension LoomHostView {
     var contentsFade: LoomContentsFade? { (backing as? LoomViewLayer)?.contentsFade }
 
     var isAnimatingKeyframes: Bool { (backing as? LoomViewLayer)?.keyframes != nil }
+
+    var shownClips: (viewport: CGRect?, rounded: [LoomRoundedClip]) {
+        guard let lag = clipLag, let slid else { return (viewport, roundedClips) }
+        let along = abs(lag.slid.x) > abs(lag.slid.y) ? slid.x / lag.slid.x : slid.y / lag.slid.y, part = along.isFinite ? along : 0
+        return (viewport.map { lag.viewport?.shown($0, part) ?? $0 },
+                lag.rounded.count == roundedClips.count ? zip(roundedClips, lag.rounded).map { $0.moved(to: $1.shown($0.rect, part)) } : [])
+    }
+}
+
+extension LoomHostView {
+    func glide(_ slides: Bool = true, _ move: () -> Void) {
+        let left = shownClips, posed = pose
+        pose = nil
+        move()
+        pose = pose ?? posed
+        guard slides, clipLag == nil, let slid else { return }
+        let page = left.viewport.flatMap { left in viewport.map { LoomClipLag(from: left, to: $0) } }
+        clipLag = (page, left.rounded.count == roundedClips.count ? zip(left.rounded, roundedClips).map { LoomClipLag(from: $0.rect, to: $1.rect) } : [], slid)
+    }
 }
 #endif

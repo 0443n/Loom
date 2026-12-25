@@ -394,26 +394,9 @@ extension LoomSlide {
     }
 }
 
-package struct LoomNativeMotion {
-    private let enter: LoomTransition.Side
-    package let exit: LoomTransition.Side?
-    private let owner: Element
-
-    private init(_ owner: Element) {
-        self.owner = owner
-        let transition = LoomTransition(owner.style.transition)
-        enter = transition.enter
-        exit = transition.exit
-    }
-
-    package static func owner(_ e: Element) -> LoomNativeMotion? { LoomHostedMotion.owner(of: e).map(LoomNativeMotion.init) }
-
-    package var duration: Double { LoomSideMotion.duration(owner.style.animation) }
-
-    package var curve: LoomCurve? { LoomHostedMotion.moveCurve(of: owner) }
-
+extension LoomNativeMotion {
     package func move(_ view: NSView, to frame: CGRect) {
-        Self.animate(view, to: frame, duration: duration, timing: LoomCurve.timingFunction(LoomSideMotion.timing(ofView: owner.style.animationCurve)))
+        Self.animate(view, to: frame, duration: duration, timing: LoomCurve.timingFunction(timing))
     }
 
     fileprivate static func basic(_ keyPath: String, duration: Double, timing: CAMediaTimingFunction) -> CABasicAnimation {

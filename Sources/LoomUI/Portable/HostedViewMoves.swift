@@ -77,6 +77,8 @@ struct LoomHostedEntrance {
         guard created, isCommitted, !isSuppressed, !isQuiet, !holdsStill else { return false }
         return !wasAdopted() && isShown() && !wasLive() && !isShared()
     }
+
+    func leaves(isShown: @autoclosure () -> Bool) -> Bool { isCommitted && !isQuiet && !holdsStill && isShown() }
 }
 
 enum LoomHostedField {

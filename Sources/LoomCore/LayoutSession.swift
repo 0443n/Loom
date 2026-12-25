@@ -21,6 +21,7 @@ public final class LoomLayoutSession {
     let headers: LoomHeaderPins
     public private(set) var rowGeneration = 0
     public private(set) var lastUpdate: TimeInterval = 0
+    package var moveCurve: LoomCurve?
     public var onAnimatedUpdate: ((LoomAnimatedUpdate) -> Void)?
     public var flushed: ((_ result: UpdateResult, _ animation: Double) -> Void)?
     public var structuralAnimation: Double
@@ -172,6 +173,7 @@ public final class LoomLayoutSession {
         leaveOut(fades, of: &places)
         onAnimatedUpdate?(LoomAnimatedUpdate(curve: LoomUpdateChange.curve(asked, duration: change.duration), onlyMoves: asked == nil, places: places,
                                              scrolls: scrolls(leaving: offsets, since: before), fades: fades, lifted: lifted))
+        moveCurve = LoomUpdateChange.curve(asked, duration: change.duration)
     }
 
     private func leaveOut(_ fades: [LoomListFade], of places: inout [(element: Element, frame: CGRect)]) {
