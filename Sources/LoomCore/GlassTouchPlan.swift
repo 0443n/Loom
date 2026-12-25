@@ -106,7 +106,7 @@ public struct LoomGlassStretch: Equatable {
     }
 }
 
-public struct LoomGlassPressSpringParameters {
+public struct LoomGlassPressSpringParameters: Equatable {
     public let mass: CGFloat
     public let stiffness: CGFloat
     public let damping: CGFloat

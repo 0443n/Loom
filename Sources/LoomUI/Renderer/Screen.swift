@@ -1281,7 +1281,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             hover(p, cause: .move, relights: false)
             return loom_host_redraw()
         }
-        if held, painter.tabs?.drag(self, to: p) == true { return loom_host_redraw() }
+        if held, painter.tabs?.drag(to: p, timestamp: tabEventTime) == true { return loom_host_redraw() }
         if dragBody(to: p, held: held) { return loom_host_redraw() }
         if held { legendPress?.move(to: p) }
         if !held { cancelGlass() }
@@ -1492,7 +1492,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func cancelReorder() -> Bool {
         var cancelled = false
         for child in nested.values where child.cancelReorder() { cancelled = true }
-        if painter.tabs?.cancel(self) == true {
+        if painter.tabs?.cancelSelection() == true {
             loom_host_redraw()
             cancelled = true
         }
@@ -1696,7 +1696,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if pressBody(at: p) { return loom_host_redraw() }
         }
         let control = pressTarget(p, Self.takesPressFirst)
-        if control == nil, painter.tabs?.press(self, at: p) == true {
+        if control == nil, painter.tabs?.press(at: p, timestamp: tabEventTime) == true {
             press(at: p)
             return loom_host_redraw()
         }
@@ -1891,7 +1891,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
             click(drag)
         }
-        if button == 0, painter.tabs?.release(self, at: p) == true { return loom_host_redraw() }
+        if button == 0, painter.tabs?.release(at: p) == true { return loom_host_redraw() }
         if button == 0, releaseBody(at: p) {
             hover(p)
             return loom_host_redraw()

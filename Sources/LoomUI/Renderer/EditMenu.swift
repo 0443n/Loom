@@ -180,7 +180,7 @@ extension Screen {
     }
 
     private func cancelTabs() {
-        if painter.tabs?.cancel(self) == true { loom_host_redraw() }
+        if painter.tabs?.cancelSelection() == true { loom_host_redraw() }
         nestedScreens.forEach { $0.cancelTabs() }
     }
 

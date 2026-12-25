@@ -132,6 +132,20 @@ final class TabGroupTests: XCTestCase {
         for (index, name) in ["a", "b", "c", "d"].enumerated() { XCTAssertEqual(drawn[name], CGRect(x: 20 + 4 + 98 * CGFloat(index) + 9, y: 14, width: 80, height: 40)) }
     }
 
+    func testTabsStayInTheirSlotWhileTheirGroupFadesOut() throws {
+        let source = Self.bar.replacingOccurrences(of: "4 + i * 98", with: "i * 90").replacingOccurrences(of: "Rect().frame(width: 98", with: "Image(tabs[i]).frame(width: 80")
+        let screen = try open(source.replacingOccurrences(of: ".disabled(locked)", with: ".transition(\"|fade/1/linear\").disabled(locked)"))
+        screen.runtime.set("shown", .bool(false))
+        screen.frame(size, scale: 2, time: 1)
+        var drawn: [String: CGRect] = [:]
+        screen.painter.art = { name, canvas, rect in
+            drawn[name] = canvas.t.bounds(rect)
+            return true
+        }
+        screen.frame(size, scale: 2, time: 1.5)
+        for (index, name) in ["a", "b", "c", "d"].enumerated() { XCTAssertEqual(drawn[name], CGRect(x: 20 + 4 + 98 * CGFloat(index) + 9, y: 14, width: 80, height: 40)) }
+    }
+
     func testAGroupThatLeavesTakesItsMarkerAlong() throws {
         let screen = try open()
         screen.runtime.set("shown", .bool(false))
