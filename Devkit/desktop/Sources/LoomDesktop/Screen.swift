@@ -1660,6 +1660,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         (drag, pressedSpoiler) = (nil, nil)
         (selecting, selectingText, selectionGrew, clearing) = (false, false, false, false)
         cancelReorder()
+        cancelToggle()
         let scrubbing = scrubState.cancel()
         (painter.scrub, painter.leftPress) = (nil, nil)
         if endsScrub, let scrubbing { runtime.perform(action: scrubbing.action, on: scrubbing.element, arguments: [.string("end"), .null]) }
@@ -2335,14 +2336,14 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func startScrub(_ e: Element) {
-        if let action = scrubState.start(e) {
+        if let action = scrubState.start(e, rowKey: LoomLazyAnchor.rowKey(above: e, in: runtime)) {
             runtime.perform(action: action, on: e, arguments: [.string("start"), .null])
         }
     }
 
     private func finishScrub(at p: CGPoint) {
         painter.scrub = nil
-        switch scrubState.finish(element: drag, isBusy: isBusy, isAttached: { LoomLazyAnchor.isAttached($0, in: runtime) }) {
+        switch scrubState.finish(element: drag, isBusy: isBusy, isAttached: { LoomLazyAnchor.isAttached($0, in: runtime) }, sameRow: { LoomLazyAnchor.rowKey(above: $0, in: runtime) == $1 }) {
         case .none: return
         case let .endOnly(e, action):
             guard fieldIsVisible(e) else { return }
