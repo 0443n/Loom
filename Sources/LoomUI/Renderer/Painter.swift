@@ -928,10 +928,13 @@ public final class Painter {
 
     private func drawLeaving(_ elements: [Element], of host: @autoclosure () -> Element?, _ canvas: Canvas, _ visible: Area) {
         guard !elements.isEmpty else { return }
-        let outer = (goneForeground, drawsGone, isListing), scrolled = strips.count
+        let outer = (goneForeground, drawsGone, isListing, animations.scrolled.carry), scrolled = strips.count
         (goneForeground, drawsGone, isListing) = (host().flatMap(foreground), true, false)
-        for e in elements { draw(e, look(e), canvas, visible, isLeaving: true) }
-        (goneForeground, drawsGone, isListing) = outer
+        for e in elements {
+            animations.scrolled.carry = transitions.carried(before: e)
+            draw(e, look(e), canvas, visible, isLeaving: true)
+        }
+        (goneForeground, drawsGone, isListing, animations.scrolled.carry) = outer
         strips.removeSubrange(scrolled...)
     }
 
@@ -1588,6 +1591,7 @@ public final class Painter {
         followed = session
         animations.holdsStill = { [weak session] in session?.holdsRowContent($0) == true || session?.holdsRowMotion($0) == true }
         session.runtime.willChange = { [weak self] in self?.record($0) }
+        session.onCarriedRows = { [transitions] in transitions.carry($0, by: $1) }
         session.onAnimatedUpdate = { [weak self] update in
             guard let self else { return }
             var parent: Element?, isParentShown = true

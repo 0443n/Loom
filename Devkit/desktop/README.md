@@ -227,7 +227,9 @@ Not kept: old children with glass, media, a 3D scene, particles or a text field.
 
 `.transition(...)` plays every kind, curve, offset and blur with the timing of LoomUI, also with Reduce Motion, and `below` and `lift` give the order that LoomUI gives. A removed view is drawn in its old place, or on its way out, until its exit ends, without taking input or space in the layout.
 
-Not played: views in lazy lists. They appear and go at once. An animated update fades views without a transition, as on the Mac.
+An animated update fades views without a transition, as on the Mac.
+
+In a lazy list or grid, the rows that data adds or removes play. Rows that only scroll into sight, and rows out of sight, do not.
 
 ## Telegram screens
 
