@@ -7,6 +7,7 @@ public struct LoomShownMask: Equatable {
     public var frame: CGRect
     public var radius: CGFloat
     public let isInverted: Bool
+    public var fade: [Double]?
 }
 
 final class LoomLayerKeyframeMask {
@@ -61,7 +62,9 @@ final class LoomLayerKeyframeMask {
 
 public extension SimpleLayer {
     var shownMask: LoomShownMask? {
-        guard let mask, mask.name == LoomKeyframeMirrorSampling.maskName, runs?.pose.transition == nil else { return nil }
+        guard let mask, runs?.pose.transition == nil else { return nil }
+        if let slotFade { return slotFade.shownFade.map { LoomShownMask(frame: slotFade.runFrame, radius: 0, isInverted: false, fade: $0) } }
+        guard mask.name == LoomKeyframeMirrorSampling.maskName else { return nil }
         let ring = mask.borderWidth, outer = mask.runFrame
         let size = CGSize(width: max(0, outer.width - 2 * ring), height: max(0, outer.height - 2 * ring))
         let frame = CGRect(x: outer.midX - size.width / 2, y: outer.midY - size.height / 2, width: size.width, height: size.height)

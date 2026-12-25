@@ -62,7 +62,7 @@ public extension LoomNativeSlot {
     }
 
 #if LOOM_PORTABLE
-    func applySlot(_ element: Element) {}
+    func applySlot(_ element: Element) { LoomSlotSurface.apply(element, to: mountHost) }
 
     func move(to frame: CGRect, curve: LoomCurve?) {
         guard let curve, let view = mountHost.hostView else { return mountHost.frame = frame }

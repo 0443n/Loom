@@ -148,9 +148,10 @@ public extension LoomHostView {
 }
 
 extension LoomHostView {
+    var madeLayer: SimpleLayer? { (self as? LoomLayerView)?.hosted ?? (backing as? LoomViewLayer) }
+
     func stopFollowing() {
-        let known: SimpleLayer? = (self as? LoomLayerView)?.hosted ?? (backing as? LoomViewLayer)
-        for key in [LoomFollowedKeyframes.key, LoomFollowedKeyframes.fadeKey] { known?.removeAnimation(forKey: key) }
+        for key in [LoomFollowedKeyframes.key, LoomFollowedKeyframes.fadeKey] { madeLayer?.removeAnimation(forKey: key) }
     }
 
     func glide(_ slides: Bool = true, _ move: () -> Void) {

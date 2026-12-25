@@ -670,7 +670,7 @@ final class DesktopStage: LoomWindowSystem {
     private static let deepestMask = 3
 
     private static func list(_ views: String, masks depth: Int) -> String {
-        let view = "view\(depth)"
+        let view = "view\(depth)", fade = LoomSlotFade.strengths.map { "\"\(Ink(0, 0, 0, $0).text)\"" }.joined(separator: ", ")
         let mixed = "ZStack(alignment: .topLeading) { Cut(\(view)) }.fillWidth().fillHeight().blend(\(view).blend).opacity(\(view).mix)"
         guard depth > 0 else { return "for \(view) in \(views) key \(view).id { if \(view).blend != nil { \(mixed) } else { Cut(\(view)) } }" }
         func still(_ track: String) -> String { "\(track): [\(view).\(track), \(view).\(track)]" }
@@ -678,8 +678,12 @@ final class DesktopStage: LoomWindowSystem {
         for \(view) in \(views) key \(view).id {
             if \(view).members != nil || \(view).blend != nil {
                 if \(view).members != nil {
-                    ZStack(alignment: .topLeading) {
-                        \(list(view + ".members", masks: depth - 1))
+                    ZStack {
+                        ZStack(alignment: .topLeading) {
+                            \(list(view + ".members", masks: depth - 1))
+                        }.fillWidth().fillHeight().mask {
+                            Rect().fillWidth().fillHeight().gradient(colors: [\(fade)], angle: 90, stops: \(view).fade)
+                        }.mask(\(view).fade == nil ? nil : "content")
                     }.fillWidth().fillHeight().keyframes(\(LoomKeyframes.maskTracks.sorted().map(still).joined(separator: ", ")), maskInvert: \(view).maskInvert).scrub(by: 0).rotation(\(view).turn).offset(x: \(view).shiftX, y: \(view).shiftY)
                 } else {
                     \(mixed)
@@ -857,6 +861,7 @@ final class DesktopStage: LoomWindowSystem {
                 shift = CGPoint(x: (moved.x + shift.x) * side.x + far.x, y: (moved.y + shift.y) * side.y + far.y)
                 if side.x * side.y < 0 { turn = -turn }
                 self.mask?.frame = DesktopStage.mirrored(mask.frame, in: container, side)
+                if side.y < 0 { self.mask?.fade = mask.fade?.reversed().map { 1 - $0 } }
                 for index in members.indices { members[index].settle(in: container, mirror: side, radius: rounded, corners: rounding) }
                 return
             }
@@ -1120,8 +1125,9 @@ final class DesktopStage: LoomWindowSystem {
             func number(_ value: CGFloat) -> Value { .double(Double(value)) }
             if let mask = item.mask {
                 let middle = CGPoint(x: size.width / 2, y: size.height / 2), moved = item.turned(middle)
+                let fade = mask.fade.map { $0.map { Value.double((Double(mask.frame.minY) + $0 * Double(mask.frame.height)) / Double(size.height)) } }
                 return .record(["id": .string(id), "members": .list(item.members.map(record)), "turn": .double(item.turn), "shiftX": number(item.shift.x + moved.x - middle.x), "shiftY": number(item.shift.y + moved.y - middle.y), "maskInvert": .bool(mask.isInverted), "maskRadius": number(mask.radius), "maskWidth": number(mask.frame.width),
-                                "maskHeight": number(mask.frame.height), "maskX": number(mask.frame.midX - size.width / 2), "maskY": number(mask.frame.midY - size.height / 2)])
+                                "maskHeight": number(mask.frame.height), "maskX": number(mask.frame.midX - size.width / 2), "maskY": number(mask.frame.midY - size.height / 2), "fade": fade.map(Value.list) ?? .null])
             }
             var hosts = false, raises = false, pictureFrame = CGRect.zero
             if let frame = paint(item) { pictureFrame = frame }

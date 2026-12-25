@@ -643,7 +643,8 @@ enum LoomLayerRaster {
 }
 
 public extension SimpleLayer {
-    var needsFlattening: Bool { runs?.pose.transition != nil || (mask != nil && stencil == nil && maskCorners == nil) }
+    var needsFlattening: Bool { runs?.pose.transition != nil || (mask != nil && stencil == nil && maskCorners == nil && !isOpenSlot) }
+    private var isOpenSlot: Bool { slotFade.map { $0.shownFade == nil } == true }
 
     var paintedBorder: (image: LoomPixelImage, frame: CGRect)? {
         let width = shownBorderWidth

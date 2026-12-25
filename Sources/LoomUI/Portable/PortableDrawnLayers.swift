@@ -28,15 +28,20 @@ public final class LoomGradientLayer: SimpleLayer {
 
     override var drawsItself: Bool { true }
 
+    var shownLocations: [Double]? {
+        let stops = locations?.map(\.doubleValue)
+        guard case let .numbers(played)? = runs?.pose.plain("locations", over: .numbers(stops ?? [])) else { return stops }
+        return played
+    }
+
     var look: Look {
-        var (colors, stops, start, end) = (colors ?? [], locations?.map(\.doubleValue), startPoint, endPoint)
+        var (colors, start, end) = (colors ?? [], startPoint, endPoint)
         if let pose = runs?.pose {
             if case let .colors(played)? = pose.plain("colors", over: .colors(colors)) { colors = played }
-            if case let .numbers(played)? = pose.plain("locations", over: .numbers(stops ?? [])) { stops = played }
             if case let .point(played)? = pose.plain("startPoint", over: .point(start)) { start = played }
             if case let .point(played)? = pose.plain("endPoint", over: .point(end)) { end = played }
         }
-        return Look(type: type, colors: colors, locations: stops, start: start, end: end, radius: shownCornerRadius, corners: maskedCorners, size: runFrame.size, scale: max(1, contentsScale))
+        return Look(type: type, colors: colors, locations: shownLocations, start: start, end: end, radius: shownCornerRadius, corners: maskedCorners, size: runFrame.size, scale: max(1, contentsScale))
     }
 
     override var drawnContent: (image: LoomPixelImage, frame: CGRect)? {
