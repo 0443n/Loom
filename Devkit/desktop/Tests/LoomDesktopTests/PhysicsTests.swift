@@ -4,6 +4,7 @@
 @testable import LoomUI
 import LoomCompiler
 import LoomCore
+import LoomNavigation
 import XCTest
 
 final class PhysicsTests: XCTestCase {
@@ -602,9 +603,14 @@ final class PhysicsTests: XCTestCase {
     }
 
     func testAGameGoesOnWhenItsWindowComesBack() throws {
+        DesktopStage.install()
+        defer {
+            LoomView.makeSurface = nil
+            LoomHostMotion.onNeedsFrame = nil
+        }
         let view = LoomView(document: try LoomCompiler.compile("""
         Physics(continuous: true, gravity: [0, 0], bounds: true) {
-            Circle().frame(width: 20, height: 20).offset(x: 40, y: 40).body(.dynamic, vx: 60).id("ball")
+            Circle().frame(width: 20, height: 20).offset(x: 40, y: 40).body(.dynamic, velocity: [60, 0]).id("ball")
         }.frame(width: 320, height: 480)
         """), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(origin: .zero, size: size), trust: .user, rendersInitially: false)
         view.effectBudget = .pluginGame
