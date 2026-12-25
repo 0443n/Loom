@@ -437,7 +437,8 @@ mod tests {
             let (x, y) = ((0.5 + dx * cos - dy * sin).clamp(0., 1.), (0.5 + dx * sin + dy * cos).clamp(0., 1.));
             let (mut color, mut total) = ([0.; 3], 0.);
             for ([px, py], [r, g, b, _]) in points {
-                let weight = (0.92 - ((x - px) * (x - px) + (y - py) * (y - py)).sqrt()).max(0.).powi(3);
+                let near = (0.92 - ((x - px) * (x - px) + (y - py) * (y - py)).sqrt()).max(0.);
+                let weight = near * near * near;
                 total += weight;
                 color = [color[0] + weight * r, color[1] + weight * g, color[2] + weight * b];
             }
