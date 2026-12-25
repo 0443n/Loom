@@ -118,6 +118,7 @@ public final class Painter {
     var ripples = Ripples()
     var shakes = Shakes() { didSet { settle() } }
     var pulses = Pulses()
+    var lights = RevealLights()
     let rowMoves = RowMoves()
     private weak var followed: LoomLayoutSession?
     private var exactFrames: Set<String> = []
@@ -322,6 +323,7 @@ public final class Painter {
         ripples.removeSettled(at: time)
         shakes.removeSettled(at: time)
         pulses.removeSettled(at: time)
+        lights.place(at: time)
         rowMoves.removeSettled(at: time)
         animations.match(in: root, leaving: !transitions.isEmpty)
         if !beganAhead {
@@ -849,7 +851,7 @@ public final class Painter {
     }
 
     private func drawOnce(_ e: Element, _ canvas: Canvas, _ visible: Area) {
-        if skipsContainers, showsPlainly(e), !mayHoldCut(e) {
+        if skipsContainers, showsPlainly(e), !mayHoldCut(e), !lights.lie(in: e) {
             listed += 1
             let isListed = isListing
             var parent = e, isInLoop = false
@@ -870,7 +872,10 @@ public final class Painter {
             again(1.0 / 60)
         }
         chains(in: e, canvas)
-        defer { confetti?(e, canvas) }
+        defer {
+            if lights.lie(in: e) { lights.paint(in: e, on: canvas, at: time, again: again) }
+            confetti?(e, canvas)
+        }
         if isCalm, showsPlainly(e), !mayHoldCut(e) {
             for child in e.children {
                 let look = look(child)

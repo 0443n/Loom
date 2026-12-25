@@ -705,7 +705,8 @@ public final class LoomMenuPresenter {
         }
         let child = makeLevel(entry.submenu, screen: screen, parentRow: row, source: entry.source)
         select(level, row)
-        let itemRect = level.content.rect(of: element)
+        let scroll = LoomRevealFlashGeometry.scrollAncestor(element)
+        let itemRect = level.content.rect(of: element).offsetBy(dx: 0, dy: scroll.map { $0.scrollOffset.y - level.content.restingScrollOffset(of: $0) } ?? 0)
         let itemScreen = level.content.screenRect(itemRect)
         let itemSize = CGSize(width: itemRect.width, height: itemRect.height)
         let proposed = LoomMenuPlacement.submenuFrame(item: itemScreen, itemSize: itemSize,

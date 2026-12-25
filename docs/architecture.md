@@ -241,6 +241,7 @@ An app-trusted host can call `LoomView.bindLazyRowResources(to:prepare:retire:)`
 - The element is centred in the viewport minus the bottom inset; a row in the top half, or taller than the viewport, scrolls to the top; the offset is clamped to the content.
 - Within one viewport the scroll is a 0.35 s spring; further away the content starts one viewport from the target and eases in over 0.35 s. A user scroll or a new reveal cancels it.
 - The flash is a layer in the `focus` colour token whose opacity springs to 0.5 and back. Inside a card it is clipped by the card.
+- On Linux and Windows the same plan moves the offset itself, frame by frame. The scroll follows its row when the list changes on the way and still ends on time. With reduced motion, or in a view that is not shown, the offset is set at once and the flash starts at once.
 - `ui.reveal` waits for an id that does not exist yet (data arriving later) and retries after each update on the next run-loop turn, then drops it. A scroll, a new reveal or a new document drops it too:
 
 ```swift

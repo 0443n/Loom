@@ -111,6 +111,7 @@ public protocol LoomViewSurface: AnyObject {
     func resetPointerTransforms()
     func hit(_ point: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)?
     func pulse(_ element: Element, since: TimeInterval)
+    func lightUp(_ light: LoomRevealLight)
 }
 
 public struct LoomSwipeWheelRules {
@@ -314,6 +315,7 @@ public extension LoomViewSurface {
     func isLifted(_ element: Element) -> Bool { false }
     func hit(_ point: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)? { nil }
     func pulse(_ element: Element, since: TimeInterval) {}
+    func lightUp(_ light: LoomRevealLight) {}
 }
 
 public struct LoomViewSurfaceRequest {
