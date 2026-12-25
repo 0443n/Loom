@@ -212,6 +212,40 @@ final class LayerStageTests: XCTestCase {
         return page
     }
 
+    private final class Film: LoomLayerProvider {
+        let layer = SimpleLayer()
+        var nativeContent: LoomHostLayer { layer }
+        func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {}
+    }
+
+    func testAHostedLayerLiesAtThePlaceOfItsElement() throws {
+        let source = """
+        state shift = 0
+        ZStack(alignment: .topLeading) {
+            Rect().fill("#ffffff").frame(width: 400, height: 300)
+            ZStack(alignment: .topLeading) {
+                Media("film").frame(width: 100, height: 80)
+                Rect().fill("#00ff00").frame(width: 20, height: 20).margin(leading: 40, top: 30)
+            }.cornerRadius(30).clip().margin(leading: 100 + shift, top: 50)
+        }
+        """
+        let film = Film(), page = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(origin: .zero, size: size), trust: .app)
+        film.layer.backgroundColor = LoomColor(red: 0, green: 0, blue: 1, alpha: 1)
+        page.hostedLayers = { $0.kind == .media ? film : nil }
+        try show(page)
+        XCTAssertEqual(try colors([(125, 65), (150, 90), (102, 52), (198, 128)]), ["blue", "green", "clear", "clear"])
+        film.layer.backgroundColor = red
+        draw()
+        XCTAssertEqual(try colors([(125, 65), (150, 90)]), ["red", "green"])
+        page.runtime.set("shift", .int(150))
+        page.updateNow()
+        draw()
+        XCTAssertEqual(try colors([(125, 65), (275, 65), (300, 90)]), ["clear", "red", "green"])
+        page.hostedLayers = nil
+        draw()
+        XCTAssertEqual(try colors([(300, 90)]), ["green"])
+    }
+
     func testAMirroredRevealClipsAViewAndItsDocument() throws {
         let frames = LoomKeyframes(values: ["maskWidth": [40, 200], "maskHeight": [40, 160], "maskRadius": [20, 0]], duration: 1, repeatCount: 0, autoreverse: false, delay: 0, timing: .named("linear"))
         let points = [(190, 130), (210, 130), (181, 111), (150, 130), (145, 85), (105, 55)]
