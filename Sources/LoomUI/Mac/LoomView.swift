@@ -848,6 +848,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var media: LoomNativeControlFactory? {
         didSet {
             if media != nil || !childDocuments.isEmpty { renderer.nativeKinds.insert(.media) } else { renderer.nativeKinds.remove(.media) }
+            syncFollowTracking()
             NotificationCenter.default.removeObserver(self, name: LoomMediaData.didChange, object: nil)
             if media != nil || !childDocuments.isEmpty { NotificationCenter.default.addObserver(self, selector: #selector(mediaDataChanged(_:)), name: LoomMediaData.didChange, object: nil) }
             var hasMedia = false
@@ -1173,6 +1174,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func installNativeKinds(_ context: LoomUIContext) {
         let hasMedia = media != nil || !childDocuments.isEmpty
         renderer.nativeKinds = (context.makeNativeControl != nil ? context.nativeControls : []).union(hasMedia ? [.media, .searchField, .tokenField] : [.searchField, .tokenField])
+        syncFollowTracking()
+    }
+
+    private func syncFollowTracking() {
+        let kinds = renderer.nativeKinds
+        renderer.followHub.tracksStamps = !natives.isEmpty || !fields.isEmpty || !mediaContainers.isEmpty || !reusableMedia.isEmpty || !lastLiveNatives.isEmpty
+            || !childDocuments.isEmpty
+            || runtime.document.nodes.contains { $0.kind == .textField || $0.kind == .searchField || $0.kind == .tokenField || $0.kind == .timePicker || $0.kind == .codeField || $0.kind == .keyEntry || $0.kind == .media || kinds.contains($0.kind) }
     }
 
     private func recycleNatives(keepingChildDocuments: Bool = false) {
@@ -1299,6 +1308,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             self.media = media
             renderer.nativeKinds.insert(.media)
         }
+        syncFollowTracking()
         wantsLayer = true
         if contextInk == nil {
             layerUsesCoreImageFilters = true
@@ -5784,7 +5794,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if pacesHostedStartsWhileScrolling { noteHostedScroll(e.scrollOffset) }
         guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
         defer { if !LoomFlights.pending.isEmpty { flushFlights() } }
-        defer { renderer.updatePostponedImages() }
+        var updatedPostponed = false
+        defer { if !updatedPostponed { renderer.updatePostponedImages() } }
         let scrollRuntime = requiresMainThreadHostText ? runtime : nil
         if renderer.tracksHostedGlass { renderer.noteHostedGlassScroll(e) }
         if let s = e.renderObject as? ScrollLayer, s.horizontal, s.revealFrom != nil, s.revealTarget != e.scrollOffset.x { s.cancelReveal() }
@@ -5857,6 +5868,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         } else if glidesRows, !runtime.hasPendingChanges, removed.isEmpty,
                   path.allSatisfy({ $0.0.frame == $0.1 && $0.0.dirty.isEmpty }),
                   realizeGlideRows(e, path: path, removed: &removed) {
+            updatedPostponed = true
             t1 = CACurrentMediaTime()
         } else {
             let offsets = e.kind == .scroll ? [(e, e.scrollOffset.y)] : []
@@ -5882,6 +5894,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             runtime.diagnostics?.onRender?("scroll viewport")
             #endif
             renderer.render(runtime.root, removed: removed, animation: 0)
+            updatedPostponed = true
             renderer.scrollPath = []
             if !interactionHidden.isEmpty { applyInteractionHidden() }
             if inactivePaused { syncInactivePause() }
