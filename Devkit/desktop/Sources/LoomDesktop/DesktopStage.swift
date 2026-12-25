@@ -799,6 +799,11 @@ final class DesktopStage: LoomWindowSystem {
         let inner = view.masksToBounds ? own : clip
         guard !inner.isNull else { return }
         if let container = view as? LoomNativeContainerView { return collect(contentOf: container, in: frame, scale: scale, clip: inner, radius: radius, opacity: opacity, into: &placed) }
+        if let document = view as? LoomView, scale.width > 0, scale.height > 0 {
+            let near = inner.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            let visible = CGRect(x: near.minX / scale.width, y: near.minY / scale.height, width: near.width / scale.width, height: near.height / scale.height)
+            for layer in document.contextPaintLayers(visible: visible) { collect(layer, at: frame.origin, scale: scale, clip: inner, radius: 0, opacity: opacity, into: &placed) }
+        }
         if let view = view as? LoomLayerView { collect(view.hosted, at: frame.origin, scale: scale, clip: inner, radius: 0, opacity: opacity, into: &placed) }
         for child in view.paintedSubviews { collect(child, at: frame.origin, scale: scale, clip: inner, radius: inner.size == child.frame.size ? radius : 0, opacity: opacity, into: &placed) }
         for layer in view.paintedOverlays { collect(layer, at: frame.origin, scale: scale, clip: inner, radius: 0, opacity: opacity, into: &placed) }

@@ -91,7 +91,10 @@ extension HostedText {
 
 extension Painter {
     func draw(_ text: HostedText, _ e: Element, _ c: Canvas, _ inner: CGRect) {
-        let origin = HostedText.origin(of: text.size, e, in: inner), base = palette.ink(e.effectiveForeground, "text")
+        draw(text, at: HostedText.origin(of: text.size, e, in: inner), ink: palette.ink(e.effectiveForeground, "text"), c)
+    }
+
+    func draw(_ text: HostedText, at origin: CGPoint, ink base: Ink, _ c: Canvas) {
         text.draw(on: c, at: origin, type: type, current: base)
         cover(text.spoilers.map { $0.offsetBy(dx: origin.x, dy: origin.y) }, c, text.spoilerInk ?? base)
     }
