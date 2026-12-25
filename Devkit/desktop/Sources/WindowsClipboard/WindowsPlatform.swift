@@ -115,7 +115,7 @@ public final class WindowsPlatform: HostServices {
                                      thumbnails: WindowsFileThumbnails(shell: HostFileThumbnails()), deliver: Self.onMain)
         shell.linkHandler = links
         workspace = shell
-        screens = WindowsScreens()
+        screens = HostDisplays().makeScreens()
         captureProtection = WindowsCaptureProtection(build: ProcessInfo.processInfo.operatingSystemVersion.patchVersion) { loom_shield_window(UInt64($0), $1) }
         filePanels = WindowsFilePanels(driver: HostFileDialogs(), deliver: Self.onMain)
         let previewBus = filePreviews ?? HostFilePreviews(window: { [weak appHost] in appHost?.activeWindowHandle ?? 0 })
@@ -238,7 +238,7 @@ public final class WindowsPlatform: HostServices {
                                        links: program.map { WindowsLinkHandler(executable: $0, registry: HostRegistry()) }, microphone: microphone, address: address,
                                        base: (Platform.current as? WindowsPlatform)?.base ?? Platform.current, isolatedHelpers: ProcessIsolatedBackend(directory: IsolatedHelper.programs))
         Platform.install(platform)
-        (platform.screens as? WindowsScreens)?.follow()
+        HostDisplays.follow()
     }
     #endif
 }
