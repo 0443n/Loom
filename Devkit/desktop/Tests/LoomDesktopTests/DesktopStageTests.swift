@@ -1207,6 +1207,21 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(heard, ["window", "field down field", "window", "field down field", "field l field"])
     }
 
+    func testAPassedKeyReachesTheWindowOnlyOnce() throws {
+        _ = try startList()
+        var heard: [String] = []
+        let monitor = LoomPortableInput.shared.monitor([.keyDown]) { event in
+            heard.append("\(event.keyCode) \(event.eventModifiers.contains(.option)) \(event.isARepeat)")
+            return false
+        }
+        defer { monitor.cancel() }
+        let left = UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: "left")))
+        key(0, left, 4)
+        key(0, left, 4 | 32)
+        key(0, left, 0)
+        XCTAssertEqual(heard, ["123 true false", "123 true true", "123 false false"])
+    }
+
     func testEveryKeyReachesTheHandlersOfTheWindowWithItsModifiers() throws {
         _ = try startList()
         var seen: [String] = []
