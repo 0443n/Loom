@@ -31,6 +31,7 @@ public protocol LoomViewSurface: AnyObject {
     func capturesGesture(_ kind: LoomEventKind, at point: CGPoint) -> Bool
     func deliverGesture(_ event: LoomInputEvent, at point: CGPoint)
     func passEvent()
+    var isComposingText: Bool { get }
     func conceal(_ element: Element, _ hidden: Bool)
     func press(_ element: Element, _ pressed: Bool)
     func openingPressDidPresent()
@@ -182,6 +183,7 @@ public extension LoomViewSurface {
     func capturesGesture(_ kind: LoomEventKind, at point: CGPoint) -> Bool { false }
     func deliverGesture(_ event: LoomInputEvent, at point: CGPoint) {}
     func passEvent() {}
+    var isComposingText: Bool { false }
     func conceal(_ element: Element, _ hidden: Bool) {}
     func press(_ element: Element, _ pressed: Bool) {}
     func openingPressDidPresent() {}

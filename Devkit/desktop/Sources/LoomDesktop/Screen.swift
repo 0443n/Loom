@@ -1662,9 +1662,13 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         swipePress = button == 0 && pressSwipe(p)
         if swipePress { return }
         let keep = keepingFocus ?? preparePress(at: p, button: button)
-        func resign() { if !keep { focus(nil) } }
-        func startPress() {
-            resign()
+        func resign(toText: Bool = false) {
+            guard !keep else { return }
+            focus(nil)
+            if !toText { textHost?.takePointerFocus() }
+        }
+        func startPress(onText: Bool = false) {
+            resign(toText: onText)
             press(at: p)
         }
         if button == 0 { _ = closeSwipes(except: pressedChild) }
@@ -1729,7 +1733,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         pressedTextAction = control == nil ? textActionHit(at: p) : nil
         let selects = select(p, clicks: clicks, extending: modifiers & 1 != 0)
         if !keep { textHost?.pressed(onText: selectingText || selectionGrew, extending: modifiers & 1 != 0) }
-        if selects { return startPress() }
+        if selects { return startPress(onText: true) }
         if control == nil, !selectingText, link(at: p) == nil {
             grab(at: p)
             pressRow(at: p)
@@ -1739,11 +1743,11 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 if painter.field?.element !== field { focus(field) }
                 return press(at: p)
             }
-            startPress()
+            startPress(onText: selectingText)
             return
         }
         if Field.takes(e), !Field.opens(e) { return }
-        if Self.textKeepsPress, selectingText, painter.selection?.element !== e { return startPress() }
+        if Self.textKeepsPress, selectingText, painter.selection?.element !== e { return startPress(onText: true) }
         if e.kind == .colorPicker {
             gesture = nil
             guard !e.style.disabled, let at = self.local(p, in: e) else { return }
@@ -1809,7 +1813,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
             return
         }
-        startPress()
+        startPress(onText: selectingText)
         if e.kind == .slider || e.kind == .stepSlider {
             if e.kind == .stepSlider, !painter.track(e).pressArea.contains(local) { return }
             if LoomSliderStep.isResetClick(clicks: clicks, style: e.style) {
@@ -3717,6 +3721,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func face(_ spec: FontSpec) -> Face { type.palette.face(spec) }
 
     func passEvent() { passed = true }
+
+    var isComposingText: Bool { painter.field?.edit.marked != nil || nested.values.contains(where: \.isComposingText) }
 
     private func handles(_ name: String) -> Bool { (routesKeys || name != "key") && document.handlers.contains { $0.name == name } }
 

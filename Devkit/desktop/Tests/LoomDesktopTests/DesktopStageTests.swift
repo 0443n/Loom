@@ -4649,6 +4649,63 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(focus, [true, false])
     }
 
+    func testAPressFocusesAPlainViewUnlessItDeclines() throws {
+        func plain(_ y: Double) throws -> (view: LoomView, point: CGPoint) {
+            let view = LoomView(document: try LoomCompiler.compile("Rect().fillWidth().fillHeight()"), frame: CGRect(x: 0, y: y, width: 200, height: 40), trust: .app)
+            return (view, CGPoint(x: 100, y: y + 20))
+        }
+        let (view, spot) = try plain(0), (other, place) = try plain(60), (silent, corner) = try plain(120)
+        var heard: [Bool] = [], quiet: [Bool] = []
+        view.onKeyboardFocus = { heard.append($0) }
+        silent.onKeyboardFocus = { quiet.append($0) }
+        silent.acceptsFocus = false
+        try show(view)
+        window.root.addSubview(other)
+        window.root.addSubview(silent)
+        settle()
+        press(spot)
+        press(spot)
+        XCTAssertTrue(window.focusTarget === view)
+        XCTAssertEqual(heard, [true])
+        press(corner)
+        XCTAssertTrue(window.focusTarget === view)
+        XCTAssertEqual(quiet, [])
+        other.preservesPointerFocus = { _ in true }
+        press(place)
+        XCTAssertTrue(window.focusTarget === view)
+        other.preservesPointerFocus = nil
+        press(place)
+        XCTAssertTrue(window.focusTarget === other)
+        XCTAssertEqual(heard, [true, false])
+        press(spot)
+        window.makeFirstResponder(nil)
+        XCTAssertEqual(heard, [true, false, true, false])
+    }
+
+    func testAViewTellsWhenItsFieldHoldsUnfinishedText() throws {
+        let source = "state name = \"\"\nVStack(alignment: .leading, spacing: 0) { TextField(\"Name\", text: $name).frame(width: 200, height: 30).id(\"name\") VStack { Rect().frame(width: 200, height: 200).id(\"spot\") } }"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(origin: .zero, size: size), trust: .app)
+        try show(view)
+        try click("name", in: view)
+        XCTAssertEqual(view.focusedFieldId, "name")
+        XCTAssertFalse(window.focusTarget === view)
+        XCTAssertFalse(view.isComposingText)
+        let surface = try XCTUnwrap(view.surface as? Screen), session = UInt64(try XCTUnwrap(surface.painter.field).session)
+        XCTAssertTrue(surface.imeSetComposingText("に", cursor: 1, session: session))
+        XCTAssertTrue(view.isComposingText)
+        XCTAssertTrue(surface.imeCommitText("日", cursor: 1, session: session))
+        XCTAssertFalse(view.isComposingText)
+        try click("spot", in: view)
+        XCTAssertNil(view.focusedFieldId)
+        XCTAssertTrue(window.focusTarget === view)
+        let editor = LoomTypesetEditor()
+        editor.attach(to: view)
+        editor.mark("に", selecting: NSRange(location: 1, length: 0), replacing: NSRange(location: NSNotFound, length: 0))
+        XCTAssertTrue(view.isComposingText)
+        editor.unmark()
+        XCTAssertFalse(view.isComposingText)
+    }
+
     func testTheFocusFollowsTheTextThatIsSelectedAndTheEditorThatIsPressed() throws {
         let (view, body) = try viewOfSelectableText(LoomUIContext(theme: .light, localize: { $0 })), today = try word("today", of: body, in: view)
         let plain = LoomView(document: try LoomCompiler.compile("Rect().fillWidth().fillHeight()"), frame: CGRect(x: 20, y: 300, width: 200, height: 100), trust: .app)
