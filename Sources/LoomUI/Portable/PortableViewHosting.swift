@@ -112,6 +112,11 @@ public extension LoomView {
     }
 
     func shakeWhole(id: String) { shake(id: id) }
+
+    func pulseFocus(id: String, since: TimeInterval) {
+        updateIfPending()
+        element(id: id).map { surface.pulse($0, since: since) }
+    }
 }
 
 extension LoomView: LoomPendingRevealHost {

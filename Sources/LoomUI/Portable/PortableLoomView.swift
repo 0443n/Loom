@@ -60,7 +60,6 @@ public protocol LoomViewSurface: AnyObject {
     func textStyles(of element: Element) -> [LoomSurfaceTextStyle]
     func textAction(at point: CGPoint) -> (id: String, payload: Value, frame: CGRect, cursor: String)?
     func picture(in area: CGRect, scale: CGFloat) -> LoomPixelImage?
-    var keepsFocus: ((CGPoint) -> Bool)? { get set }
     var pointerCursor: ((CGPoint) -> String?)? { get set }
     func isLifted(_ element: Element) -> Bool
     func textMeasurer(_ theme: LoomTheme) -> TextMeasurer?
@@ -69,6 +68,8 @@ public protocol LoomViewSurface: AnyObject {
     func highlight(_ highlights: [LoomTextHighlight])
     func pointerState(of element: Element) -> LoomPointerState?
     func setPointerRoll(_ roll: Double, reference: String)
+    func hit(_ point: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)?
+    func pulse(_ element: Element, since: TimeInterval)
 }
 
 public struct LoomSurfaceSwipe {
@@ -199,15 +200,13 @@ public extension LoomViewSurface {
     func picture(in area: CGRect, scale: CGFloat) -> LoomPixelImage? { nil }
     func pointerState(of element: Element) -> LoomPointerState? { nil }
     func setPointerRoll(_ roll: Double, reference: String) {}
-    var keepsFocus: ((CGPoint) -> Bool)? {
-        get { nil }
-        set {}
-    }
     var pointerCursor: ((CGPoint) -> String?)? {
         get { nil }
         set {}
     }
     func isLifted(_ element: Element) -> Bool { false }
+    func hit(_ point: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)? { nil }
+    func pulse(_ element: Element, since: TimeInterval) {}
 }
 
 public struct LoomViewSurfaceRequest {
@@ -360,6 +359,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var hostAccessibilityHitTest: ((CGPoint, () -> Any?) -> Any?)?
     public var hostAccessibilityChildren: ((() -> [Any]?) -> [Any]?)?
     public var hostedAccessibilityList: LoomHostedAccessibilityList?
+    public var usesAccessibilityRowProxy: ((Element) -> Bool)?
+    public var accessibilityRowProxyPolicy: (() -> (id: String, includes: Bool, model: AnyObject?))?
     public var scrollerInsets = NSEdgeInsets() { didSet { if !NSEdgeInsetsEqual(scrollerInsets, oldValue) { insetScrollers() } } }
     public var pausesWhenInactive = false { didSet { if pausesWhenInactive != oldValue { followsKeyWindow(); syncHostedPlayback() } } }
     public var inactivePauseRootId: String? { didSet { if inactivePauseRootId != oldValue { syncHostedPlayback() } } }
@@ -419,6 +420,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var tracksPointerDuringDrag = false
     public var onHostPointerMove: ((CGPoint?) -> Void)? { didSet { LoomPointerTracking.follow(self) } }
     var isPointerInside = false
+    public var preservesPointerFocus: ((CGPoint) -> Bool)?
+    public var requiresTopmostPressTarget: ((Element) -> Bool)?
+    public var usesWindowPointerForPressTarget: ((Element) -> Bool)?
     public var nativesFollowPaintOrder = false
     public var structuralAnimation = 0.0 { didSet { adoptHostSettings() } }
     public var mediaMeasure: LoomNativeControlMeasure? {
@@ -700,7 +704,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         let retired = runtime, secrets = retired.secretSlotNames
         var state: [String: Value] = [:]
         for slot in retired.document.state where !secrets.contains(slot.name) { state[slot.name] = retired.value(of: slot.name) }
-        let swipe = surface.allowsSwipe, secretTexts = surface.secretTexts, textRules = surface.textRules
+        let swipe = surface.allowsSwipe, secretTexts = surface.secretTexts, textRules = surface.textRules, cursor = surface.pointerCursor
         retired.stopSources()
         retired.cancelPendingAwaits()
         retired.delegate = nil
@@ -717,6 +721,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         dropScrolling()
         endPaging()
         adoptHostSettings()
+        surface.pointerCursor = cursor
         surface.inputCaptureHint = inputCaptureHint
         surface.textFieldInset = textFieldInset
         surface.allowsSwipe = swipe

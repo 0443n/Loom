@@ -111,6 +111,7 @@ final class Painter {
     var presses = PressScales()
     var ripples = Ripples()
     var shakes = Shakes()
+    var pulses = Pulses()
     let rowMoves = RowMoves()
     private weak var followed: LoomLayoutSession?
     private var exactFrames: Set<String> = []
@@ -278,6 +279,7 @@ final class Painter {
         fades.update(pressed: pressLook, at: time)
         ripples.removeSettled(at: time)
         shakes.removeSettled(at: time)
+        pulses.removeSettled(at: time)
         rowMoves.removeSettled(at: time)
         animations.match(in: root, leaving: !transitions.isEmpty)
         animations.begin(at: time, mediaOffset: mediaOffset, size: size, tracking: followsPointer)
@@ -289,7 +291,7 @@ final class Painter {
         if exact != exactFrames { rows.removeAll() }
         exactFrames = exact
         turn &+= 1
-        isCalm = tilts.isEmpty && cubes.isEmpty && swipes.isEmpty && presses.isEmpty && pressed == nil && fades.isEmpty && reorder == nil && textDrag?.isActive != true && tabs?.isEmpty != false && rowPins?.isFollowing != true && poses.isEmpty && rowMoves.isEmpty
+        isCalm = tilts.isEmpty && cubes.isEmpty && swipes.isEmpty && presses.isEmpty && pressed == nil && fades.isEmpty && reorder == nil && textDrag?.isActive != true && tabs?.isEmpty != false && rowPins?.isFollowing != true && poses.isEmpty && rowMoves.isEmpty && pulses.isEmpty
         transitions.begin(root, size: size, scale: scale, at: time, rests: isFixture, order: ordered)
         prepareExternalGlassPresses(in: root)
         replays = reusesRows && isCalm && swells.isEmpty && externalGlassPresses.isEmpty && ripples.isEmpty && shakes.isEmpty && bodies == nil && flights == nil
@@ -748,7 +750,7 @@ final class Painter {
             if side.moving { again(1.0 / 60) }
             guard side.face.shows(turned) else { return }
         }
-        c.alpha *= side?.face.opacity ?? shown?.opacity ?? look.opacity
+        c.alpha *= pulsed(e) ?? side?.face.opacity ?? shown?.opacity ?? look.opacity
         if let entering, entering.children.contains(where: { $0 === e }) { c.alpha *= entering.opacity }
         if let moving { c.alpha *= moving.opacity }
         if replays, moving != nil || frame.origin != e.layerFrame.origin { replays = false }

@@ -3592,17 +3592,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let e = g.element { pressedGlass[ObjectIdentifier(e)] = nil }
     }
 
-    private func windowPointerHit(_ target: Element, in press: WindowPointerPress, at location: CGPoint? = nil) -> (cursor: CGPoint, local: CGPoint)? {
-        guard let pressWindow = press.window, window === pressWindow, !isHiddenOrHasHiddenAncestor,
-              !target.style.disabled, let contentView = pressWindow.contentView else { return nil }
-        let cursor = location ?? pressWindow.mouseLocationOutsideOfEventStream
-        let point = convert(cursor, from: nil)
-        guard visibleRect.contains(point) else { return nil }
-        let contentPoint = contentView.superview?.convert(cursor, from: nil) ?? cursor
-        guard contentView.hitTest(contentPoint) === self, let local = pressedHit(target, at: point) else { return nil }
-        return (cursor, local)
-    }
-
     private func scheduleLongPress(_ e: Element, at p: CGPoint, windowPoint: CGPoint) {
         longPress?.cancel()
         firedLongPress = false
@@ -3614,7 +3603,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             guard let self, let e, self.pressed === e, let action = e.style.onLongPress, !e.style.disabled, !self.isBusy(e),
                   let windowPress, self.windowPointerPress === windowPress, !windowPress.hasDragged else { return }
             if windowPress.checksWindowHit {
-                guard let hit = self.windowPointerHit(e, in: windowPress) else { return }
+                guard let hit = self.windowPointerHit(e, in: windowPress.window) else { return }
                 let radius = LoomPressTravel.longPressTolerance * self.renderer.interfaceScale
                 let tolerance = CGRect(x: hit.cursor.x - radius, y: hit.cursor.y - radius, width: 2 * radius, height: 2 * radius)
                 guard NSPointInRect(windowPoint, tolerance) else { return }
@@ -3938,7 +3927,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         pressed = e
-        windowPointerPress = WindowPointerPress(window: window, start: event.locationInWindow, checksWindowHit: e.style.windowPointerPress || usesWindowPointerForPressTarget?(e) == true)
+        windowPointerPress = WindowPointerPress(window: window, start: event.locationInWindow, checksWindowHit: checksWindowPointer(e))
         setPressed(e, true)
         beginRipple(e, at: p)
         beginGlassPress(e, p)
@@ -4223,7 +4212,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let point: CGPoint?
         if let windowPress, windowPress.checksWindowHit {
             guard !event.modifierFlags.contains(.control) else { return }
-            point = windowPointerHit(e, in: windowPress, at: event.locationInWindow)?.local
+            point = windowPointerHit(e, in: windowPress.window, at: event.locationInWindow)?.local
         } else {
             let release = convert(event.locationInWindow, from: nil)
             point = pressedHit(e, at: release)
@@ -6061,14 +6050,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if acceptsFocus, !pointerDeclinesFocus(at: point), preservesPointerFocus?(point) != true {
             window?.makeFirstResponder(self)
         }
-    }
-
-    private func pressedHit(_ element: Element, at point: CGPoint) -> CGPoint? {
-        if requiresTopmostPressTarget?(element) == true {
-            guard let (target, local) = hit(runtime.root, point, isInteractive), target === element else { return nil }
-            return local
-        }
-        return hit(runtime.root, point, { $0 === element })?.1
     }
 
     public var firstMouse: ((NSEvent?) -> Bool)?

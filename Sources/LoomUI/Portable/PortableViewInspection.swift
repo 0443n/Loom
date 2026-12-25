@@ -45,6 +45,18 @@ public extension LoomHostView {
     var inLiveResize: Bool { isLiveResizing }
 }
 
+@_spi(LoomDesktop) extension LoomView {
+    public var accessibilityRow: Element? {
+        guard trust == .app, let policy = accessibilityRowProxyPolicy?(), policy.includes, policy.model != nil, !policy.id.isEmpty else { return nil }
+        return element(id: policy.id) ?? runtime.realizeRow(withId: policy.id)
+    }
+
+    public func leavesOutAccessibilityRow() -> (Element) -> Bool {
+        guard trust == .app, let policy = accessibilityRowProxyPolicy?(), !policy.includes || policy.model == nil else { return { _ in false } }
+        return { [weak self] in $0.style.id == policy.id && self?.wantsAccessibilityRowProxy($0) == true }
+    }
+}
+
 public extension LoomView {
     private var focusedInput: Element? { (window?.focusTarget as? LoomViewInput).flatMap { $0.view === self ? $0.element : nil } }
     private var inputs: [Element] { elements(where: LoomInputLookup.isInput, limit: .max) }

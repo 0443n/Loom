@@ -121,6 +121,7 @@ struct Access {
     let strings: [String: String]
     var readsSensitive = false
     var hidesText = false
+    var leavesOut: (Element) -> Bool = { _ in false }
     let place: (Element) -> Affine
     let embedded: (Element) -> Screen?
     private let parsed = Parsed()
@@ -168,7 +169,7 @@ struct Access {
 
     private func visit(_ e: Element, in area: CGRect, _ found: inout [Node]) {
         let s = e.style
-        if s.hidden || s.accessibilityRole == "none" || isWithheld(e) { return }
+        if s.hidden || s.accessibilityRole == "none" || isWithheld(e) || leavesOut(e) { return }
         let start = found.count
         defer {
             if s.busy {
