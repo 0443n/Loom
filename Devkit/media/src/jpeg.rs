@@ -10,6 +10,7 @@ use zune_jpeg::{
 
 pub(super) const MAX_FILE_EDGE: usize = 16_384;
 pub(super) const MAX_FILE_PIXELS: usize = 48 << 20;
+const MAX_PHOTO_PIXELS: usize = 100_000_000;
 const MAX_COEFFICIENT_BYTES: usize = 160 << 20;
 pub(super) const PIXELS_PER_BYTE: usize = 256;
 
@@ -62,7 +63,8 @@ fn reduced(
     data: &[u8],
 ) -> Option<(JpegScale, (u32, u32))> {
     let (width, height) = decoder.dimensions()?;
-    if !fits_file(width.checked_mul(height)?, data.len()) {
+    let pixels = width.checked_mul(height)?;
+    if pixels > MAX_PHOTO_PIXELS || pixels / PIXELS_PER_BYTE > data.len() {
         return None;
     }
     let info = decoder.info()?;
@@ -228,6 +230,20 @@ mod tests {
                     "{shown:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn photos_open_up_to_100_megapixels() {
+        let small = encoded((64, 64), |_| [9, 9, 9], false);
+        for (width, height, shown) in [
+            (9248, 6944, Some((4624, 3472))),
+            (9504, 6336, Some((4752, 3168))),
+            (11_552, 8656, Some((2888, 2164))),
+            (12_000, 9000, None),
+        ] {
+            let data = [claiming(small.clone(), width, height), vec![0; 2 << 20]].concat();
+            assert_eq!(Jpeg::new(&data).map(|photo| photo.size), shown);
         }
     }
 
