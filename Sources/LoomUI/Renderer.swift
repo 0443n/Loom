@@ -240,6 +240,8 @@ final class Renderer {
     private var scrollMoving = false
     private var visibleLift: CGFloat = 0
     private var scrollLift: CGFloat = 0
+    private var farGlide: CGFloat = 0
+    private var drawsFarRow = false
     private var rowContentID: ObjectIdentifier?
     private var rowLevel: Bool { rowContentID != nil }
     private var shiftedLayers = Set<ObjectIdentifier>()
@@ -1659,7 +1661,11 @@ final class Renderer {
         activeCreateMargin = asyncText ? keepMargin : createMargin
         prefetchWanted = false
         TextRasterizer.shared.asyncEnabled = asyncText
-        defer { TextRasterizer.shared.asyncEnabled = false }
+        TextRasterizer.shared.drawsAhead = asyncText
+        defer {
+            TextRasterizer.shared.asyncEnabled = false
+            TextRasterizer.shared.drawsAhead = false
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         collectMatched(removed, retiring: false, exitsRetire: true)
@@ -2453,6 +2459,16 @@ final class Renderer {
             case .entering:
                 forced = true
                 shallow = false
+                if farGlide != 0, !drawsFarRow, entersFarAhead(e.frame, in: v) {
+                    drawsFarRow = true
+                    TextRasterizer.shared.drawsAhead = true
+                    defer {
+                        drawsFarRow = false
+                        TextRasterizer.shared.drawsAhead = false
+                    }
+                    walk(e, host: host, offset: offset, forced: true, visible: visible, revisit: revisit, shallow: false, cull: cull)
+                    return
+                }
                 if !reattaching && !e.dirty.contains(.created) && Renderer.isLazyRow(e) {
                     reattaching = true
                     defer { reattaching = false }
@@ -2896,7 +2912,7 @@ final class Renderer {
         }
         let children = e.kind == .scene3D && e.style.scene3d != .null ? panels3D(e) : e.children
         let fits = e.kind == .fits
-        let savedShift = pendingShift, savedRowContentID = rowContentID, savedLift = visibleLift, savedMoving = contentMoving, savedInsideRow = insideRow, savedZoom = zoomGroup, savedZoomFill = zoomFillParent
+        let savedShift = pendingShift, savedRowContentID = rowContentID, savedLift = visibleLift, savedMoving = contentMoving, savedInsideRow = insideRow, savedZoom = zoomGroup, savedZoomFill = zoomFillParent, savedFarGlide = farGlide
         if let startedZoom { zoomGroup = startedZoom }
         zoomFillParent = nextZoomFill
         if e.renderObject is LoomLayer {
@@ -2906,7 +2922,9 @@ final class Renderer {
                 visibleLift = scrollLift
                 contentMoving = scrollMoving
                 insideRow = false
+                farGlide = activeCreateMargin > createMargin ? 0 : scroll.glideReach / 2
             } else {
+                if e.kind.isScroll { farGlide = 0 }
                 if rowLevel { insideRow = true }
                 pendingShift = 0
                 rowContentID = nil
@@ -2920,6 +2938,7 @@ final class Renderer {
             insideRow = savedInsideRow
             zoomGroup = savedZoom
             zoomFillParent = savedZoomFill
+            farGlide = savedFarGlide
         }
         var i = childStart
         while i < children.count {
@@ -2945,6 +2964,10 @@ final class Renderer {
         e.dirty = Dirty(rawValue: 0)
         e.rendered = true
         e.walkStatic = !candidate && rests(e)
+    }
+
+    private func entersFarAhead(_ frame: CGRect, in visible: CGRect) -> Bool {
+        farGlide > 0 ? frame.minY > visible.maxY - farGlide : frame.maxY < visible.minY - farGlide
     }
 
     private func skipsRevisit(_ e: Element, forced: Bool, revisit: Bool, cull: Bool) -> Bool {
@@ -3200,9 +3223,9 @@ final class Renderer {
                     else { l.keepDisplayedContents() }
                 } else {
                     let prefetch = activeCreateMargin > createMargin
-                    let repaint = !rescaling && !prefetch && l.isPainted && !sizeChanged
+                    let repaint = !rescaling && !prefetch && !drawsFarRow && l.isPainted && !sizeChanged
                     counters.flatPainted &+= 1
-                    l.paint(plan, size: frame.size, scale: scale, async: prefetch || repaint, repaint: repaint)
+                    l.paint(plan, size: frame.size, scale: scale, async: prefetch || drawsFarRow || repaint, repaint: repaint)
                 }
             }
         }
