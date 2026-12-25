@@ -59,7 +59,7 @@ final class RestingPaintTests: XCTestCase {
         stage.painter.shakes = Shakes()
         stage.painter.conceal(e, false)
         stage.painter.swells = [:]
-        stage.painter.rowMoves.stop(e)
+        stage.painter.rowMoves.removeSettled(at: .infinity)
     }
 
     private func picture(_ times: [Double], _ change: @escaping (PaintStage, Double) throws -> Void = { _, _ in }) throws -> Data {
@@ -196,7 +196,7 @@ final class RestingPaintTests: XCTestCase {
         moves.removeSettled(at: 1)
         XCTAssertTrue(moves.isEmpty)
         moves.add(text, offset: 5, fades: false, height: nil, duration: 1, curve: "linear", at: 1)
-        moves.stop(text)
+        moves.add(text, offset: 0, fades: false, height: nil, duration: 1, curve: "linear", at: 1)
         XCTAssertTrue(moves.isEmpty)
         moves.add(FlightPicture(0), as: "ghost", in: .zero, duration: 1, at: 1)
         XCTAssertFalse(moves.isEmpty)

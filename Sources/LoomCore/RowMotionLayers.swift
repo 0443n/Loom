@@ -52,14 +52,14 @@ package struct LoomRowInnerMotion<Layer: AnyObject> {
         }
     }
 
-    package func hold(_ layer: Layer, start: CGFloat, end: CGFloat, captured: [ObjectIdentifier: CGFloat], depth: Int = 0, settle: (_ child: Layer, _ parent: Layer, _ distance: CGFloat) -> Void) {
+    package func hold(_ layer: Layer, start: CGFloat, end: CGFloat, captured: [ObjectIdentifier: CGFloat], depth: Int = 0, movesItself: (Layer) -> Bool, settle: (_ child: Layer, _ parent: Layer, _ distance: CGFloat) -> Void) {
         guard depth < 12 else { return }
         for child in children(layer) {
             guard let target = top(child) else { continue }
             let carried = start + (target - end)
             let old = captured[ObjectIdentifier(child)]
-            if let old { settle(child, layer, abs(old - carried) > 0.5 ? old - carried : 0) }
-            hold(child, start: old ?? carried, end: target, captured: captured, depth: depth + 1, settle: settle)
+            if let old, !movesItself(child) { settle(child, layer, abs(old - carried) > 0.5 ? old - carried : 0) }
+            hold(child, start: old ?? carried, end: target, captured: captured, depth: depth + 1, movesItself: movesItself, settle: settle)
         }
     }
 }

@@ -678,21 +678,18 @@ public final class LoomRowMotion {
         CATransaction.begin()
         for (id, target) in targets {
             let previous = captured[id]
-            let isHosted = target.hostedView != nil
-            let entry = policy.entry(of: id, in: motion, captured: previous != nil, hosted: isHosted)
-            let entering = entry.contains(.enters)
-            let old = entry.start(captured: previous?.frame, target: target.frame, offset: motion.enterOffset[id], down: down)
-            let fades = entry.contains(.fades)
-            let reshaped = previous.map { policy.reshapes($0.frame, to: target.frame) } ?? false
+            let step = policy.step(of: id, in: motion, captured: previous, target: target.frame, hosted: target.hostedView != nil, down: down)
+            let entering = step.entry.contains(.enters)
+            let fades = step.entry.contains(.fades)
             for layer in target.layers {
-                if let old {
+                if let old = step.start {
                     if let from = previous?.drawnFrames[ObjectIdentifier(layer)],
                        let to = settled(layer) {
                         moveDrawnLayer(layer, from: from, to: to, in: root, resizes: motion.resizes)
                     } else {
                         animate(layer, from: old, to: target.frame, root: root, entering: entering, resizes: motion.resizes)
                     }
-                    if let previous, LoomRowMotionRuntimePlan.shouldHoldInner(reshaped: reshaped, entering: entering, hasInner: !previous.inner.isEmpty), let to = settled(layer) {
+                    if step.holdsParts, let previous, let to = settled(layer) {
                         let start = previous.innerStart(of: layer, from: old, to: target.frame, settled: to)
                         holdInner(layer, start: start, end: to.minY, captured: previous.inner, root: root, shift: held)
                     }
@@ -701,17 +698,15 @@ public final class LoomRowMotion {
                     fadeIn(layer)
                 }
             }
-            if motion.resizes, reshaped, let previous {
-                if policy.clips(id, in: motion, wasClipping: previous.wasClipping, hosted: isHosted) {
-                    let row = LoomRowMotionRuntimePlan.shiftedFrame(target.frame, held: -held)
-                    for layer in target.layers {
-                        clip(layer, row: row, from: previous.frame.height, down: down, root: root)
-                    }
+            if let height = step.clipsFrom {
+                let row = LoomRowMotionRuntimePlan.shiftedFrame(target.frame, held: -held)
+                for layer in target.layers {
+                    clip(layer, row: row, from: height, down: down, root: root)
                 }
             }
             for layer in target.natives {
-                if let old {
-                    if let from = entry.nativeStart(of: layer, in: previous), let to = settled(layer) {
+                if let old = step.start {
+                    if let from = step.entry.nativeStart(of: layer, in: previous), let to = settled(layer) {
                         move(layer, from: from, to: to, root: root)
                     } else {
                         animate(layer, from: old, to: target.frame, root: root, entering: entering, resizes: false)
@@ -770,7 +765,7 @@ public final class LoomRowMotion {
 
     private func clip(_ layer: CALayer, row: CGRect, from old: CGFloat, down: CGFloat, root: CALayer) {
         let reused = layer.mask?.name == Self.clipKey ? layer.mask : nil
-        guard layer.mask == nil || reused != nil, abs(old - row.height) > policy.resizeTolerance else { return }
+        guard layer.mask == nil || reused != nil else { return }
         func region(_ height: CGFloat) -> CGRect {
             layer.convert(LoomRowCapture.clipRegion(of: row, height: height, down: down), from: root)
         }
@@ -900,8 +895,7 @@ public final class LoomRowMotion {
     }
 
     private func holdInner(_ layer: CALayer, start: CGFloat, end: CGFloat, captured: [ObjectIdentifier: CGFloat], root: CALayer, shift: CGFloat) {
-        Self.innerMotion(presented: false, root: root, shift: shift).hold(layer, start: start, end: end, captured: captured) { child, parent, distance in
-            guard !Self.movesItself(child) else { return }
+        Self.innerMotion(presented: false, root: root, shift: shift).hold(layer, start: start, end: end, captured: captured, movesItself: Self.movesItself) { child, parent, distance in
             child.removeAnimation(forKey: Self.innerKey)
             guard distance != 0 else { return }
             child.add(Self.slide(from: NSMakePoint(0, distance * Self.axisSign(from: root, to: parent)), duration: policy.duration, timing: policy.timing), forKey: Self.innerKey)

@@ -74,7 +74,9 @@ public protocol LoomViewSurface: AnyObject {
     func holdRowPins()
     func releaseRowPins(duration: Double, timing: LoomTiming)
     func shownFrame(of row: Element) -> (frame: CGRect, isClipped: Bool)
-    func moveRow(_ row: Element, by offset: CGFloat, fades: Bool, from height: CGFloat?, duration: Double, curve: String)
+    func rowShift(of element: Element) -> CGFloat
+    func movesItself(_ element: Element) -> Bool
+    func moveRow(_ row: Element, by offset: CGFloat?, fades: Bool, from height: CGFloat?, duration: Double, curve: String)
     func ghost(of row: Element) -> AnyObject?
     func fade(_ ghost: AnyObject, as id: AnyHashable, in frame: CGRect, duration: Double)
     func removeGhosts(_ ids: Set<AnyHashable>)
@@ -252,7 +254,9 @@ public extension LoomViewSurface {
     func holdRowPins() {}
     func releaseRowPins(duration: Double, timing: LoomTiming) {}
     func shownFrame(of row: Element) -> (frame: CGRect, isClipped: Bool) { (RenderedInspection.frame(row) { _ in nil }, false) }
-    func moveRow(_ row: Element, by offset: CGFloat, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {}
+    func rowShift(of element: Element) -> CGFloat { 0 }
+    func movesItself(_ element: Element) -> Bool { false }
+    func moveRow(_ row: Element, by offset: CGFloat?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {}
     func ghost(of row: Element) -> AnyObject? { nil }
     func fade(_ ghost: AnyObject, as id: AnyHashable, in frame: CGRect, duration: Double) {}
     func removeGhosts(_ ids: Set<AnyHashable>) {}

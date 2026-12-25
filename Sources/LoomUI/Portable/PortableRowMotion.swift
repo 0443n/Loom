@@ -25,7 +25,7 @@ public final class LoomRowMotion {
         guard let view, view.window != nil else { return }
         LoomHostMotion.timeline.advance(to: LoomHostMotion.now())
         let rows = rows()
-        captured = rows.mapValues(view.rowCapture)
+        captured = Dictionary(uniqueKeysWithValues: rows.map { id, row in (id, view.rowCapture(of: row, reshapes: reshaping.contains(id))) })
         for id in removing { ghosts[id] = rows[id].map { (view.surface.ghost(of: $0), view.hostedGhost(of: $0)) } }
     }
 
@@ -43,14 +43,17 @@ public final class LoomRowMotion {
         let held = motion.anchor.flatMap { anchor in captured[anchor].flatMap { old in targets[anchor].map { old.frame.minY - $0.minY } } } ?? 0
         for (id, element) in rows {
             guard let target = targets[id]?.offsetBy(dx: 0, dy: held) else { continue }
-            let previous = captured[id], entry = policy.entry(of: id, in: motion, captured: previous != nil, hosted: false)
-            let start = entry.start(captured: previous?.frame, target: target, offset: motion.enterOffset[id], down: 1), fades = entry.contains(.fades)
-            let clips = motion.resizes && previous.map { policy.reshapes($0.frame, to: target) && policy.clips(id, in: motion, wasClipping: $0.wasClipping, hosted: false) } == true
-            guard start != nil || fades || clips else { continue }
-            let shift = (start?.minY ?? target.minY) - target.minY
-            surface.moveRow(element, by: shift, fades: fades, from: clips ? previous?.frame.height : nil, duration: policy.duration, curve: policy.preset)
+            let previous = captured[id], step = policy.step(of: id, in: motion, captured: previous, target: target, hosted: false, down: 1), fades = step.entry.contains(.fades)
+            guard step.start != nil || fades || step.clipsFrom != nil else { continue }
+            let shift = step.start.map { $0.minY - target.minY }
+            surface.moveRow(element, by: shift, fades: fades, from: step.clipsFrom, duration: policy.duration, curve: policy.preset)
+            if step.holdsParts, let start = step.start, let previous {
+                view.rowParts(shift: { _ in held }).hold(element, start: start.minY, end: target.minY, captured: previous.inner, movesItself: { $0.style.animation > 0 || surface.movesItself($0) }) { part, _, distance in
+                    surface.moveRow(part, by: distance, fades: false, from: nil, duration: policy.duration, curve: policy.preset)
+                }
+            }
             for hosted in view.hostedViews(in: element) {
-                let own = entry.nativeStart(of: hosted, in: previous).map { $0.minY - view.settledFrame(of: hosted).minY - held }
+                let own = step.entry.nativeStart(of: hosted, in: previous).map { $0.minY - view.settledFrame(of: hosted).minY - held }
                 hosted.ride(from: own ?? shift, fades: fades, along: policy)
             }
         }
@@ -98,10 +101,19 @@ private extension LoomView {
         return ghost.sublayers == nil ? nil : ghost
     }
 
-    func rowCapture(of row: Element) -> LoomRowCapture {
+    func rowParts(through opens: @escaping (Element) -> Bool = { _ in true }, shift: @escaping (Element) -> CGFloat) -> LoomRowInnerMotion<Element> {
+        LoomRowInnerMotion(children: { element in
+            guard opens(element) else { return [] }
+            return element.kind == .fits ? element.chosenAlternative.map { [$0] } ?? [] : element.layoutChildren
+        }, top: { self.rect(of: $0).minY + shift($0) })
+    }
+
+    func rowCapture(of row: Element, reshapes: Bool) -> LoomRowCapture {
         let shown = surface.shownFrame(of: row)
+        var inner: [ObjectIdentifier: CGFloat] = [:]
+        rowParts(through: { reshapes || !$0.needsLayer }, shift: surface.rowShift).capture(row, into: &inner)
         let natives = hostedViews(in: row).map { (ObjectIdentifier($0), settledFrame(of: $0).offsetBy(dx: 0, dy: $0.slid?.y ?? 0)) }
-        return LoomRowCapture(frame: shown.frame, wasClipping: shown.isClipped, drawnFrames: [:], nativeFrames: Dictionary(uniqueKeysWithValues: natives), inner: [:])
+        return LoomRowCapture(frame: shown.frame, wasClipping: shown.isClipped, drawnFrames: [:], nativeFrames: Dictionary(uniqueKeysWithValues: natives), inner: inner)
     }
 }
 
@@ -126,10 +138,12 @@ public extension LoomView {
 }
 
 private extension LoomHostView {
-    func ride(from offset: CGFloat, fades: Bool, along policy: LoomRowMotionPolicy) {
-        let side = slid?.x ?? 0
-        stopSliding()
-        if side != 0 || abs(offset) > 0.25 { slide(from: CGPoint(x: side, y: offset), policy.timing(policy.preset), completion: nil) }
+    func ride(from offset: CGFloat?, fades: Bool, along policy: LoomRowMotionPolicy) {
+        if let offset {
+            let side = slid?.x ?? 0
+            stopSliding()
+            if side != 0 || abs(offset) > 0.25 { slide(from: CGPoint(x: side, y: offset), policy.timing(policy.preset), completion: nil) }
+        }
         if fades { fade(from: 0, to: Double(alphaValue), policy.timing("easeOut"), completion: nil) }
     }
 

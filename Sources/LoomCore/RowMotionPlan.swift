@@ -81,6 +81,22 @@ public struct LoomRowMotionPolicy {
     package func reshapes(_ old: CGRect, to new: CGRect) -> Bool {
         abs(old.height - new.height) > resizeTolerance || abs(old.width - new.width) > resizeTolerance
     }
+
+    package func step(of id: AnyHashable, in plan: LoomRowMotionPlan, captured: LoomRowCapture?, target: CGRect, hosted: Bool, down: CGFloat) -> LoomRowStep {
+        let entry = entry(of: id, in: plan, captured: captured != nil, hosted: hosted)
+        let start = entry.start(captured: captured?.frame, target: target, offset: plan.enterOffset[id], down: down)
+        guard let captured else { return LoomRowStep(entry: entry, start: start, clipsFrom: nil, holdsParts: false) }
+        let old = captured.frame, clips = plan.resizes && abs(old.height - target.height) > resizeTolerance && clips(id, in: plan, wasClipping: captured.wasClipping, hosted: hosted)
+        let holds = LoomRowMotionRuntimePlan.shouldHoldInner(reshaped: reshapes(old, to: target), entering: entry.contains(.enters), hasInner: !captured.inner.isEmpty)
+        return LoomRowStep(entry: entry, start: start, clipsFrom: clips ? old.height : nil, holdsParts: start != nil && holds)
+    }
+}
+
+package struct LoomRowStep {
+    package let entry: LoomRowEntry
+    package let start: CGRect?
+    package let clipsFrom: CGFloat?
+    package let holdsParts: Bool
 }
 
 package struct LoomRowEntry: OptionSet {

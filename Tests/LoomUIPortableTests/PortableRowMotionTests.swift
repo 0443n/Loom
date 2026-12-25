@@ -20,6 +20,7 @@ final class PortableRowMotionTests: XCTestCase {
         var pinTiming: LoomTiming?
         private(set) var cuts: [(row: ObjectIdentifier, height: CGFloat)] = []
         private(set) var fades: [AnyHashable: CGRect] = [:]
+        var moving: Set<String> = []
         private var moves: [ObjectIdentifier: Move] = [:]
 
         init(_ request: LoomViewSurfaceRequest) { session = LoomPlainSurface(request).session }
@@ -27,14 +28,19 @@ final class PortableRowMotionTests: XCTestCase {
         func wear(_ theme: LoomTheme) {}
 
         func shownFrame(of row: Element) -> (frame: CGRect, isClipped: Bool) {
-            let frame = RenderedInspection.frame(row) { _ in nil }, isCut = cuts.contains { $0.row == ObjectIdentifier(row) }
-            guard let move = moves[ObjectIdentifier(row)] else { return (frame, isCut) }
-            let left = 1 - move.curve.value(at: (LoomHostMotion.now() - move.start) / move.duration)
-            return (frame.offsetBy(dx: 0, dy: move.offset * CGFloat(left)), isCut)
+            (RenderedInspection.frame(row) { _ in nil }.offsetBy(dx: 0, dy: rowShift(of: row)), cuts.contains { $0.row == ObjectIdentifier(row) })
         }
 
-        func moveRow(_ row: Element, by offset: CGFloat, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {
-            moves[ObjectIdentifier(row)] = Move(start: LoomHostMotion.now(), duration: duration, offset: offset, curve: LoomTimingCurve(.named(curve)))
+        func rowShift(of element: Element) -> CGFloat {
+            sequence(first: element, next: \.parent).compactMap { moves[ObjectIdentifier($0)] }.reduce(0) { shift, move in
+                shift + move.offset * CGFloat(1 - move.curve.value(at: (LoomHostMotion.now() - move.start) / move.duration))
+            }
+        }
+
+        func movesItself(_ element: Element) -> Bool { moving.contains(element.style.id) }
+
+        func moveRow(_ row: Element, by offset: CGFloat?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {
+            if let offset { moves[ObjectIdentifier(row)] = Move(start: LoomHostMotion.now(), duration: duration, offset: offset, curve: LoomTimingCurve(.named(curve))) }
             if let height { cuts.append((ObjectIdentifier(row), height)) }
         }
 
@@ -52,6 +58,25 @@ final class PortableRowMotionTests: XCTestCase {
     """
     private static let stack = "state rows = [1, 2, 3]\nstate lead = 10\nstate head = 0\nVStack(alignment: .leading, spacing: 0) {\nRect().frame(width: 10, height: head)\nfor row in rows key row { \(row) }\nSpacer()\n}.frame(width: 200, height: 100)"
     private static let scroll = "state rows = [1, 2, 3, 4, 5, 6, 7, 8]\nstate lead = 10\nScroll { VStack(spacing: 0) { for row in rows key row { \(row) } } }.frame(width: 200, height: 100).id(\"list\")"
+    private static let message = """
+    state head = 0
+    state lines = 1
+    state width = 60
+    VStack(alignment: .leading, spacing: 0) {
+        Rect().frame(width: 10, height: head)
+        VStack(alignment: .leading, spacing: 0) {
+            Rect().frame(width: width, height: 20).id("text")
+            if lines > 1 { Rect().frame(width: 60, height: 30).id("more") }
+            HStack(spacing: 0) {
+                Rect().frame(width: 20, height: 10).id("time")
+                Media("view").frame(width: 20, height: 10).id("check")
+            }.id("foot")
+            Rect().frame(width: 20, height: 10).animation(0.25).id("mark")
+        }.background("#3366ff").id("row-1")
+        Rect().frame(width: 10, height: 10).id("row-2")
+        Spacer()
+    }.frame(width: 200, height: 100)
+    """
 
     private var now = 0.0
     private let window = LoomViewWindow(size: CGSize(width: 200, height: 200))
@@ -104,10 +129,24 @@ final class PortableRowMotionTests: XCTestCase {
         Dictionary(uniqueKeysWithValues: (0 ... 9).compactMap { row in view.element(id: "row-\(row)").map { (AnyHashable(row), $0) } })
     }
 
-    private func change(_ view: LoomView, _ motion: LoomRowMotion, _ plan: LoomRowMotionPlan, _ change: () -> Void) {
-        motion.begin(view: view, removing: plan.fadeOut, rows: { self.rows(view) })
+    private func change(_ view: LoomView, _ motion: LoomRowMotion, _ plan: LoomRowMotionPlan, reshaping: Set<AnyHashable> = [], _ change: () -> Void) {
+        motion.begin(view: view, removing: plan.fadeOut, reshaping: reshaping, rows: { self.rows(view) })
         change()
         motion.end(plan, view: view, rows: { self.rows(view) })
+    }
+
+    private func reshape(_ state: [String: Int], in view: LoomView, _ motion: LoomRowMotion, reshaping: Set<AnyHashable> = [1], anchor: AnyHashable? = nil) {
+        change(view, motion, LoomRowMotionPlan(slides: true, resizes: true, anchor: anchor), reshaping: reshaping) {
+            state.forEach { view.runtime.set($0, .int($1)) }
+            view.updateNow()
+        }
+    }
+
+    private func check(_ tops: [String: CGFloat], in view: LoomView, line: UInt = #line) throws {
+        for (id, top) in tops {
+            let element = try XCTUnwrap(view.element(id: id), id, line: line), shown = view.nativeView(for: element)?.shownFrame ?? view.surface.shownFrame(of: element).frame
+            XCTAssertEqual(shown.minY, top, accuracy: 0.01, id, line: line)
+        }
     }
 
     private func show(_ rows: [Int], in view: LoomView) {
@@ -235,15 +274,76 @@ final class PortableRowMotionTests: XCTestCase {
     }
 
     func testARowThatOnlyChangesItsSizeIsCutFromItsOldHeight() throws {
-        let view = try view(), motion = try motion(), surface = try XCTUnwrap(view.surface as? Surface), row = ObjectIdentifier(try XCTUnwrap(view.element(id: "row-1")))
-        for (lead, clips) in [(50, [1]), (10, [])] as [(Int, Set<AnyHashable>)] {
+        let view = try view(Self.message), motion = try motion(), surface = try XCTUnwrap(view.surface as? Surface), row = ObjectIdentifier(try XCTUnwrap(view.element(id: "row-1")))
+        for (name, value, clips) in [("width", 90, [1]), ("lines", 2, [1]), ("lines", 1, [])] as [(String, Int, Set<AnyHashable>)] {
             change(view, motion, LoomRowMotionPlan(resizes: true, clips: clips)) {
-                view.runtime.set("lead", .int(lead))
+                view.runtime.set(name, .int(value))
                 view.updateNow()
             }
         }
         XCTAssertEqual(surface.cuts.map(\.row), [row, row])
-        XCTAssertEqual(surface.cuts.map(\.height), [20, 20])
+        XCTAssertEqual(surface.cuts.map(\.height), [40, 70])
+    }
+
+    func testThePartsOfARowThatChangesItsHeightSlideFromWhereTheyWere() throws {
+        let view = try view(Self.message), motion = try motion()
+        reshape(["head": 10, "lines": 2], in: view, motion)
+        try check(["row-1": 0, "text": 0, "more": 20, "foot": 20, "time": 20, "check": 20, "mark": 60], in: view)
+        pass(0.2)
+        try check(["row-1": 5, "text": 5, "more": 25, "foot": 40, "time": 40, "check": 40, "mark": 65], in: view)
+        reshape(["lines": 1], in: view, motion)
+        try check(["row-1": 5, "text": 5, "foot": 40, "time": 40, "check": 40, "mark": 35], in: view)
+        pass(0.2)
+        try check(["row-1": 7.5, "text": 7.5, "foot": 35, "time": 35, "check": 35, "mark": 37.5], in: view)
+        reshape(["head": 20], in: view, motion)
+        try check(["row-1": 7.5, "text": 7.5, "foot": 35, "time": 35, "check": 35], in: view)
+        pass(0.4)
+        try check(["row-1": 20, "text": 20, "foot": 40, "time": 40, "check": 40, "mark": 50], in: view)
+    }
+
+    func testAHeldAnchorHoldsThePartsOfARowThatChangesItsHeight() throws {
+        let view = try view(Self.message), motion = try motion()
+        reshape(["lines": 2], in: view, motion, anchor: 2)
+        try check(["row-1": 30, "text": 30, "more": 50, "foot": 50, "time": 50, "check": 50, "mark": 90, "row-2": 70], in: view)
+    }
+
+    func testOnlyTheTopmostPartsOfAPlainRowSlideWhenItsHostDoesNotReshapeIt() throws {
+        for (box, foot) in [(".background(\"#3366ff\")", 50), ("", 20)] as [(String, CGFloat)] {
+            let view = try view(Self.message.replacingOccurrences(of: ".background(\"#3366ff\")", with: box)), motion = try motion()
+            reshape(["lines": 2], in: view, motion, reshaping: [])
+            try check(["row-1": 0, "text": 0, "more": 20, "foot": foot, "time": foot], in: view)
+            view.removeFromSuperview()
+        }
+        let view = try view(Self.message.replacingOccurrences(of: ".background(\"#3366ff\")", with: "").replacingOccurrences(of: ".id(\"foot\")", with: ".padding(top: lines).background(\"#ffffff\").id(\"foot\")")), motion = try motion()
+        reshape(["lines": 9], in: view, motion, reshaping: [])
+        try check(["foot": 20, "time": 29], in: view)
+    }
+
+    func testAPartThatMovesItselfIsNotHeldASecondTime() throws {
+        let view = try view(Self.message), motion = try motion()
+        try XCTUnwrap(view.surface as? Surface).moving = ["foot"]
+        reshape(["lines": 2], in: view, motion)
+        try check(["foot": 50, "time": 50, "mark": 60], in: view)
+    }
+
+    func testAnAlternativeThatTheChangeChoosesIsNew() throws {
+        let view = try view("""
+        state lines = 1
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                ViewThatFits {
+                    Rect().frame(width: lines * 50, height: 10)
+                    VStack(spacing: 0) {
+                        Rect().frame(width: 40, height: lines * 15)
+                        Rect().frame(width: 40, height: 10).id("under")
+                    }
+                }
+            }.frame(width: 80).id("row-1")
+            Spacer()
+        }.frame(width: 200, height: 100)
+        """), motion = try motion()
+        reshape(["lines": 2], in: view, motion)
+        try check(["row-1": 0, "under": 30], in: view)
     }
 
     func testAChangeThatDoesNotMoveARowLeavesItsMotion() throws {
@@ -257,6 +357,17 @@ final class PortableRowMotionTests: XCTestCase {
         try check(1, in: view, at: 10)
         pass(0.3)
         try check(1, in: view, at: 20)
+    }
+
+    func testARowThatOnlyFadesKeepsItsSlideWithWhatItHosts() throws {
+        let view = try view(), motion = try motion()
+        change(view, motion, LoomRowMotionPlan(slides: true)) { show([0, 1, 2, 3], in: view) }
+        pass(0.1)
+        change(view, motion, LoomRowMotionPlan(fadeIn: [1])) {}
+        XCTAssertEqual(try hosted(1, in: view).map(\.shownOpacity), [0, 0])
+        try check(1, in: view, at: 5)
+        pass(0.1)
+        try check(1, in: view, at: 10)
     }
 
     func testARowThatIsAlreadyAtItsNewPlaceRestsWithWhatItHosts() throws {

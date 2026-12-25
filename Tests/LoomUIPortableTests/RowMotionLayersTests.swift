@@ -50,11 +50,15 @@ final class RowMotionLayersTests: XCTestCase {
         tops[ObjectIdentifier(deep)] = 45
         tops[ObjectIdentifier(close)] = 10
         var settled: [(Layer, Layer, CGFloat)] = []
-        motion.hold(root, start: 0, end: 100, captured: tops) { settled.append(($0, $1, $2)) }
+        motion.hold(root, start: 0, end: 100, captured: tops, movesItself: { _ in false }) { settled.append(($0, $1, $2)) }
         XCTAssertEqual(settled.map(\.2), [-10, 15, 0])
         XCTAssertTrue(settled[0].0 === moved && settled[0].1 === root)
         XCTAssertTrue(settled[1].0 === deep && settled[1].1 === moved)
         XCTAssertTrue(settled[2].0 === close)
+        settled = []
+        motion.hold(root, start: 0, end: 100, captured: tops, movesItself: { $0 === moved }) { settled.append(($0, $1, $2)) }
+        XCTAssertEqual(settled.map(\.2), [15, 0])
+        XCTAssertTrue(settled[0].0 === deep && settled[1].0 === close)
     }
 
     func testCaptureStopsAtItsDepthAndItsCount() {

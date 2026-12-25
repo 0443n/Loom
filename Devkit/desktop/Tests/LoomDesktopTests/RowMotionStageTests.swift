@@ -15,6 +15,8 @@ final class RowMotionStageTests: XCTestCase {
     private var start = 0.0
     private var hostStart = 0.0
     private var shown = 0.0
+    private var parts: [String: CGFloat] = [:]
+    private var screen: Screen? { view.surface as? Screen }
 
     override func setUp() {
         super.setUp()
@@ -31,9 +33,9 @@ final class RowMotionStageTests: XCTestCase {
         super.tearDown()
     }
 
-    private func showList() throws {
+    private func showList(_ source: String? = nil) throws {
         let window = LoomViewWindow(size: size)
-        view = LoomView(document: try LoomCompiler.compile("""
+        view = LoomView(document: try LoomCompiler.compile(source ?? """
         state rows = [1, 2, 3]
         VStack(alignment: .leading, spacing: 20) {
             for row in rows key row {
@@ -69,6 +71,50 @@ final class RowMotionStageTests: XCTestCase {
         let screen = try XCTUnwrap(view.surface as? Screen)
         (start, hostStart) = (screen.clock.now + 1, max(LoomHostMotion.now(), LoomHostMotion.latest) + 1)
         for clock in [screen.clock, stage.screen.clock] { clock.uptime = { 0 } }
+    }
+
+    private func showMessage() throws -> LoomRowMotion {
+        try showList("""
+        state head = 0
+        state lines = 1
+        VStack(alignment: .leading, spacing: 0) {
+            Rect().frame(width: 10, height: head)
+            VStack(alignment: .leading, spacing: 0) {
+                Image("text").frame(width: 60, height: 20)
+                if lines > 1 { Image("more").frame(width: 60, height: 30) }
+                HStack(spacing: 0) { Image("time").frame(width: 20, height: 10) }
+                Image("mark").frame(width: 20, height: 10).animation(0.2)
+            }.background("#ffffff").id("row-1")
+            Spacer()
+        }.frame(width: 60, height: 160)
+        """)
+        screen?.painter.art = { [unowned self] name, canvas, rect in
+            parts[name] = canvas.t.bounds(rect).minY
+            return true
+        }
+        show(at: 0)
+        return LoomRowMotion(policy: LoomRowMotionPolicy(document: try LoomCompiler.compile("""
+        meta duration = 0.4
+        meta curve = "linear"
+        state entryDirectives = map(range(128), n => (floor(n / 4) % 2 == 1 ? 1 : 0) + (floor(n / 32) % 2 == 1 ? 4 : 0))
+        state clippingDirectives = map(range(32), n => n >= 16)
+        Spacer()
+        """)))
+    }
+
+    private func change(_ state: [String: Int], _ motion: LoomRowMotion, _ plan: LoomRowMotionPlan = LoomRowMotionPlan(slides: true, resizes: true), animated duration: Double = 0) {
+        func rows() -> [AnyHashable: Element] { view.element(id: "row-1").map { [1: $0] } ?? [:] }
+        motion.begin(view: view, reshaping: [1], rows: rows)
+        state.forEach { view.runtime.set($0, .int($1)) }
+        view.updateNow(movingRows: duration)
+        motion.end(plan, view: view, rows: rows)
+    }
+
+    private func check(_ tops: [String: CGFloat], at time: Double, line: UInt = #line) {
+        parts = [:]
+        show(at: time)
+        XCTAssertEqual(parts.keys.sorted(), tops.keys.sorted(), "\(time)", line: line)
+        for (name, top) in tops { XCTAssertEqual(parts[name] ?? -1, top, accuracy: 0.01, "\(name) at \(time)", line: line) }
     }
 
     private func show(at time: Double) {
@@ -136,6 +182,48 @@ final class RowMotionStageTests: XCTestCase {
         change([0, 1, 3], LoomRowMotionPlan(slides: true))
         try check([0, 10, 50], at: 1.3)
         try check([0, 25, 50], at: 1.5) { change([0, 1], LoomRowMotionPlan(slides: true, fadeOut: [3])) }
+    }
+
+    func testThePartsOfARowThatChangesItsHeightAreDrawnWhereTheyWereAndSlide() throws {
+        let motion = try showMessage()
+        change(["head": 10, "lines": 2], motion)
+        check(["text": 0, "more": 20, "time": 20, "mark": 30], at: 0)
+        check(["text": 5, "more": 25, "time": 40, "mark": 65], at: 0.2)
+        change(["lines": 1], motion)
+        check(["text": 5, "time": 40, "mark": 65], at: 0.2)
+        check(["text": 7.5, "time": 35, "mark": 37.5], at: 0.4)
+        check(["text": 10, "time": 30, "mark": 40], at: 0.6)
+        show(at: 0.7)
+        XCTAssertEqual(screen?.painter.rowMoves.isEmpty, true)
+        change(["lines": 2], motion)
+        change(["lines": 1], motion)
+        check(["text": 10, "time": 30, "mark": 40], at: 0.7)
+    }
+
+    func testAnAnimatedUpdateInTheSameChangeDoesNotMoveThePartsTwice() throws {
+        change(["lines": 2], try showMessage(), animated: 0.4)
+        check(["text": 0, "more": 20, "time": 20, "mark": 30], at: 0)
+        check(["text": 0, "more": 20, "time": 50 - 30 * CGFloat(1 - LoomTimingCurve(.named("easeOut")).value(at: 0.5)), "mark": 60], at: 0.2)
+        check(["text": 0, "more": 20, "time": 50, "mark": 60], at: 0.5)
+    }
+
+    func testARunningFadeAndClipOfARowGoOnInTheNextChange() throws {
+        let motion = try showMessage(), row = try XCTUnwrap(view.element(id: "row-1")), screen = try XCTUnwrap(screen)
+        change(["lines": 2], motion, LoomRowMotionPlan(slides: true, resizes: true, fadeIn: [1], clips: [1]))
+        show(at: 0.1)
+        change(["head": 10], motion, LoomRowMotionPlan(slides: true))
+        for (time, shift) in [(0.1, -10), (0.2, -7.5)] as [(Double, CGFloat)] {
+            show(at: time)
+            let pose = try XCTUnwrap(screen.painter.rowMoves.pose(of: row, at: screen.clock.now))
+            XCTAssertEqual(pose.shift, shift, accuracy: 0.01)
+            XCTAssertEqual(pose.opacity, LoomTimingCurve(.named("easeOut")).value(at: time / 0.4), accuracy: 0.001)
+            XCTAssertEqual(pose.height ?? 0, 40 + 30 * CGFloat(time / 0.4), accuracy: 0.01)
+        }
+        show(at: 0.45)
+        let pose = try XCTUnwrap(screen.painter.rowMoves.pose(of: row, at: screen.clock.now))
+        XCTAssertEqual(pose.shift, -1.25, accuracy: 0.01)
+        XCTAssertEqual(pose.opacity, 1)
+        XCTAssertNil(pose.height)
     }
 }
 #endif
