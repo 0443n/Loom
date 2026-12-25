@@ -1222,22 +1222,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func syncShaderLibrary() {
-        var meta = runtime.document.meta
-        var shaders = LoomShaderCode.shaders(in: meta)
-        let portableOnly = trust != .app || !LoomShaders.allowsDocumentPrograms
-        if portableOnly {
-            shaders = shaders.compactMap(LoomShaderCode.portable)
-            meta["shaderLibrary"] = nil
-        }
-        renderer.portableShaders = trust == .app ? [] : Set(shaders.map(\.name))
-        if shaders.isEmpty || !LoomShaders.isAvailable {
-            renderer.shaderLibrary = nil
-        } else {
-            renderer.shaderLibrary = LoomShaders.library(for: meta, shaders: shaders, portableOnly: portableOnly) { [weak self] in
-                guard let self else { return }
-                self.renderer.detach(self.runtime.root)
-                self.update(force: true)
-            }
+        renderer.loadShaders(of: runtime.document) { [weak self] in
+            guard let self else { return }
+            self.renderer.detach(self.runtime.root)
+            self.update(force: true)
         }
     }
 
