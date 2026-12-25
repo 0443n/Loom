@@ -9,25 +9,14 @@ struct InstanceAsset {
     let linear: Bool
 
     init?(_ fields: LoomRecord) {
-        guard case let .string(asset)? = fields["asset"], !asset.isEmpty, asset.utf8.count <= 200,
-              fields["glyphs"] == nil, fields["noise"] == nil, fields["values"] == nil, fields["element"] == nil,
-              fields["wrap"] ?? "clamp" == "clamp" else { return nil }
+        guard let spec = LoomShaderTextureSpec(.record(fields)),
+              case let .asset(asset) = spec.source,
+              spec.wrap == .clamp,
+              spec.filter != .trilinear else { return nil }
         name = asset
-        switch fields["filter"] ?? "linear" {
-        case "linear": linear = true
-        case "nearest": linear = false
-        default: return nil
-        }
-        if let grid = fields["grid"] {
-            guard let list = grid.asList, list.count == 2,
-                  let c = list[0].asDouble.flatMap(Int.init(exactly:)), let r = list[1].asDouble.flatMap(Int.init(exactly:)),
-                  let layout = LoomShaderInstanceGrid(columns: c, rows: r) else { return nil }
-            columns = layout.columns
-            rows = layout.rows
-        } else {
-            columns = 1
-            rows = 1
-        }
+        columns = spec.columns
+        rows = spec.rows
+        linear = spec.filter == .linear
     }
 }
 

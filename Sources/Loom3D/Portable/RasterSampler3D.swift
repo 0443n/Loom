@@ -1,4 +1,5 @@
 import Foundation
+import LoomCore
 import LoomSIMD
 import LoomUI
 
