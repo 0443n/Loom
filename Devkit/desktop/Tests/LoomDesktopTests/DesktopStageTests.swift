@@ -3092,6 +3092,49 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertNil(stage.caret(session))
     }
 
+    private func typedEditor() throws -> (editor: LoomTypesetEditor, session: UInt32) {
+        prepareDesktopText()
+        let view = LoomView(document: try LoomCompiler.compile("Rect().fillWidth().fillHeight()"), frame: CGRect(x: 20, y: 200, width: 200, height: 100), trust: .app)
+        try show(view)
+        let editor = LoomTypesetEditor()
+        editor.attach(to: view)
+        window.makeFirstResponder(view)
+        settle()
+        return (editor, Screen.nextSession() - 1)
+    }
+
+    func testACompositionThatTheProgramEndsStartsANewInputSession() throws {
+        let typed = try typedEditor(), editor = typed.editor
+        var session = typed.session
+        defer { editor.detach() }
+        for (kind, text) in [(UInt32(1), "ni"), (1, "nih"), (0, "one "), (1, "hao"), (1, ""), (1, "ma")] {
+            XCTAssertTrue(stage.takesText(kind, session: session, range: nil, text: text, selected: nil), text)
+            settle()
+        }
+        XCTAssertEqual(editor.string, "one ma")
+        editor.setAttributedText(NSAttributedString(string: "draft", attributes: editor.typingAttributes))
+        settle()
+        XCTAssertFalse(stage.takesText(1, session: session, range: nil, text: "mao", selected: nil))
+        XCTAssertEqual(editor.string, "draft")
+        session = Screen.nextSession() - 1
+        XCTAssertTrue(stage.publishText(on: stage.screen))
+        XCTAssertTrue(stage.takesText(0, session: session, range: nil, text: " two", selected: nil))
+        settle()
+        XCTAssertTrue(stage.takesText(0, session: session, range: nil, text: "!", selected: nil))
+        XCTAssertEqual(editor.string, "draft two!")
+    }
+
+    func testWhatTheInputMethodTypesIsPublishedBeforeTheNextFrame() throws {
+        let (editor, session) = try typedEditor()
+        defer { editor.detach() }
+        var published: [String] = []
+        stage.onFieldSync = { published.append("\($0.string) \($0.markedRange.length)") }
+        XCTAssertTrue(stage.takesText(1, session: session, range: nil, text: "ni hao", selected: nil))
+        XCTAssertTrue(stage.takesText(0, session: session, range: nil, text: "你好", selected: nil))
+        XCTAssertEqual(published, ["ni hao 6", "你好 0"])
+        XCTAssertEqual(editor.string, "你好")
+    }
+
     func testAnEditorAndSelectedTextShareThePressesAndTheKeys() throws {
         prepareDesktopText()
         let words = LoomView(document: try LoomCompiler.compile("VStack(spacing: 0) { Text(\"plain words\").id(\"words\").selectable() }"), frame: CGRect(x: 20, y: 60, width: 200, height: 100), trust: .app)

@@ -816,6 +816,8 @@ final class DesktopStage: LoomWindowSystem {
     private weak var typedView: LoomHostView?
     private weak var editedView: LoomView?
     private var session: UInt32 = 0
+    private var inputMethodComposes = false
+    var onFieldSync: ((LoomDocumentTextInput) -> Void)?
 
     init(_ window: LoomViewWindow, title: String) throws {
         self.window = window
@@ -892,7 +894,10 @@ final class DesktopStage: LoomWindowSystem {
         let kind = sent == Screen.repeatedText ? 0 : sent, none = NSRange(location: NSNotFound, length: 0), place = range.map { NSRange($0) } ?? none
         let isComposing = input.markedRange.location != NSNotFound
         if [0, 1, 4].contains(kind), !isComposing, RenderWindows.current.screen?.painter.hostMenu != nil { return false }
-        defer { loom_host_redraw() }
+        defer {
+            inputMethodComposes = input.markedRange.location != NSNotFound
+            loom_host_redraw()
+        }
         if text.isEmpty, range == nil, [0, 1].contains(kind) {
             if isComposing { input.mark("", selecting: none, replacing: none) }
             return true
@@ -912,6 +917,7 @@ final class DesktopStage: LoomWindowSystem {
         let isComposing = marked.location != NSNotFound
         RenderWindows.current.publish(RenderedField(session: session, text: input.string, anchor: UInt32(selection.location), caret: UInt32(NSMaxRange(selection)),
                                                     marked: isComposing ? UInt32(marked.location)..<UInt32(NSMaxRange(marked)) : nil, frame: caret))
+        onFieldSync?(input)
     }
 
     func index(_ asked: UInt32, _ point: CGPoint) -> Int? {
@@ -1381,9 +1387,11 @@ final class DesktopStage: LoomWindowSystem {
             session = 0
             return false
         }
-        if typedView !== view || session == 0 {
+        let endedComposition = inputMethodComposes && editing?.input.markedRange.location == NSNotFound
+        if typedView !== view || session == 0 || endedComposition {
             typedView = view
             session = Screen.nextSession()
+            inputMethodComposes = false
         }
         if let editing {
             publish(editing.input, of: editing.view)
@@ -1403,7 +1411,10 @@ final class DesktopStage: LoomWindowSystem {
     }
 
     func takesText(_ kind: UInt32, session asked: UInt32, range: Range<Int>? = nil, text: String, selected: Range<Int>? = nil) -> Bool {
-        if let edited = edited(asked) { return edit(edited.input, kind, range: range, text: text, selected: selected) }
+        if let edited = edited(asked) {
+            defer { publish(edited.input, of: edited.view) }
+            return edit(edited.input, kind, range: range, text: text, selected: selected)
+        }
         if asked == 0, kind == 0 || kind == 9, text.count == 1, screen.painter.menu == nil, screen.painter.hostMenu == nil {
             let name = text.lowercased()
             return takesKey(name, modifiers: (name == text ? 0 : 1) | (kind == 9 ? 32 : 0))
