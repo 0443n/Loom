@@ -1098,7 +1098,8 @@ final class DesktopStage: LoomWindowSystem {
     }
 
     private var bar: CGFloat {
-        CGFloat(loom_host_frame_inset(window.title, Ink(window.root.backgroundColor)?.packed ?? 0))
+        guard RenderWindows.current.stage === self, (window as? LoomPresentedWindow)?.canBecomeKey != false else { return 0 }
+        return CGFloat(loom_host_frame_inset(window.title, Ink(window.root.backgroundColor)?.packed ?? 0))
     }
 
     private func follow(_ size: CGSize) {
