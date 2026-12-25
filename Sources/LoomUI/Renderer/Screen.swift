@@ -206,7 +206,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public private(set) var placement = Affine()
     var slid = CGPoint.zero
     public var keyScreen: (() -> Screen?)?
-    public var turnsSection: (() -> Bool)?
     public var hasKeyboard = { true }
     public var paintsBackground = true
     var startsSourcesOnOpen = true
@@ -227,7 +226,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
     public var emitted: ((String, [Value]) -> Bool)?
     var needsFlush: (() -> Void)?
-    public var served: ((Screen) -> Void)?
     var rowsChanged: (() -> Void)?
     var spoilersChanged: (() -> Void)?
     var onFieldSync: ((Field?, Bool) -> Void)?
@@ -434,7 +432,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func frame(_ size: CGSize, scale: Double, time: Double, on canvas: Canvas = .empty) {
         placement = Affine()
-        painter.drift = .zero
         frame(size, scale: scale, time: time, on: canvas, visible: .everywhere, rootScreen: self, number: frameNumber &+ 1)
     }
 
@@ -472,8 +469,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             child.hostElement = element
             child.layoutOriginAtPaint = self.window(element).apply(.zero)
             let shift = Affine.translation(Double(rect.minX), Double(rect.minY))
-            self.painter.host(child.painter, isBelow: name == "below")
-            child.placement = shift.then(canvas.place).then(.translation(-Double(child.painter.drift.x), -Double(child.painter.drift.y)))
+            child.placement = shift.then(canvas.place)
             canvas.clipping(rect, radii) { inner in
                 var inner = inner
                 inner.t = shift.then(canvas.t)
@@ -779,7 +775,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     var isShielded = false
     var isHeldFromCapture: () -> Bool = { false }
-    var showsGuarded: Bool { isShielded || painter.showsGuarded || nested.values.contains(where: \.showsGuarded) || painter.departures.contains(where: \.window.showsGuarded) }
+    var showsGuarded: Bool { isShielded || painter.showsGuarded || nested.values.contains(where: \.showsGuarded) }
 
     private func takeUpdates() {
         for (name, value) in updates { runtime.set(name, value) }
@@ -3779,7 +3775,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func takesShortcut(_ name: String, modifiers: UInt32) -> Bool {
-        if name == "tab", modifiers & 30 == 0, let turnsSection, !keepsShortcuts, turnsSection() { return true }
         if let menu = painter.hostMenu, name.count == 1 {
             if modifiers & 16 != 0, modifiers & 5 == 0 { menu.press(LoomMenuKeyPress(command: name)) }
             loom_host_redraw()

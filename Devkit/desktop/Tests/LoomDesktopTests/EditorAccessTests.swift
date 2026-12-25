@@ -21,7 +21,7 @@ final class EditorAccessTests: XCTestCase {
     }
 
     override func tearDown() {
-        (Desktop.layers, Desktop.screen, Desktop.back, Desktop.stage) = ([], nil, nil, nil)
+        Desktop.endDocuments()
         LoomView.makeSurface = nil
         LoomHostMotion.onNeedsFrame = nil
         (editor, view, stage, window) = (nil, nil, nil, nil)

@@ -174,7 +174,7 @@ final class CubeTests: XCTestCase {
         var clock = savedNow()
         LoomHostMotion.now = { clock }
         defer {
-            (Desktop.layers, Desktop.screen, Desktop.back, Desktop.stage) = ([], nil, nil, nil)
+            Desktop.endDocuments()
             LoomView.makeSurface = nil
             LoomHostMotion.now = savedNow
             LoomHostMotion.onNeedsFrame = nil

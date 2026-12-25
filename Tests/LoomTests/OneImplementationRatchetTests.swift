@@ -6,7 +6,6 @@ final class OneImplementationRatchetTests: XCTestCase {
         let rule: String
         let mostLinesOfScreen: Int
         let shell: [String: String]
-        let pagesAndCards: [String]
         let drawing: [String: String]
         let controls: [String]
     }
@@ -27,7 +26,7 @@ final class OneImplementationRatchetTests: XCTestCase {
 
     func testEveryFileOfTheShellAndTheRendererIsListed() throws {
         let baseline = try baseline()
-        try check(Self.desktop, against: baseline.pagesAndCards + baseline.shell.keys, baseline.rule)
+        try check(Self.desktop, against: Array(baseline.shell.keys), baseline.rule)
         try check(Self.renderer, against: baseline.controls + baseline.drawing.keys, baseline.rule)
         for (file, reason) in baseline.shell.merging(baseline.drawing, uniquingKeysWith: { $1 }) {
             XCTAssertFalse(reason.trimmingCharacters(in: .whitespaces).isEmpty, "\(file) is listed without a reason")

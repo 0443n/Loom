@@ -52,7 +52,8 @@ final class HostedTabGroupTests: XCTestCase {
 
     override func tearDown() {
         (LoomTabGroup.lensEnabled, LoomTabGroup.reduceMotion, LoomTabGroup.now, LoomTabGroup.eventTime) = saved
-        (Desktop.layers, Desktop.screen, Desktop.back, Desktop.stage, Desktop.ahead) = ([], nil, nil, nil, 0)
+        Desktop.endDocuments()
+        Desktop.ahead = 0
         LoomView.makeSurface = nil
         Screen.isWindowActive = loom_host_active
         LoomHostMotion.now = { LoomHostClock.now }

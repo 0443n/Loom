@@ -65,7 +65,7 @@ final class OpeningPressStageTests: XCTestCase {
     override func tearDown() {
         for active in [true, false, true] { LoomPortableInput.shared.isActive = active }
         LoomMenuPresenter.closeAll()
-        (Desktop.layers, Desktop.screen, Desktop.back, Desktop.stage) = ([], nil, nil, nil)
+        Desktop.endDocuments()
         Screen.isWindowActive = loom_host_active
         LoomView.makeSurface = nil
         LoomHostMotion.onNeedsFrame = nil

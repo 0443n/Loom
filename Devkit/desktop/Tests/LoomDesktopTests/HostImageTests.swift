@@ -20,7 +20,7 @@ final class HostImageTests: XCTestCase {
     }
 
     override func tearDown() {
-        (Desktop.layers, Desktop.screen, Desktop.back, Desktop.stage) = ([], nil, nil, nil)
+        Desktop.endDocuments()
         Desktop.drawsFrames = wasDrawing
         LoomHostMotion.now = { LoomHostClock.now }
         LoomHostMotion.onNeedsFrame = nil

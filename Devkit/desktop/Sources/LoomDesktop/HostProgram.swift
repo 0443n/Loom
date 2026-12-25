@@ -42,7 +42,7 @@ extension Desktop {
 extension DesktopStage {
     func show() {
         Desktop.stage = self
-        Desktop.begin(with: Desktop.Layer(document: screen, card: nil))
+        Desktop.screen = screen
         Desktop.back = { [weak self] in self?.takesKey("escape", modifiers: 0) ?? false }
     }
 }

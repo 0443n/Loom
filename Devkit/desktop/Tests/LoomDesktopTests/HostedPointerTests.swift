@@ -38,7 +38,7 @@ final class HostedPointerTests: XCTestCase {
     }
 
     override func tearDown() {
-        (Desktop.layers, Desktop.screen, Desktop.back, Desktop.stage) = ([], nil, nil, nil)
+        Desktop.endDocuments()
         LoomView.makeSurface = nil
         (stage, window, views, heard) = (nil, nil, [:], [])
         super.tearDown()

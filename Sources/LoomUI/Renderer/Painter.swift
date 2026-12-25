@@ -208,9 +208,6 @@ public final class Painter {
     let hasCharts: Bool
     let stateContent: Bool
     public var fades = PressFades()
-    public var poses: [String: Pose] = [:]
-    var departures: [LeavingCard] = []
-    var drift = CGPoint.zero
     var hostMenu: HostPanel?
     var segmentStrips: [ObjectIdentifier: SegmentStrip] = [:]
     var scrolled: (element: Element, at: Double)?
@@ -341,7 +338,7 @@ public final class Painter {
         watch?.begin(at: time)
         defer { watch?.end() }
         raisedTabs = tabs?.hasLens == true ? tabs : nil
-        isCalm = tilts.isEmpty && cubes.isEmpty && swipes.isEmpty && presses.isEmpty && pressed == nil && fades.isEmpty && reorder == nil && textDrag?.isActive != true && tabs?.isEmpty != false && rowPins?.isFollowing != true && poses.isEmpty && rowMoves.isEmpty && pulses.isEmpty
+        isCalm = tilts.isEmpty && cubes.isEmpty && swipes.isEmpty && presses.isEmpty && pressed == nil && fades.isEmpty && reorder == nil && textDrag?.isActive != true && tabs?.isEmpty != false && rowPins?.isFollowing != true && rowMoves.isEmpty && pulses.isEmpty
         transitions.begin(root, size: size, scale: scale, at: time, rests: isFixture, blurLimit: (followed?.runtime.trust ?? .app).blurLimit, order: { self.ordered($0) })
         prepareExternalGlassPresses(in: root)
         replays = reusesRows && isCalm && swells.isEmpty && externalGlassPresses.isEmpty && ripples.isEmpty && shakes.isEmpty && bodies == nil && flights == nil
@@ -387,7 +384,6 @@ public final class Painter {
         }
         rowMoves.paint(on: canvas, at: time)
         if let next = overlays?(canvas) { again(next) }
-        paintDepartures(on: canvas)
         flightsPaint?(canvas)
         editMenus(on: canvas)
         hostMenu?.paint(with: self, over: root, on: canvas)
@@ -1065,12 +1061,7 @@ public final class Painter {
         }
         let opacity = c.alpha
         dim(e, &c)
-        let cardPose = poses.isEmpty ? nil : poses[e.style.id]
-        if let cardPose {
-            c.alpha *= cardPose.opacity
-            again(1.0 / 60)
-        }
-        guard c.alpha > 0.001 || cardPose != nil || moving != nil && !drawsGone && animations.matchesViews else { return }
+        guard c.alpha > 0.001 || moving != nil && !drawsGone && animations.matchesViews else { return }
         var bend: Homography?
         if turned != nil || shown != nil || swipe != nil || tab != nil || pin != nil || look.moves(e) {
             let posture = shown?.turn, own = turned ?? pose(e, posture, frame)
@@ -1083,7 +1074,6 @@ public final class Painter {
         } else {
             c.t = canvas.t.moved(frame.origin.x.native, frame.origin.y.native)
         }
-        if let cardPose { c.t = c.t.moved(cardPose.x, cardPose.y) }
         let beside = swipe.map { (swipe: $0, canvas: c.opaque(opacity).moved(e.frameInLayer)) }
         if let beside {
             c.t = Affine.translation(Double(swipes.offset(e)), 0).then(c.t)
@@ -1212,7 +1202,6 @@ public final class Painter {
                 if faded { return }
                 rewind(to: start)
             }
-            if cardPose != nil { c.alpha = max(c.alpha, 0.0019) }
             content(c, visible)
         }
     }

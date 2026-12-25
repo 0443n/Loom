@@ -27,7 +27,7 @@ final class NamedImageTests: XCTestCase {
 
     override func tearDown() {
         LoomImageNames.named = named
-        (Desktop.layers, Desktop.screen, Desktop.back, Desktop.stage) = ([], nil, nil, nil)
+        Desktop.endDocuments()
         Desktop.drawsFrames = wasDrawing
         LoomHostMotion.now = { LoomHostClock.now }
         LoomHostMotion.onNeedsFrame = nil

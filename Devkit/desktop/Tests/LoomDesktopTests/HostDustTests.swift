@@ -26,7 +26,7 @@ final class HostDustTests: XCTestCase {
 
     override func tearDown() {
         Desktop.drawsFrames = drew
-        (Desktop.layers, Desktop.screen, Desktop.back, Desktop.stage) = ([], nil, nil, nil)
+        Desktop.endDocuments()
         LoomView.makeSurface = nil
         LoomHostMotion.onNeedsFrame = nil
         LoomDustLayer.drawsSpecks = nil

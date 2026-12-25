@@ -1,6 +1,6 @@
 {
-  "rule": "The rules, state and timing of a control are written once for every platform, in LoomCore or LoomUI (docs/architecture.md, One implementation, thin shells). A new file needs a line in Tests/Fixtures/one-implementation.json. In LoomDesktop: under shell with its reason; pagesAndCards only gets shorter. In Sources/LoomUI/Renderer: under drawing with its reason, or under controls when it only draws a control or passes its input on.",
-  "mostLinesOfScreen": 4251,
+  "rule": "The rules, state and timing of a control are written once for every platform, in LoomCore or LoomUI (docs/architecture.md, One implementation, thin shells). A new file needs a line in Tests/Fixtures/one-implementation.json. In LoomDesktop: under shell with its reason; pages, cards and popovers are the hosts of LoomUI. In Sources/LoomUI/Renderer: under drawing with its reason, or under controls when it only draws a control or passes its input on.",
+  "mostLinesOfScreen": 4246,
   "shell": {
     "Android.swift": "the Android activity",
     "Bench.swift": "--bench",
@@ -8,6 +8,13 @@
     "CameraLayer.swift": "camera picture of the platform",
     "DemoScreens.swift": "list of screens at the start",
     "DocumentAudio.swift": "sound output of the host",
+    "DocumentBar.swift": "the navigation bar from the meta lines of a document",
+    "DocumentCard.swift": "a document in LoomDocumentModal",
+    "DocumentPage.swift": "a document as a page of LoomNavigationHost",
+    "DocumentPopover.swift": "a document in a popover",
+    "Documents.swift": "opens documents in the hosts of LoomUI",
+    "DocumentSearch.swift": "the search field of a document's bar",
+    "DocumentSections.swift": "the documents of a page with sections",
     "DocumentTests.swift": "--test, --check, --validate, --profile",
     "FileDrag.swift": "file drags of the system",
     "HostMemory.swift": "memory for the bench",
@@ -16,6 +23,7 @@
     "HostWindow.swift": "one window of the program",
     "LiveReload.swift": "--watch",
     "Mock.swift": "reads --mock",
+    "OpenedDocument.swift": "an open document and its view",
     "Options.swift": "start options",
     "Prelude.swift": "reads --prelude, strings and contracts",
     "PresentedWindows.swift": "opens the other windows of an app in windows of the system",
@@ -52,7 +60,6 @@
     "Carried.swift": "what a reloaded document keeps",
     "Clock.swift": "time of a drawn document",
     "CursorName.swift": "cursors of the host",
-    "Departures.swift": "draws cards that are leaving",
     "DesktopStage.swift": "shows the windows of LoomUI",
     "DocumentShaders.swift": "shaders of a document",
     "DragPicture.swift": "picture of a view that is dragged out",
@@ -89,7 +96,6 @@
     "PicturePixels.swift": "pictures of LoomUI in memory",
     "PlacedPane.swift": "views that draw into a window themselves",
     "PortableFill.swift": "shader fills on the CPU",
-    "Pose.swift": "place and opacity of a moving part",
     "RenderWindow.swift": "what the drawing needs from its window",
     "RoundedClip.swift": "rounded clips",
     "RowReplay.swift": "replays drawn rows",
@@ -123,15 +129,6 @@
     "VectorPicture.swift": "SVG pictures",
     "WindowInput.swift": "mouse buttons and modifiers of the host"
   },
-  "pagesAndCards": [
-    "BackSwipe.swift",
-    "CardMotion.swift",
-    "Cards.swift",
-    "PageBar.swift",
-    "PageSearch.swift",
-    "PageSections.swift",
-    "Pages.swift"
-  ],
   "controls": [
     "Access.swift",
     "Animations.swift",

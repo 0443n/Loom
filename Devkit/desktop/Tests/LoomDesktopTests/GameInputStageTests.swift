@@ -39,7 +39,7 @@ final class GameInputStageTests: XCTestCase {
 
     override func tearDown() {
         monitor?.cancel()
-        (Desktop.layers, Desktop.screen, Desktop.back, Desktop.stage) = ([], nil, nil, nil)
+        Desktop.endDocuments()
         LoomView.makeSurface = nil
         LoomHostMotion.now = { LoomHostClock.now }
         LoomHostMotion.onNeedsFrame = nil

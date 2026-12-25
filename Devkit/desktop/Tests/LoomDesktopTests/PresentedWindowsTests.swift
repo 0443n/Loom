@@ -45,7 +45,8 @@ final class PresentedWindowsTests: XCTestCase {
         presenter.end()
         for id in Desktop.windows.keys where id != 0 { Desktop.windows[id] = nil }
         Desktop.window = Desktop.main
-        (Desktop.layers, Desktop.screen, Desktop.back, Desktop.stage, Desktop.main.place) = ([], nil, nil, nil, nil)
+        Desktop.endDocuments()
+        Desktop.main.place = nil
         (Desktop.turnFullScreen, Desktop.retitle, Desktop.shield, Desktop.signal, Screen.isWindowActive, LoomPresentedWindow.presenter) = (turn, retitle, shield, signal, isWindowActive, nil)
     }
 

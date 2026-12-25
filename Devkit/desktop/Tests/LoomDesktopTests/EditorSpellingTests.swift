@@ -40,7 +40,7 @@ final class EditorSpellingTests: XCTestCase {
     override func tearDown() {
         editor.detach()
         (Screen.speller, LoomTypesetEditor.speller) = (nil, nil)
-        (Desktop.layers, Desktop.screen, Desktop.back, Desktop.stage) = ([], nil, nil, nil)
+        Desktop.endDocuments()
         LoomView.makeSurface = nil
         LoomHostMotion.now = { LoomHostClock.now }
         LoomHostMotion.onNeedsFrame = nil

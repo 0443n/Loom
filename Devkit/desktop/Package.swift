@@ -34,14 +34,14 @@ let secondTestLink = hostLink
 #endif
 
 #if os(macOS)
-let isPortable = Context.environment["LOOM_PORTABLE"] == "1"
+guard Context.environment["LOOM_PORTABLE"] == "1" else {
+    fatalError("LoomDesktop draws with the portable LoomUI: set LOOM_PORTABLE=1, or build with package.sh")
+}
 let measures: [Target.Dependency] = [.product(name: "LoomBenchSupport", package: "Loom")]
 #else
-let isPortable = Context.environment["LOOM_ANDROID"] == nil
 let measures: [Target.Dependency] = []
 #endif
-let portable: [SwiftSetting] = isPortable ? [.define("LOOM_PORTABLE")] : []
-let hostPlatforms: [Platform] = isPortable ? [.linux, .windows, .macOS] : [.linux, .windows]
+let portable: [SwiftSetting] = [.define("LOOM_PORTABLE")]
 
 let documentHost = Target.Dependency.product(name: "LoomUI", package: "Loom")
 let renderer = Target.Dependency.product(name: "LoomRenderer", package: "Loom")
@@ -56,11 +56,11 @@ let package = Package(
         .target(name: "WindowsClipboard", dependencies: [cHost]),
         .testTarget(name: "WindowsClipboardTests", dependencies: ["WindowsClipboard"], linkerSettings: secondTestLink),
         .testTarget(name: "SurfaceLifecycleTests", dependencies: [cHost], linkerSettings: secondTestLink),
-        .testTarget(name: "LoomDesktopTests", dependencies: ["LoomDesktop", cHost, renderer, documentHost, .product(name: "LoomTools", package: "Loom", condition: .when(platforms: hostPlatforms)), .product(name: "LoomWireBytes", package: "Loom"), .product(name: "LoomSpelling", package: "Loom", condition: .when(platforms: hostPlatforms))], exclude: ["CheckScreens"], swiftSettings: capture + portable, linkerSettings: hostLink),
+        .testTarget(name: "LoomDesktopTests", dependencies: ["LoomDesktop", cHost, renderer, documentHost, .product(name: "LoomTools", package: "Loom"), .product(name: "LoomWireBytes", package: "Loom"), .product(name: "LoomSpelling", package: "Loom")], exclude: ["CheckScreens"], swiftSettings: capture + portable, linkerSettings: hostLink),
         .executableTarget(name: "LoomDesktopMain", dependencies: ["LoomDesktop"], linkerSettings: rpaths),
         .target(
             name: "LoomDesktop",
-            dependencies: [cHost, renderer, documentHost, .product(name: "LoomCore", package: "Loom"), .product(name: "LoomCompiler", package: "Loom"), .product(name: "LoomGeometry", package: "Loom"), .product(name: "LoomCoreAnimation", package: "Loom"), .product(name: "LoomLayoutPlans", package: "Loom"), .product(name: "LoomNavigation", package: "Loom"), .product(name: "LoomBenchScenes", package: "Loom"), .product(name: "LoomAudio", package: "Loom", condition: .when(platforms: hostPlatforms)), .product(name: "LoomAudioPayload", package: "Loom", condition: .when(platforms: hostPlatforms)), .product(name: "LoomSpelling", package: "Loom", condition: .when(platforms: hostPlatforms)), .product(name: "Loom3D", package: "Loom"), .product(name: "Loom2D", package: "Loom")] + measures,
+            dependencies: [cHost, renderer, documentHost, .product(name: "LoomCore", package: "Loom"), .product(name: "LoomCompiler", package: "Loom"), .product(name: "LoomGeometry", package: "Loom"), .product(name: "LoomCoreAnimation", package: "Loom"), .product(name: "LoomLayoutPlans", package: "Loom"), .product(name: "LoomNavigation", package: "Loom"), .product(name: "LoomBenchScenes", package: "Loom"), .product(name: "LoomAudio", package: "Loom"), .product(name: "LoomAudioPayload", package: "Loom"), .product(name: "LoomSpelling", package: "Loom"), .product(name: "Loom3D", package: "Loom"), .product(name: "Loom2D", package: "Loom")] + measures,
             swiftSettings: capture + portable,
             linkerSettings: hostLibrary
         ),
@@ -69,7 +69,7 @@ let package = Package(
 
 if !capture.isEmpty {
     package.targets.first { $0.name == "LoomDesktop" }?.dependencies += [
-        .product(name: "LoomTools", package: "Loom", condition: .when(platforms: hostPlatforms)),
+        .product(name: "LoomTools", package: "Loom"),
     ]
 }
 
@@ -81,14 +81,14 @@ if let rust = Context.environment["LOOM_ANDROID"] {
             name: "LoomAndroid",
             dependencies: [cHost, renderer, .product(name: "LoomCore", package: "Loom"), .product(name: "LoomCompiler", package: "Loom"), .product(name: "LoomGeometry", package: "Loom")],
             path: "Sources/LoomDesktop",
-            exclude: ["BackSwipe.swift", "Cards.swift", "HostWindow.swift", "PageBar.swift", "Pages.swift", "Window.swift", "Program"],
+            exclude: ["HostWindow.swift", "Window.swift", "WindowPlace.swift", "Program"],
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-u", "-Xlinker", "ANativeActivity_onCreate", rust]),
                 .linkedLibrary("android"), .linkedLibrary("log"), .linkedLibrary("dl"), .linkedLibrary("m")
             ]
         )
     ]
-} else if Context.environment["LOOM_PLATFORM_SERVICES"] != nil || isPortable && FileManager.default.fileExists(atPath: services + "/Package.swift") {
+} else if Context.environment["LOOM_PLATFORM_SERVICES"] != nil || FileManager.default.fileExists(atPath: services + "/Package.swift") {
     package.dependencies.append(.package(name: "PlatformServices", path: services))
     #if os(Windows)
     package.dependencies.append(.package(name: "PlatformIsolation", path: URL(fileURLWithPath: services + "/../PlatformIsolation").standardized.path))

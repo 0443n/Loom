@@ -1122,9 +1122,11 @@ public final class DesktopStage: LoomWindowSystem {
         CGRect(x: 0, y: bar, width: size.width, height: max(size.height - bar, 0))
     }
 
+    static var frameInset: (String, UInt32) -> Float = { loom_host_frame_inset($0, $1) }
+
     private var bar: CGFloat {
         guard RenderWindows.current.stage === self, (window as? LoomPresentedWindow)?.canBecomeKey != false else { return 0 }
-        return CGFloat(loom_host_frame_inset(window.title, Ink(window.root.backgroundColor)?.packed ?? 0))
+        return CGFloat(Self.frameInset(window.title, Ink(window.root.backgroundColor)?.packed ?? 0))
     }
 
     public func follow(_ size: CGSize) {
