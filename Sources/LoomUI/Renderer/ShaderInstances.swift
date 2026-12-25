@@ -113,7 +113,7 @@ final class ShaderInstances {
         guard !targets.isEmpty, let name = fields["value"]?.asString else { return false }
         let wanted = fields["passes"] ?? .null, passes = painter.passes(wanted)
         guard wanted == .null || wanted.asList?.count == passes.count, passes.isEmpty || own && !painter.losesBlend(e, c) else { return false }
-        let arguments = ShaderArguments(fields["args"]?.asList ?? [], painter.palette, limit: painter.trusted ? 1e6 : Double(LoomShaderCode.maxUntrustedArgument))
+        let arguments = ShaderArguments(fields["args"]?.asList ?? [], painter.palette, limit: LoomShaderArguments.limit(trusted: painter.trusted))
         if own || name != "quad" && glyphs?.outline != false {
             let running = own && !painter.reducesMotion && fields["animated"]?.isTruthy == true
             let ticking = clock.sample(fields["clock"] ?? .null, running: running, in: painter)
