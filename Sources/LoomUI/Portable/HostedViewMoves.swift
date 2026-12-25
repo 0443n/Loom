@@ -23,6 +23,13 @@ enum LoomHostedPlace: Equatable {
     }
 }
 
+struct LoomHostedStamp: Equatable {
+    let style: UInt32
+    let theme: Int
+    let size: CGSize
+    var listRow: ObjectIdentifier? = nil
+}
+
 struct LoomHostedRefresh {
     let isStale: Bool
     let resizeOnly: Bool

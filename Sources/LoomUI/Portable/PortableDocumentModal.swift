@@ -171,7 +171,10 @@ public final class LoomDocumentModalView: LoomHostView {
     }
 
     public func value(_ key: String) -> Value? { loomView.runtime.value(of: key) }
-    public func refreshContent() { loomView.updateNow() }
+    public func refreshContent() {
+        loomView.updateNow()
+        if let element = loomView.element(id: LoomDocumentModalViewPlan.contentElementID) { contentControl.applySlot(element) }
+    }
 
     public func update(context: LoomUIContext) {
         self.context = Self.context(context, imageStore)

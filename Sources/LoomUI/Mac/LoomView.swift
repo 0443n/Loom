@@ -781,12 +781,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var focusedFieldObservation: NSKeyValueObservation?
     var publishedFocusedField = ""
     private var previewNative: LoomNativeControlPreview?
-    struct NativeStamp: Equatable {
-        let style: UInt32
-        let theme: Int
-        let size: CGSize
-        var listRow: ObjectIdentifier? = nil
-    }
     private(set) var natives: [ObjectIdentifier: LoomNativeControl] = [:]
     var sceneProjections: [ObjectIdentifier: CALayer] = [:]
     var pointerObservers: [Int: () -> Void] = [:]
@@ -800,7 +794,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     let viewportFollowers = NSHashTable<AnyObject>.weakObjects()
     var followSuppressed: [ObjectIdentifier: CFTimeInterval] = [:]
     var cubeFollowers = Set<ObjectIdentifier>()
-    private(set) var nativeStamps: [ObjectIdentifier: NativeStamp] = [:]
+    private(set) var nativeStamps: [ObjectIdentifier: LoomHostedStamp] = [:]
     var nativeSnapshots: [ObjectIdentifier: LoomNativeSnapshotState] = [:]
     var overlayState: LoomOverlayEffects?
     public var overlayEffects: LoomOverlayEffectFactory?
@@ -2314,8 +2308,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let followsTransforms = control.followsAncestorTransforms && e.kind == .media && container == nil && raisedSpace == nil && raisedParent == nil
             if followsTransforms { rect = unposedFrameInRoot(e) }
             let stampSize = layerlessFrame?.size ?? (e.kind == .media ? e.frame.size : .zero)
-            let stamp = NativeStamp(style: e.styleStamp, theme: appliedTheme.identity, size: stampSize,
-                                    listRow: tracksListMoveRows ? listMoveRowOwner(e) : nil)
+            let stamp = LoomHostedStamp(style: e.styleStamp, theme: appliedTheme.identity, size: stampSize,
+                                        listRow: tracksListMoveRows ? listMoveRowOwner(e) : nil)
             let refresh = LoomHostedRefresh(isStale: created || nativeStamps[id] != stamp, resizeOnly: resizeOnly)
             let placed = e.kind == .media && refresh.measuresPlace ? self.rect(of: e) : nil
             if refresh.updates(place: placed, last: mediaRects[id]) {
@@ -2529,7 +2523,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 }
                 if parent === self, let raisedView { addSubview(field, positioned: .below, relativeTo: raisedView) } else { parent.addSubview(field) }
             }
-            let stamp = NativeStamp(style: e.styleStamp, theme: appliedTheme.identity, size: .zero)
+            let stamp = LoomHostedStamp(style: e.styleStamp, theme: appliedTheme.identity, size: .zero)
             let updatedField = created || !resizeOnly || nativeStamps[id] != stamp
             if updatedField {
                 nativeStamps[id] = stamp

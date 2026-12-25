@@ -1089,6 +1089,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         adoptControls()
         mountedControls.forEach(unmount)
         mounted.removeAll { $0.kind != .media }
+        slots?.forgetUpdates()
     }
 
     private func unmount(_ element: Element) {

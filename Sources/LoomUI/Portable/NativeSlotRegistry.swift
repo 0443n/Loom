@@ -8,6 +8,7 @@ public final class LoomNativeSlotRegistry {
         var host: LoomHost?
         var frame = CGRect.zero
         private(set) var isAdopted = false
+        var updated: (stamp: LoomHostedStamp, frame: CGRect)?
         private var playing: Bool? = false
 
         init(_ element: Element) { self.element = element }
@@ -16,6 +17,14 @@ public final class LoomNativeSlotRegistry {
             self.control = control
             isAdopted = true
             playing = nil
+        }
+
+        func takesUpdate(_ theme: LoomTheme) -> Bool {
+            let stamp = LoomHostedStamp(style: element.styleStamp, theme: theme.identity, size: frame.size)
+            let refresh = LoomHostedRefresh(isStale: updated?.stamp != stamp, resizeOnly: false)
+            guard refresh.updates(place: element.kind == .media ? frame : nil, last: updated?.frame) else { return false }
+            updated = (stamp, frame)
+            return true
         }
 
         func takePlayback(from previous: Slot) {
@@ -78,7 +87,7 @@ public final class LoomNativeSlotRegistry {
             if slot.control == nil, slots[id] === slot { slots.removeValue(forKey: id) }
         }
         guard let control = slot.control, synchronizeHost(of: slot, id: id, in: parent) else { return nil }
-        control.update(element, theme: theme, animated: existing != nil && (animated || animates))
+        if slot.takesUpdate(theme) { control.update(element, theme: theme, animated: existing != nil && (animated || animates)) }
         guard synchronizeHost(of: slot, id: id, in: parent) else { return nil }
         return place(slot, id: id, created: slot.host !== known)
     }
@@ -152,6 +161,8 @@ public final class LoomNativeSlotRegistry {
               let input = slot.control as? LoomFocusProvider, input.mountHost === host else { return nil }
         return input.focusTarget
     }
+
+    func forgetUpdates() { slots.values.forEach { $0.updated = nil } }
 
     public func control(of element: Element) -> LoomNativeControl? { slots[ObjectIdentifier(element)]?.control }
 

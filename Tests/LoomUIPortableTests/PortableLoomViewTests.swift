@@ -306,6 +306,35 @@ final class PortableLoomViewTests: XCTestCase {
         XCTAssertNil(view.textInputResponder(id: "field"))
     }
 
+    func testHostedMediaIsUpdatedOnlyWhenItsElementChanges() throws {
+        let document = try LoomCompiler.compile("""
+        state label = "a"
+        state name = "first"
+        state x = 0
+        VStack {
+            Text(label)
+            Media(name).frame(width: 40, height: 40).offset(x: x)
+        }
+        """)
+        var updates: [String] = []
+        let context = LoomUIContext(theme: .light, localize: { $0 }), slot = LoomViewSlot(LoomHostView(frame: .zero))
+        slot.onUpdate = { updates.append($0.style.image) }
+        let view = LoomView(document: document, context: context, frame: window.root.bounds, media: { _, _ in slot }, trust: .app)
+        view.updateNow()
+        view.runtime.set("label", .string("b"))
+        view.updateNow()
+        view.updateNow()
+        XCTAssertEqual(updates, ["first"])
+        view.runtime.set("x", .double(12))
+        view.updateNow()
+        XCTAssertEqual(updates, ["first", "first"])
+        view.runtime.set("name", .string("second"))
+        view.updateNow()
+        XCTAssertEqual(updates, ["first", "first", "second"])
+        view.update(context: context)
+        XCTAssertEqual(updates, ["first", "first", "second", "second"], "a new context reaches every control")
+    }
+
     func testMetricsKeepTheLastUpdateAndCountHostedLayers() throws {
         var reported: LoomMetrics?
         view.onUpdate = { reported = $0 }
