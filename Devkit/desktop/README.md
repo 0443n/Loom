@@ -100,7 +100,7 @@ A `meta tabGroup` puts its selected tab under a lens that lifts on a press, foll
 
 ## Wallpaper
 
-`gradient(type: "wallpaper", …)` is drawn from the pixels LoomUI uses, with its phases, `rotation` and `canvas`. A `pattern` is mixed with the colors, or drawn over them in a dark theme, with `invert` and over one color. A vector pattern is not mixed, and on a renderer without effects no pattern is. Not drawn: a wallpaper from the host theme. Without `colors` it is the `card` color.
+`gradient(type: "wallpaper", …)` is drawn from the pixels LoomUI uses, with its phases, `rotation` and `canvas`. A `pattern` is mixed with the colors, or drawn over them in a dark theme, with `invert` and over one color. A vector pattern is not mixed. Without `colors` it is the wallpaper of the host theme, or the `card` color if the theme has none.
 
 ## SVG
 

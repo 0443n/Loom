@@ -127,6 +127,7 @@ struct Palette {
     private(set) var colors: [String: Ink]
     private(set) var fonts = LoomThemeFonts.styles
     let isDark: Bool
+    var wallpaper: () -> (mode: LoomWallpaperMode?, phase: Int) = { (nil, 0) }
 
     private static let base: [String: (UInt32, UInt32)] = [
         "text": (0x000000, 0xffffff), "secondary": (0x8e8e93, 0x8e8e93), "muted": (0x6e6e73, 0x98989d), "accent": (0x2481cc, 0x3e88f7), "accentText": (0xffffff, 0xffffff),

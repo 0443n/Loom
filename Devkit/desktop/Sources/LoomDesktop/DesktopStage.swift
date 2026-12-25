@@ -11,6 +11,8 @@ extension Palette {
     init(_ theme: LoomTheme) throws {
         try self.init(file: nil, name: theme.isDark ? "Night" : "Day")
         adopt(theme.colors.compactMapValues(Ink.init), fonts: theme.fontSizes)
+        lazy var current = theme.currentWallpaper
+        wallpaper = { current }
     }
 }
 
@@ -28,6 +30,10 @@ private extension SwipeIcon {
 
 extension Ink {
     var text: String { "#" + String(UInt64(packed) + 0x1_0000_0000, radix: 16).dropFirst() }
+}
+
+extension LoomPixelImage {
+    var packedPixels: [UInt8] { LoomBitmap.packedRows(self) ?? [] }
 }
 
 extension Images {
@@ -1646,6 +1652,10 @@ final class DesktopStage: LoomWindowSystem {
     }
 }
 #else
+extension LoomPixelImage {
+    var packedPixels: [UInt8] { [] }
+}
+
 final class DesktopStage {
     var screen: Screen? { nil }
     var embeddedScreens: [Screen] { [] }
