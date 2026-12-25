@@ -212,7 +212,7 @@ final class LayerStageTests: XCTestCase {
 
     private var mixes: [String] { shown("blend").compactMap { $0["blend"]?.asString } }
 
-    private func solid(_ channels: [Double]) -> LoomColor { LoomColor(red: channels[0], green: channels[1], blue: channels[2], alpha: 1) }
+    private func solid(_ channels: [Double]) -> LoomColor { LoomColor.loomSRGB(red: channels[0], green: channels[1], blue: channels[2], alpha: 1) }
 
     private func mixed(_ under: [Double], _ over: [Double], _ filter: String?, _ alpha: Double = 1) -> [Double] {
         zip(under, over).map { b, s in
@@ -276,7 +276,7 @@ final class LayerStageTests: XCTestCase {
         let spots = ["overlayBlendMode", nil].enumerated().map { index, filter in
             let spot = SimpleLayer(frame: CGRect(x: 10 + index * 40, y: 20, width: 20, height: 20))
             spot.contents = black
-            spot.contentsTint = LoomColor(red: 0, green: 0, blue: 0, alpha: 1)
+            spot.contentsTint = LoomColor.loomSRGB(red: 0, green: 0, blue: 0, alpha: 1)
             spot.compositingFilter = filter
             spot.opacity = 0.6
             pattern.addSublayer(spot)
@@ -612,7 +612,7 @@ final class LayerStageTests: XCTestCase {
         try staged { back, pass in
             let page = try page()
             page.backgroundColor = .clear
-            let surface = LoomPopoverSurface(page, in: back, frame: page.frame, corner: 0, background: LoomColor(red: 1, green: 0, blue: 0, alpha: 0.5))
+            let surface = LoomPopoverSurface(page, in: back, frame: page.frame, corner: 0, background: LoomColor.loomSRGB(red: 1, green: 0, blue: 0, alpha: 0.5))
             surface.appear(.reveal, from: page.bounds, of: page) { _ in }
             pass(0.05)
             let opening = try colors([(290, 60)])
@@ -626,7 +626,7 @@ final class LayerStageTests: XCTestCase {
         for (source, empty) in [("", "clear"), ("Rect().fill(\"#00ff00\").fillWidth().fillHeight()", "green"), ("Media(\"film\").frame(width: 400, height: 300)", "green")] {
             try staged { back, pass in
                 let film = Film()
-                film.layer.backgroundColor = LoomColor(red: 0, green: 1, blue: 0, alpha: 1)
+                film.layer.backgroundColor = LoomColor.loomSRGB(red: 0, green: 1, blue: 0, alpha: 1)
                 if !source.isEmpty {
                     let document = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: back.bounds, trust: .app)
                     document.hostedLayers = { $0.kind == .media ? film : nil }
