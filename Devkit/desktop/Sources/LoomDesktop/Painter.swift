@@ -33,7 +33,7 @@ struct ShownChildren: Sequence, IteratorProtocol {
         while index >= 0, index < children.count {
             let child = children[index], look = painter.look(child)
             index += step
-            if isSorted || child !== pinned && !(look.skipped && !(cutting && look.cuts)) && (!chooses || parent.hostsChosenAlternative(child)) { return (child, look) }
+            if isSorted || child !== pinned && look.isShown(cutting: cutting) && (!chooses || parent.hostsChosenAlternative(child)) { return (child, look) }
         }
         return nil
     }
@@ -312,7 +312,7 @@ final class Painter {
         turn &+= 1
         raisedTabs = tabs?.hasLens == true ? tabs : nil
         isCalm = tilts.isEmpty && cubes.isEmpty && swipes.isEmpty && presses.isEmpty && pressed == nil && fades.isEmpty && reorder == nil && textDrag?.isActive != true && tabs?.isEmpty != false && rowPins?.isFollowing != true && poses.isEmpty && rowMoves.isEmpty && pulses.isEmpty
-        transitions.begin(root, size: size, scale: scale, at: time, rests: isFixture, order: ordered)
+        transitions.begin(root, size: size, scale: scale, at: time, rests: isFixture, order: { self.ordered($0) })
         prepareExternalGlassPresses(in: root)
         replays = reusesRows && isCalm && swells.isEmpty && externalGlassPresses.isEmpty && ripples.isEmpty && shakes.isEmpty && bodies == nil && flights == nil
         if !transitions.isEmpty {
@@ -520,7 +520,7 @@ final class Painter {
 
     func shownChildren(_ e: Element, backwards: Bool = false, cutting: Bool = false) -> ShownChildren {
         let isSorted = e.isPager || raises(e) || rowMoves.hasLifts
-        return ShownChildren(painter: self, parent: e, children: isSorted ? ordered(e) : e.children, isSorted: isSorted, backwards: backwards, cutting: cutting)
+        return ShownChildren(painter: self, parent: e, children: isSorted ? ordered(e, cutting: cutting) : e.children, isSorted: isSorted, backwards: backwards, cutting: cutting)
     }
 
     static func pose(_ e: Element, _ bodies: ElementBodies?) -> Affine {
@@ -584,16 +584,16 @@ final class Painter {
         return rowPins?.shift(of: e).map { own.then(.translation(0, Double($0))) } ?? own
     }
 
-    private func gather(_ e: Element, into siblings: inout [Element]) {
+    private func gather(_ e: Element, into siblings: inout [Element], cutting: Bool) {
         let lifted = reorder.flatMap { $0.drag.isActive ? $0.loop : nil }, pinned = pin(of: e)?.row
-        for c in e.children where c !== pinned && !look(c).skipped && e.hostsChosenAlternative(c) {
-            if !c.kind.isTransparent || c.style.zIndex != 0 || c === lifted || e === lifted { siblings.append(c) } else { gather(c, into: &siblings) }
+        for c in e.children where c !== pinned && look(c).isShown(cutting: cutting) && e.hostsChosenAlternative(c) {
+            if !c.kind.isTransparent || c.style.zIndex != 0 || c === lifted || e === lifted { siblings.append(c) } else { gather(c, into: &siblings, cutting: cutting) }
         }
     }
 
-    func ordered(_ e: Element) -> [Element] {
+    func ordered(_ e: Element, cutting: Bool = false) -> [Element] {
         var children: [Element] = []
-        if e.isPager { children = e.layoutChildren.filter { e.pageAttached($0) && !look($0).skipped } } else { gather(e, into: &children) }
+        if e.isPager { children = e.layoutChildren.filter { e.pageAttached($0) && !look($0).skipped } } else { gather(e, into: &children, cutting: cutting) }
         let stacked = Element.stackedByDepth(children)
         guard rowMoves.hasLifts else { return stacked }
         return stacked.filter { !rowMoves.isLifted($0) } + stacked.filter(rowMoves.isLifted)
@@ -754,7 +754,10 @@ final class Painter {
     }
 
     private func holdsCut(_ e: Element) -> Bool {
-        e.children.contains { look($0).cuts || $0.kind.isTransparent && blendPaths[Int($0.node)] && holdsCut($0) }
+        e.children.contains { child in
+            let own = look(child)
+            return own.cuts || child.kind.isTransparent && !own.skipped && blendPaths[Int(child.node)] && holdsCut(child)
+        }
     }
 
     private func drawLeaving(_ elements: [Element], of host: @autoclosure () -> Element?, _ canvas: Canvas, _ visible: Area) {
