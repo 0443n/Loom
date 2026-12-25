@@ -62,6 +62,10 @@ public protocol LoomViewSurface: AnyObject {
     var keepsFocus: ((CGPoint) -> Bool)? { get set }
     var pointerCursor: ((CGPoint) -> String?)? { get set }
     func isLifted(_ element: Element) -> Bool
+    func textMeasurer(_ theme: LoomTheme) -> TextMeasurer?
+    func placedText(_ element: Element, revealed: Bool, by measurer: TextMeasurer) -> LoomShownText?
+    func revealsText(of element: Element) -> Bool
+    func highlight(_ highlights: [LoomTextHighlight])
 }
 
 public struct LoomSurfaceSwipe {
@@ -126,6 +130,10 @@ public extension LoomViewSurface {
     func wantShake(_ id: String, silent: Bool) {}
     func deliver(_ event: LoomInputEvent, at point: CGPoint) -> Bool { event.eventKind == .scroll && scroll(event, at: point) }
     func secretField(_ name: String) -> LoomSecretField { LoomSecretField() }
+    func textMeasurer(_ theme: LoomTheme) -> TextMeasurer? { nil }
+    func placedText(_ element: Element, revealed: Bool, by measurer: TextMeasurer) -> LoomShownText? { nil }
+    func revealsText(of element: Element) -> Bool { false }
+    func highlight(_ highlights: [LoomTextHighlight]) {}
     var secretTexts: [String: String] { [:] }
     func setSecretText(_ text: String?, for name: String) {}
     func segmentFrames(of element: Element) -> [CGRect] { [] }
@@ -377,6 +385,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var textFieldInset: CGFloat = 8 { didSet { surface.textFieldInset = textFieldInset } }
     public var dragThreshold = LoomPressTravel.dragThreshold { didSet { surface.dragThreshold = dragThreshold } }
     public private(set) var playbackActive = true
+    var renderedTextState: LoomRenderedTextState?
+    var activeTextSearches = 0
+    var textVisibilityGeneration: UInt64 = 0
+    public var onRenderedTextInvalidated: (() -> Void)?
     var eventPassed = false
     var pendingReveal: LoomPendingReveal? { didSet { oldValue?.leave(for: pendingReveal) } }
     var pendingRevealScheduled = false
@@ -468,6 +480,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     private func applyTheme(previous: LoomTheme) {
         surface.wear(theme)
+        dropRenderedText()
         syncThemeSources(themeChanged: previous.identity != theme.identity || previous.isDark != theme.isDark)
         LoomHostMotion.requestFrame()
         if committed { updateNow() }
@@ -548,6 +561,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         syncKeyframeMirrors()
         metrics.lastRender = (LoomHostClock.now - laidOut) * 1000
         metrics.liveLayers = mountedLayers.count
+        dropRenderedText()
         isUpdating = false
         renderPasses += 1
         LoomHostMotion.requestFrame()
@@ -635,6 +649,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         surface.report(to: self)
         for (name, text) in secretTexts { surface.setSecretText(text, for: name) }
         retired.replacement = runtime
+        dropRenderedText()
         dropScrolling()
         adoptHostSettings()
         surface.inputCaptureHint = inputCaptureHint
@@ -875,6 +890,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public func setInteractionHidden(_ hidden: Bool, id: String) {
         if hidden { concealed.insert(id) } else { concealed.remove(id) }
         element(id: id).map { surface.conceal($0, hidden) }
+        dropRenderedText()
         LoomHostMotion.requestFrame()
     }
 

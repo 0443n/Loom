@@ -117,6 +117,7 @@ final class Painter {
     var selection: TextSelection?
     var textDrag: TextDrag?
     var selectionInk: ((Element) -> Ink?)?
+    var found: [ObjectIdentifier: [FoundMark]] = [:]
     var reorder: Reorder? {
         didSet { if oldValue !== reorder { oldValue?.releaseOrder() } }
     }
@@ -1505,6 +1506,7 @@ final class Painter {
         let inner = Self.inner(CGRect(origin: .zero, size: bounds.size), padding)
         switch e.kind {
         case .text:
+            defer { paintFound(e, c) }
             guard let letters = shown?.letters else { return text(e, look, c, inner, visible) }
             draw(letters, e, ink: s.counter.isEmpty ? state(of: e)?.tint : nil, c, inner)
         case .image:

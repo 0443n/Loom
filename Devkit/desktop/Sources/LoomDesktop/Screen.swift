@@ -217,6 +217,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var emitted: ((String, [Value]) -> Bool)?
     var needsFlush: (() -> Void)?
     var served: ((Screen) -> Void)?
+    var rowsChanged: (() -> Void)?
+    var spoilersChanged: (() -> Void)?
     var onFieldSync: ((Field?, Bool) -> Void)?
     var typed: ((String, String, Int) -> Void)?
     var pressed: ((String, String, Range<Int>) -> Bool)?
@@ -519,7 +521,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         made.runtime.actionTimerClock = { [weak self] in self?.timer($0, $1, $2) }
         fixture?.prepare(made.runtime)
         made.runtime.delegate = self
-        made.flushed = { [transitions = painter.transitions] in transitions.flushed($0, animation: $1) }
+        made.flushed = { [weak self, weak made, transitions = painter.transitions] in
+            transitions.flushed($0, animation: $1)
+            if let self, let made, self.type.spoilers.cover(outside: made.runtime.root) { self.spoilersChanged?() }
+        }
         SystemDisplay.adopt(made.runtime, given: state)
         if document.meta["requires"] == nil, !document.handlers.contains(where: { $0.name == Document.openingMetaHandler }) {
             self.state = [:]
@@ -1071,6 +1076,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func uncover(_ e: Element) {
         type.spoilers.reveal(e)
+        spoilersChanged?()
         if let hosted = type.hosted(e) { return hosted.reveal?() ?? () }
         var p: Element? = e
         while let x = p {
@@ -2873,7 +2879,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func layout(in viewport: CGSize) -> Element {
-        let root = session.layout(in: viewport)
+        let rows = session.rowGeneration, root = session.layout(in: viewport)
+        if rows != session.rowGeneration { rowsChanged?() }
         syncInputs()
         return root
     }
