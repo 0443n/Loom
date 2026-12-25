@@ -420,8 +420,12 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var originalTextForCopy: ((Element) -> NSAttributedString?)?
     public var hostedTextSelection: LoomHostedTextSelection?
     public var preservesTextSelectionOnPress: ((_ selected: Element, _ pressed: Element) -> Bool)?
-    public private(set) var activationEvent: LoomInputEvent?
-    public internal(set) var menuEvent: LoomInputEvent?
+    public var activationEvent: LoomInputEvent? { handledEvent([.primaryDown, .primaryUp, .secondaryDown]) }
+    private var openedMenuEvent: LoomInputEvent?
+    public internal(set) var menuEvent: LoomInputEvent? {
+        get { openedMenuEvent ?? handledEvent([.secondaryDown]) }
+        set { openedMenuEvent = newValue }
+    }
     private var tooltips: [LoomHostTooltips.Held] = []
     public var onWindowWillChange: ((LoomViewWindow?) -> Void)?
     public var horizontalScrollClaim: ((CGPoint) -> Bool)?
@@ -815,7 +819,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         return true
     }
 
-    func noteActivation(_ event: LoomInputEvent) { (activationEvent, menuEvent) = (event, event.eventKind == .secondaryDown ? event : nil) }
+    private func handledEvent(_ kinds: Set<LoomEventKind>) -> LoomInputEvent? {
+        LoomPortableInput.shared.currentEvent.flatMap { kinds.contains($0.eventKind) ? $0 : nil }
+    }
+
     public var pressTapEvent: LoomInputEvent? { nil }
 
     public func secretField(_ name: String) -> LoomSecretField { surface.secretField(name) }

@@ -1030,9 +1030,18 @@ final class DesktopStage: LoomWindowSystem {
     func takesMouse(_ kind: UInt32, _ p: CGPoint, button: UInt32, clicks: UInt32 = 1, modifiers: UInt32 = 0) -> Bool {
         if kind == 1 || !window.isPressingText, paneTakesMouse(kind, p, button: button, clicks: clicks, modifiers: modifiers) { return true }
         if kind == 1, window.focusTarget is PlacedPane { window.makeFirstResponder(nil) }
+        return window.send(input(kind, p, button: button, clicks: clicks, modifiers: modifiers)) && kind < 3
+    }
+
+    func handling(_ kind: UInt32, _ p: CGPoint, button: UInt32, clicks: UInt32, modifiers: UInt32, _ body: () -> Void) {
+        guard kind == 1 || kind == 2 else { return body() }
+        LoomPortableInput.shared.handling(input(kind, p, button: button, clicks: clicks, modifiers: modifiers), body)
+    }
+
+    private func input(_ kind: UInt32, _ p: CGPoint, button: UInt32, clicks: UInt32, modifiers: UInt32) -> Input {
         let event = Input(Self.event(kind, button: button), in: window, at: kind < 3 || !window.root.bounds.contains(p) ? p : CGPoint(x: -1, y: -1))
         (event.clickCount, event.eventModifiers) = (Int(clicks), Screen.flags(modifiers))
-        return window.send(event) && kind < 3
+        return event
     }
 
     func settlePress() {
@@ -1104,6 +1113,7 @@ final class DesktopStage {
     func arrange(in _: CGSize, scale _: Double, time _: Double) {}
     func takesKey(_: String, modifiers _: UInt32) -> Bool { false }
     func takesMouse(_: UInt32, _: CGPoint, button _: UInt32, clicks _: UInt32 = 1, modifiers _: UInt32 = 0) -> Bool { false }
+    func handling(_: UInt32, _: CGPoint, button _: UInt32, clicks _: UInt32, modifiers _: UInt32, _ body: () -> Void) { body() }
     func publishText(on _: Screen) -> Bool { false }
     func caret(_: UInt32, _: Range<Int>? = nil) -> CGRect? { nil }
     func takesText(_: UInt32, session _: UInt32, range _: Range<Int>? = nil, text _: String, selected _: Range<Int>? = nil) -> Bool { false }

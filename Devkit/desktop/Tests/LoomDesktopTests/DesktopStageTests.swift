@@ -1975,6 +1975,20 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(menus.count, 3)
     }
 
+    func testAPressHasItsEventUntilTheDocumentHasAnswered() throws {
+        let view = LoomView(document: try LoomCompiler.compile("Rect().frame(width: 100, height: 40).onTap { emit(\"tap\") }.onMenu { emit(\"menu\") }.id(\"button\")"),
+                            context: context(.standard), frame: CGRect(origin: .zero, size: size), trust: .app)
+        var kinds: [[LoomEventKind?]] = []
+        view.onEmit = { [unowned view] _, _ in kinds.append([view.activationEvent?.eventKind, view.menuEvent?.eventKind]) }
+        try show(view)
+        let frame = view.renderedFrame(try XCTUnwrap(view.element(id: "button"))), point = view.convert(CGPoint(x: frame.midX, y: frame.midY), to: nil)
+        press(point)
+        press(point, button: 1)
+        XCTAssertEqual(kinds, [[.primaryUp, nil], [.secondaryDown, .secondaryDown]])
+        XCTAssertNil(view.activationEvent)
+        XCTAssertNil(view.menuEvent)
+    }
+
     func testATextPressTakesTheFocusAndLosingItClearsTheSelection() throws {
         let (view, body) = try viewOfSelectableText(LoomUIContext(theme: .light, localize: { $0 })), today = try word("today", of: body, in: view)
         var focus: [Bool] = [], events: [String] = []
