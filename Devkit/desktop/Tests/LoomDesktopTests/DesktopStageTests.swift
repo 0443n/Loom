@@ -4043,6 +4043,55 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertNil(view.selectedText)
     }
 
+    func testAHostReadsItsTextLinksAndOpensThem() throws {
+        prepareDesktopText()
+        let registry = LoomHostText(limit: 2, keepsTextForRegistration: true), font = LoomFont.systemFont(ofSize: 20)
+        let label = LoomCoreTextBackend.Label("read one and two now", font: font, color: .black)
+        let layout = try XCTUnwrap(label.layout(width: 1000))
+            .withLinks([(NSRange(location: 5, length: 3), "loom:one"), (NSRange(location: 13, length: 3), "loom:two")], paletteIdentity: 0).withFixedColors()
+        let spans = LoomHostText.spans(id: "label", generation: registry.register("label", layout), text: label.string)
+        let source = "state text = nil\nVStack(spacing: 0) { Text(spans: text).id(\"hosted\") }.onLink { emit(\"open\", url) }"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), initialState: ["text": spans],
+                            frame: CGRect(x: 0, y: 0, width: 240, height: 100), trust: .app, hostTextRegistry: registry)
+        try show(view)
+        var opened: [String] = []
+        view.onEmit = { name, arguments in if name == "open", let url = arguments.first?.text { opened.append(url) } }
+        let hosted = try XCTUnwrap(view.element(id: "hosted")), screen = try XCTUnwrap(view.surface as? Screen)
+        let nodes = screen.accessNodes(), place = view.rect(of: hosted)
+        XCTAssertEqual(nodes.map(\.role), [.text, .link, .link])
+        XCTAssertEqual(nodes.map(\.label), ["read one and two now", "one", "two"])
+        XCTAssertEqual(nodes.map(\.link), [nil, "loom:one", "loom:two"])
+        XCTAssertEqual(nodes[0].frame, place)
+        for (node, link) in zip(nodes.dropFirst(), screen.type.links(hosted)) {
+            XCTAssertEqual(node.frame.midX, place.minX + link.frame.midX, accuracy: 0.01)
+            XCTAssertEqual(node.frame.width, link.frame.width, accuracy: 0.01)
+            XCTAssertTrue(place.insetBy(dx: -1, dy: -1).contains(node.frame))
+        }
+        XCTAssertLessThan(nodes[1].frame.maxX, nodes[2].frame.minX)
+        screen.perform(nodes[1], .press, value: .nan, text: "")
+        screen.perform(nodes[2], .press, value: .nan, text: "")
+        XCTAssertEqual(opened, ["loom:one", "loom:two"])
+    }
+
+    func testAHostedTextThatIsOneLinkIsReadAsALink() throws {
+        prepareDesktopText()
+        let registry = LoomHostText(limit: 2, keepsTextForRegistration: true)
+        let label = LoomCoreTextBackend.Label("open it", font: .systemFont(ofSize: 20), color: .black)
+        let layout = try XCTUnwrap(label.layout(width: 1000)).withLinks([(NSRange(location: 0, length: 7), "loom:one")], paletteIdentity: 0).withFixedColors()
+        let spans = LoomHostText.spans(id: "label", generation: registry.register("label", layout), text: label.string)
+        let source = "state text = nil\nVStack(spacing: 0) { Text(spans: text).id(\"hosted\") }.onLink { emit(\"open\", url) }"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), initialState: ["text": spans],
+                            frame: CGRect(x: 0, y: 0, width: 200, height: 100), trust: .app, hostTextRegistry: registry)
+        try show(view)
+        var opened: [String] = []
+        view.onEmit = { name, arguments in if name == "open", let url = arguments.first?.text { opened.append(url) } }
+        let screen = try XCTUnwrap(view.surface as? Screen), nodes = screen.accessNodes()
+        XCTAssertEqual(nodes.map(\.role), [.link])
+        XCTAssertEqual(nodes.map(\.label), ["open it"])
+        screen.perform(try XCTUnwrap(nodes.first), .press, value: .nan, text: "")
+        XCTAssertEqual(opened, ["loom:one"])
+    }
+
     private func withNewDocument(_ set: (LoomView) -> Void) throws -> (view: LoomView, label: Element) {
         let source = "Text(\"words\").selectable().id(\"label\")"
         let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(origin: .zero, size: size), trust: .app)
