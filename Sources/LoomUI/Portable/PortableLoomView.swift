@@ -826,6 +826,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         metrics.elements = runtime.liveElements
         metrics.measures = layoutEngine.measureCount - measured
         committed = true
+        if !scrolling.observers.isEmpty { watchScrolls() }
         syncPresentationHostFrames(animation: motion.duration, curve: motion.curve)
         mountMedia()
         applyInteractionHidden()
