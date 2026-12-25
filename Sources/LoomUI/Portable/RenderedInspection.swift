@@ -7,14 +7,7 @@ public extension LoomView {
     }
 
     func element(id: String, within root: Element) -> Element? {
-        func visit(_ element: Element) -> Element? {
-            if element.style.id == id { return element }
-            for child in element.children where element.hostsChosenAlternative(child) {
-                if let found = visit(child) { return found }
-            }
-            return nil
-        }
-        return visit(root)
+        LoomInputLookup.element(id: id, in: root)
     }
 
     func elements(where match: (Element) -> Bool, limit: Int = 256) -> [Element] {
