@@ -85,6 +85,27 @@ final class DesktopStageTests: XCTestCase {
         return (try DesktopStage(window, title: "Slot"), view, slot)
     }
 
+    func testADelayedActionOfAPageThatLeftDoesNotRunWhenThePageIsBack() throws {
+        let (stage, view, _) = try slotted("state ticks = 0\non run { after(1) { ticks += 1 } every(1) { ticks += 1 } }\nText(str(ticks))")
+        let root = try XCTUnwrap(view.superview), size = CGSize(width: 100, height: 100)
+        func draw(_ time: Double) {
+            stage.arrange(in: size, scale: 1, time: time)
+            stage.screen.frame(size, scale: 1, time: time)
+        }
+        draw(0)
+        XCTAssertTrue(view.runtime.handle("run", []))
+        draw(1.5)
+        XCTAssertEqual(view.runtime.value(of: "ticks"), .int(2))
+        XCTAssertTrue(view.runtime.handle("run", []))
+        view.removeFromSuperview()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        draw(5)
+        root.addSubview(view)
+        draw(6)
+        draw(9)
+        XCTAssertEqual(view.runtime.value(of: "ticks"), .int(2))
+    }
+
     private func drawFrames(of stage: DesktopStage) {
         for _ in 0 ..< 3 {
             stage.arrange(in: CGSize(width: 100, height: 100), scale: 1, time: 0)
