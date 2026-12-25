@@ -2433,7 +2433,7 @@ final class Painter {
             if let id = images.picture(name) { return (name, id, nil) }
             if let identity = source?.identity, let id = images.picture(identity) { return (identity, id, nil) }
         }
-        if name.hasPrefix("chat-reaction-emoji:") {
+        if name.hasPrefix("chat-reaction-emoji:"), name.dropFirst(20).count == 1 {
             let block = type.line(String(name.dropFirst(20)), Face(family: Palette.system, size: Double(rect.height) * 0.86, weight: 400), Ink(0, 0, 0))
             c.text(block, x: Double(rect.midX) - Double(block.size.width) / 2, y: Double(rect.midY) - Double(block.size.height) / 2, width: Double(block.size.width), align: .start)
             return nil
