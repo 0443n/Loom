@@ -784,7 +784,8 @@ final class DesktopStage: LoomWindowSystem {
     private func collect(_ view: LoomHostView, at origin: CGPoint, scale outer: CGSize = CGSize(width: 1, height: 1), clip: CGRect, radius: CGFloat, opacity: Double, into placed: inout [Placed]) {
         let frame = Self.scaled(view.shownFrame, outer).offsetBy(dx: origin.x, dy: origin.y), opacity = opacity * view.shownOpacity
         let scale = CGSize(width: outer.width * view.shownScale.width, height: outer.height * view.shownScale.height)
-        guard !view.isHidden, opacity > 0 else { return }
+        let clip = view.viewport.map { clip.intersection(Self.scaled($0, outer).offsetBy(dx: origin.x, dy: origin.y)) } ?? clip
+        guard !view.isHidden, opacity > 0, !clip.isNull else { return }
         if !(view is LoomView) { view.layoutIfNeeded() }
         let radius = view.cornerRadius > 0 ? view.cornerRadius : radius
         let own = frame.intersection(clip)

@@ -154,6 +154,7 @@ public extension LoomView {
         advanceMoves()
         reportScrolling()
         if renderedTextState?.hasScrolled == true { dropRenderedText() }
+        followScrolling()
     }
 
     var pagerBlocksSwipeBack: Bool { runtime.hasPagers && runtime.root.holdsTurnedPager }
