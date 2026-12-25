@@ -30,7 +30,6 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
     private var above: [LoomHostView] = []
     private var carets: [LoomHostView] = []
     private var dots: [Shape] = []
-    private var dragsText = false
     private var isPressed = false
 
     public init(attributes: [NSAttributedString.Key: Any]? = nil) {
@@ -50,11 +49,16 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
     deinit { ([page] + below + above + carets).forEach { $0.removeFromSuperview() } }
 
     override func didAttach(to view: LoomView) {
+        view.onKeyboardFocus = { [weak self] focused in
+            if !focused { self?.cancelTextDrag() }
+            self?.setFocused(focused)
+        }
         view.masksToBounds = true
         view.addSubview(page)
     }
 
-    override func didDetach(from _: LoomView) {
+    override func didDetach(from view: LoomView) {
+        cancelTextDrag(in: view)
         isPressed = false
         (below + above + carets + [page]).forEach { $0.removeFromSuperview() }
         (below, above, carets) = ([], [], [])
@@ -100,26 +104,37 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
 
     override func routePointer(_ event: LoomInputEvent, at point: CGPoint) -> Bool {
         guard isPressed || event.eventKind == .primaryDown else { return false }
+        if event.eventKind == .primaryDown { cancelTextDrag() }
         isPressed = event.eventKind != .primaryUp
-        guard dragsText else {
+        guard draggedRange != nil else {
             guard let pressHandler, event.eventKind == .primaryDown else { return press(event, at: point) }
             var taken = true
             pressHandler(event) { taken = press(event, at: point) }
             return taken
         }
-        let drag = LoomTextDrop.offer(withinApplication: true, isEditable: isEditable)
-        let action = dropAction(at: point, offer: LoomTextDropOffer(copy: drag.copy, move: drag.move, generic: false), fromSelf: true)
-        guard event.eventKind != .primaryDragged else { return true }
-        dragsText = false
-        if event.eventKind == .primaryUp { _ = drop(isVisible(point) ? action : .none, at: point) { nil } }
+        guard isEditable, isVisible(point) else {
+            if isPressed { endDrag() } else { cancelTextDrag() }
+            return true
+        }
+        let action = dropAction(at: point, offer: LoomTextDropOffer(local: event.eventModifiers), fromSelf: true)
+        if event.eventKind == .primaryUp {
+            _ = drop(action, at: point, fromSelf: true)
+            finishTextDrag(movedAway: false)
+        }
+        return true
+    }
+
+    @discardableResult
+    func cancelTextDrag(in shown: LoomView? = nil) -> Bool {
+        guard draggedRange != nil || pendingDrag != nil else { return false }
+        if LoomPortableInput.shared.pressedText === (shown ?? view) { LoomPortableInput.shared.pressedText = nil }
+        (isPressed, pendingDrag, draggedRange) = (false, nil, nil)
         endDrag()
-        finishTextDrag(movedAway: false)
-        return event.eventKind == .primaryUp || press(event, at: point)
+        return true
     }
 
     override func scrollEnclosingView(toward event: LoomInputEvent) { view?.scrollToVisible(CGRect(origin: location(of: event), size: .zero)) }
     override func revealInEnclosingView(_ rect: CGRect) { view?.scrollToVisible(rect) }
-    override func startDrag(_ text: NSAttributedString, frame: CGRect, event: LoomInputEvent) { dragsText = isEditable }
     override func pastedText(rich _: Bool) -> NSAttributedString? { Self.pastesText().map { NSAttributedString(string: $0, attributes: typingAttributes) } }
     override func writeCopy(_ text: NSAttributedString) -> Bool { view?.copyAttributedText?(text) == true || Self.copiesText(text.string) }
 
