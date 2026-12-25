@@ -1537,6 +1537,7 @@ final class DesktopStage: LoomWindowSystem {
     func perform(in _: LoomViewWindow, _ work: () -> Void) { if let host { host.perform(work) } else { work() } }
     func visibleScreenFrame(of _: LoomViewWindow) -> CGRect? { nil }
     func isFullScreen(_: LoomViewWindow) -> Bool? { host?.isFullScreen }
+    func isOpen(_: LoomViewWindow) -> Bool { host != nil }
     func hasSheetOrMenu(_: LoomViewWindow) -> Bool { screen.top.showsMenu }
 
     func titleChanged(of window: LoomViewWindow) {
