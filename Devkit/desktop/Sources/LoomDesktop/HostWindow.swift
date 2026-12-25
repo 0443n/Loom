@@ -42,7 +42,7 @@ final class HostWindow: LoomRenderWindow {
     var isFullScreen: Bool? { place.map { $0.state == .fullScreen } }
     func retitle(_ title: String) { Desktop.retitle(title) }
     func shield(_ isShielded: Bool) { Desktop.shield(isShielded) }
-    func dragFiles(_ paths: [String], from screen: Screen) -> Bool { Desktop.dragFiles(paths, from: screen) }
+    func dragFiles(_ paths: [String], from screen: Screen, picture: () -> (FlightPicture, CGRect)?) -> Bool { Desktop.dragFiles(paths, from: screen, picture: picture) }
 
     var flights: Flights? { screen?.flights }
     var shown: [Screen] { ([screen, leaving?.window] + (leaving?.documents ?? []) + layers.flatMap { [$0.screen] + $0.documents }).compactMap { $0 } }

@@ -309,7 +309,15 @@ extension Screen {
     }
 
     private func protects(inside e: Element) -> Bool {
-        e.style.preventsCapture || child(in: e).map { $0.protects(inside: $0.runtime.root) } == true || e.children.contains(where: protects(inside:))
+        guard !painter.leavesOutProtected else { return false }
+        return e.style.preventsCapture || child(in: e).map { $0.protects(inside: $0.runtime.root) } == true || e.children.contains(where: protects(inside:))
+    }
+
+    func leavingOutProtected<T>(_ draw: () -> T) -> T {
+        let painters = documents.map(\.painter)
+        painters.forEach { $0.leavesOutProtected = true }
+        defer { painters.forEach { $0.leavesOutProtected = false } }
+        return draw()
     }
 
     fileprivate func stretches(_ e: Element) -> Bool {

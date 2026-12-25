@@ -208,7 +208,11 @@ extension Screen: LoomViewSurface {
     }
 
     func conceal(_ element: Element, _ hidden: Bool) { painter.conceal(element, hidden) }
-    func dragFiles(_ paths: [String]) -> Bool { RenderWindows.current.dragFiles(paths, from: self) }
+    func dragFiles(_ paths: [String], picture: (image: LoomPixelImage, frame: CGRect)?) -> Bool {
+        let window = paintingWindow ?? RenderWindows.current
+        return window.perform { window.dragFiles(paths, from: self) { picture.flatMap { shown in FlightPicture(shown.image).map { ($0, shown.frame) } } } }
+    }
+
     func press(_ element: Element, _ pressed: Bool) {
         if pressed { painter.presses.begin(element, at: clock.now, reducesMotion: reducesMotion) } else if painter.presses.target === element { painter.presses.end(at: clock.now) }
         loom_host_redraw()
@@ -369,7 +373,7 @@ extension Screen: LoomViewSurface {
 
     func picture(in area: CGRect, scale: CGFloat) -> LoomPixelImage? {
         guard measuresText, let root = runtime.root else { return nil }
-        return picture(of: root, in: area, over: hostingView.flatMap { Ink($0.shownColor) }, scale: scale)
+        return leavingOutProtected { picture(of: root, in: area, over: hostingView.flatMap { Ink($0.shownColor) }, scale: scale) }
     }
 
     func pointerState(of element: Element) -> LoomPointerState? { painter.tilts.pose(of: element).map { LoomPointerState($0.state, spec: $0.spec) } }

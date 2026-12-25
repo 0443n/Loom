@@ -289,7 +289,8 @@ final class PortableDocumentModalTests: XCTestCase {
     state blur = false
     state dimAlpha = 0.3
     state blurShown = true
-    on present(steps, layer) { moves = ["n": 1, "done": "chrome", "chrome": ["duration": 0.2, "opacity": [0, 1]]] }
+    state entrance = nil
+    on present(steps, layer) { entrance = steps; moves = ["n": 1, "done": "chrome", "chrome": ["duration": 0.2, "opacity": [0, 1]]] }
     on dismiss(kind, layer) { moves = ["n": 2, "done": "chrome", "chrome": ["duration": 0.2, "opacity": [1, 0]]] }
     ZStack {
         Spacer().fillWidth().fillHeight().onTap { emit("background", x, y) }.id("modal.dim")
@@ -346,6 +347,32 @@ final class PortableDocumentModalTests: XCTestCase {
         let modal = present(animated: false), order = window.root.subviews
         XCTAssertTrue(order.last === overlay && order.contains { $0 === modal.rootView })
         overlay.removeFromSuperview()
+    }
+
+    private final class Flight: LoomDocumentModalMorphing {
+        let isOpening = true, presentedOpeningFrame: CGRect? = nil
+        func retarget(to modal: CGRect, contentSize: CGSize) {}
+        func cancel() {}
+    }
+
+    func testASheetLeavesOutItsEntranceOnlyWhenItGrowsFromThePictureOfTheControl() throws {
+        let host = LoomDocumentModal.host
+        defer { LoomDocumentModal.host = host }
+        func entrance(from picture: LoomPixelImage?) throws -> Value? {
+            LoomDocumentModal.host.snapshot = { picture.map { ($0, CGRect(x: 40, y: 40, width: 100, height: 28)) } }
+            content = Content(try LoomCompiler.compile(Self.chrome))
+            let modal = present(), steps = modal.rootView.loomView.runtime.value(of: "entrance")
+            modal.dismiss(.noneDelayed(duration: 0))
+            wait(5)
+            return steps
+        }
+        let picture = try XCTUnwrap(LoomPixelImage(width: 1, height: 1, bytesPerRow: 4, pixels: [0, 0, 0, 255])), own = try entrance(from: nil)
+        XCTAssertEqual(own?.asList?.isEmpty, false)
+        LoomDocumentModal.host.morph = { _ in nil }
+        XCTAssertEqual(try entrance(from: picture), own)
+        LoomDocumentModal.host.morph = { _ in Flight() }
+        XCTAssertEqual(try entrance(from: picture)?.asList, [])
+        XCTAssertEqual(try entrance(from: nil), own)
     }
 
     func testEscapeClosesTheTopModalOnly() throws {

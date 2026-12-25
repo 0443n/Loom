@@ -192,7 +192,7 @@ public extension LoomView {
     func pointerState(of id: String) -> LoomPointerState? { element(id: id).flatMap(surface.pointerState) }
     func pointerPosesChanged() { callPointerObservers() }
 
-    @discardableResult func dragFiles(_ paths: [String]) -> Bool { surface.dragFiles(paths) }
+    @discardableResult func dragFiles(_ paths: [String], picture: (image: LoomPixelImage, frame: CGRect)? = nil) -> Bool { surface.dragFiles(paths, picture: picture) }
 }
 
 @_spi(LoomDesktop) extension LoomView {

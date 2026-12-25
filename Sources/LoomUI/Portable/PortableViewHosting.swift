@@ -10,7 +10,11 @@ extension LoomModalMorphContext {
 }
 
 public extension LoomModalMorph {
-    static func controlImage(_ host: LoomHost, rect: CGRect? = nil) -> LoomPixelImage? { nil }
+    static func controlImage(_ host: LoomHost, rect: CGRect? = nil) -> LoomPixelImage? {
+        guard let view = host.hostView, view.window != nil, case let shown = rect ?? view.bounds, ModalMorphCapture.hasArea(shown.size) else { return nil }
+        return view.picture(in: shown)
+    }
+
     static func controlShape(_ host: LoomHost, coverageRatio: CGFloat = 0.7) -> (radius: CGFloat, corners: LoomPlatformCorners) { (host.hostView?.cornerRadius ?? 0, host.hostView?.maskedCorners ?? .all) }
 }
 

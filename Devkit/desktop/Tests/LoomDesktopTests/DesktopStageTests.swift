@@ -3479,7 +3479,7 @@ final class DesktopStageTests: XCTestCase {
             let anchor = try XCTUnwrap(InteractionContentAnchor(region: { .init(view: page, rect: page.bounds) }).resolve()), image = try XCTUnwrap(anchor.transitionImage()?.cgImage)
             let shown = [10, 35, 65].map { x in Array(image.pixels[30 * image.bytesPerRow + x * 4 ..< 30 * image.bytesPerRow + x * 4 + 4]) }
             let white: [UInt8] = [255, 255, 255, 255]
-            XCTAssertEqual(shown, isProtected ? [white, white, white] : [[0, 0, 255, 255], [255, 0, 0, 255], [0, 255, 0, 255]])
+            XCTAssertEqual(shown, [[0, 0, 255, 255]] + (isProtected ? [white, white] : [[255, 0, 0, 255], [0, 255, 0, 255]]))
         }
     }
 

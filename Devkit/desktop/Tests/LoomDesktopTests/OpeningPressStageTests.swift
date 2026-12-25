@@ -18,7 +18,7 @@ final class OpeningPressStageTests: XCTestCase {
         func perform<T>(_ work: () throws -> T) rethrows -> T { try work() }
         func retitle(_ title: String) {}
         func redraw() { redraws += 1 }
-        func dragFiles(_ paths: [String], from screen: Screen) -> Bool { false }
+        func dragFiles(_ paths: [String], from screen: Screen, picture: () -> (FlightPicture, CGRect)?) -> Bool { false }
     }
 
     private final class Pane: LoomHostView, PaintedPane {

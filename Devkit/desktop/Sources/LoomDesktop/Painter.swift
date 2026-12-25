@@ -61,6 +61,7 @@ final class Painter {
     private var dustClock = PausableTime()
     private var turnedSparks = TurnedSparks()
     private var concealed: [Concealed] = [] { didSet { settle() } }
+    var leavesOutProtected = false { didSet { settle() } }
 
     private struct Concealed { weak var element: Element? }
 
@@ -929,7 +930,7 @@ final class Painter {
     }
 
     private func settle() {
-        isSettled = concealed.isEmpty && presented.isEmpty && flights == nil && shakes.isEmpty && swells.isEmpty && externalGlassPresses.isEmpty
+        isSettled = concealed.isEmpty && !leavesOutProtected && presented.isEmpty && flights == nil && shakes.isEmpty && swells.isEmpty && externalGlassPresses.isEmpty
     }
 
     private func isAtRest(_ e: Element, _ look: Look, _ canvas: Canvas) -> Bool {
@@ -978,6 +979,7 @@ final class Painter {
         }
         if let flights, flights.holdsBack(e) { return }
         if !concealed.isEmpty, concealed.contains(where: { $0.element === e }) { return }
+        if leavesOutProtected, e.style.preventsCapture { return }
         if !rowMoves.isEmpty, carried(e, canvas, { drawAfresh(e, look, $0, visible, raised: raised) }) { return }
         if swapSide?.element !== e, let swap = swap(e, look) { return drawSides(e, look, swap, canvas, visible, raised: raised) }
         var canvas = look.isFractional && !canvas.isShifted ? shaken(e, canvas).anchored(above: e) : shaken(e, canvas), c = canvas
