@@ -96,6 +96,15 @@ public enum RenderWindows {
     public static var current: LoomRenderWindow = Unopened()
     public static var drawsFrames = false
     public static var ahead = 0.0
+    static var isAppActive: () -> Bool = loom_app_active
+    static var isActive: Bool { all.count > 1 ? isAppActive() : Screen.isWindowActive() }
+    private static var wasActive = false
+
+    public static func followFocus() {
+        let isActive = isActive
+        if isActive, !wasActive { all.filter { $0 !== current }.forEach { window in window.perform { window.redraw() } } }
+        wasActive = isActive
+    }
 
     static func holding(_ screen: Screen) -> LoomRenderWindow { all.first { $0.shown.contains { $0 === screen } } ?? current }
 }
@@ -108,8 +117,6 @@ public extension LoomRenderWindow {
 }
 
 extension RenderWindows {
-    static var isActive: Bool { all.count > 1 ? loom_app_active() : Screen.isWindowActive() }
-
     public static func redraw(_ window: LoomHostWindow) {
         if let host = all.first(where: { $0.stage?.window === window }) {
             loom_host_redraw_window(host.id)
