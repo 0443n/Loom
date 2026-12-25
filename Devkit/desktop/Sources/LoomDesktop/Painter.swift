@@ -133,13 +133,13 @@ final class Painter {
     private var held: [Held] = []
     private var lifted: [Held] = []
     private var front: (root: Element, canvas: Canvas)?
-    var holdsParts: Bool { awaitsRaised || !lifted.isEmpty }
     private var heldClips: [Held.Clip] = []
     var presentedElements: (() -> [Element])?
     private var presented: Set<ObjectIdentifier> = []
     private var isPresenting = false
     private var awaitsRaised = false
-    private(set) var wasAwake = false
+    private var beganAhead = false
+    var asksFrame: (Double) -> Void = { RenderWindows.current.wake(after: $0) }
 
     final class RaisedParts { fileprivate var held: [Held] = [] }
 
@@ -227,7 +227,7 @@ final class Painter {
     var swappingNodes: [Bool] = []
     var nativeControls: Set<NodeKind> = []
     private(set) var turn = 0
-    var oldestTurn: Int { flights == nil ? turn : turn - 1 }
+    private var oldestTurn: Int { flights == nil && held.isEmpty && lifted.isEmpty && presented.isEmpty ? turn : turn - 1 }
     private(set) var contentSteps = 0
     let glass = GlassRenderer()
     let glassLabels = GlassLabels()
@@ -292,11 +292,10 @@ final class Painter {
     func paint(_ root: Element, size: CGSize, background: Ink, on canvas: Canvas = Canvas()) -> Double? {
         images.beginFrame()
         defer { images.endFrame() }
-        wasAwake = wake != nil || paced != nil
         (wake, paced) = (nil, nil)
         followPresented()
         (showsGuarded, isGuarded) = (false, false)
-        strips.removeAll(keepingCapacity: true)
+        if !beganAhead { strips.removeAll(keepingCapacity: true) }
         presses.removeSettled(at: time)
         fades.update(pressed: pressLook, at: time)
         ripples.removeSettled(at: time)
@@ -304,15 +303,17 @@ final class Painter {
         pulses.removeSettled(at: time)
         rowMoves.removeSettled(at: time)
         animations.match(in: root, leaving: !transitions.isEmpty)
-        animations.begin(at: time, mediaOffset: mediaOffset, size: size, tracking: followsPointer)
-        followsPointer = false
+        if !beganAhead {
+            beginAnimations(in: size)
+            turn &+= 1
+        }
+        beganAhead = false
         tilts.begin(at: time, reducesMotion: reducesMotion)
         cubes.begin(at: time)
         animations.reordered = reorder.flatMap { $0.drag.isActive ? $0.container : nil }
         let exact = followed?.hostRules.fractionalFrameIDs ?? []
         if exact != exactFrames { rows.removeAll() }
         exactFrames = exact
-        turn &+= 1
         raisedTabs = tabs?.hasLens == true ? tabs : nil
         isCalm = tilts.isEmpty && cubes.isEmpty && swipes.isEmpty && presses.isEmpty && pressed == nil && fades.isEmpty && reorder == nil && textDrag?.isActive != true && tabs?.isEmpty != false && rowPins?.isFollowing != true && poses.isEmpty && rowMoves.isEmpty && pulses.isEmpty
         transitions.begin(root, size: size, scale: scale, at: time, rests: isFixture, order: { self.ordered($0) })
@@ -324,7 +325,6 @@ final class Painter {
         }
         skipsContainers = reusesChildren && !holdsContent && !usesBlend && !pinsHeaders && transitions.isEmpty && rowMoves.isEmpty && reorder == nil && tabs?.isEmpty != false && bodies == nil && confetti == nil && externalGlassPresses.isEmpty
         startRows()
-        fireTimerEvents.removeAll(keepingCapacity: true)
         turnedSparks = TurnedSparks()
         mediaPlayers.inActiveWindow = glass.keyWindow()
         let bounds = CGRect(origin: .zero, size: size)
@@ -348,7 +348,7 @@ final class Painter {
         if portableFills.finish(turn: oldest) { again(1.0 / 60) }
         if !holdsContent { paintFront(root, on: canvas) }
         awaitsRaised = !held.isEmpty || !presented.isEmpty
-        glass.end(keepingLast: flights != nil || awaitsRaised || !lifted.isEmpty)
+        glass.end(keepingLast: oldestTurn < turn)
         if flights == nil, !awaitsRaised, lifted.isEmpty { animations.end() }
         return wake
     }
@@ -380,10 +380,25 @@ final class Painter {
         if !awaitsRaised, flights == nil { animations.end() }
     }
 
+    var awaitsParts: Bool { awaitsRaised || !lifted.isEmpty }
+
     func finishLifted() {
         guard !lifted.isEmpty else { return }
         lifted = []
         finishContent()
+    }
+
+    private func beginAnimations(in size: CGSize) {
+        animations.begin(at: time, mediaOffset: mediaOffset, size: size, tracking: followsPointer)
+        followsPointer = false
+    }
+
+    func beginAhead(in size: CGSize, at time: Double) {
+        self.time = time
+        strips.removeAll(keepingCapacity: true)
+        beginAnimations(in: size)
+        turn &+= 1
+        (beganAhead, awaitsRaised) = (true, true)
     }
 
     private func followPresented() {
@@ -392,8 +407,6 @@ final class Painter {
         presented = next
         rows.removeAll()
     }
-
-    func skipTurn() { turn &+= 2 }
 
     func isPresented(_ e: Element) -> Bool { presented.contains(ObjectIdentifier(e)) }
 
@@ -440,7 +453,7 @@ final class Painter {
         (wake, paced, holdsRaised, holdsContent, replays) = (nil, nil, holdingRaised, false, false)
         defer {
             if !isBetweenFrames {
-                if let wake { RenderWindows.current.wake(after: wake) }
+                if let wake { asksFrame(wake) }
                 if let paced { RenderWindows.current.pace(paced) }
             }
             (wake, paced, holdsRaised, holdsContent, replays, isGuarded, heldClips) = outer
@@ -462,7 +475,7 @@ final class Painter {
 
     func finishRaised() {
         guard awaitsRaised, !isBetweenFrames else { return }
-        (held, awaitsRaised) = ([], false)
+        (held, awaitsRaised, beganAhead) = ([], false, false)
         if flights == nil { animations.end() }
     }
 

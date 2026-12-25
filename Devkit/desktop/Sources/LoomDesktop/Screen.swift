@@ -202,7 +202,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #if LOOM_PORTABLE
     private var carried: Carried?
     #endif
-    private var holdsOldSecrets = false
+    var holdsOldSecrets = false
     private var shown = false
     private var drawing = false
     private weak var frameRoot: Screen?
@@ -241,7 +241,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var isOpen = false
     var raised: [String: RaisedLayer] = [:]
     var lifted: [String: Screen] = [:]
-    private var paintedAhead: [Screen] = []
+    var beganNumber: UInt64?
+    private var awaitsPictures = false
     var embedded: ((String) -> Screen?)? {
         didSet {
             type.measureChild = embedded == nil ? nil : { [weak self] in self?.measureChild($0, offered: $1) }
@@ -310,31 +311,6 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func change(_ animation: Double, _ body: (LoomRuntime) -> Void) {
         if animation > 0 { runtime.animateNextFlush(animation) }
         body(runtime)
-    }
-
-    func setSecretText(_ text: String?, for name: String) {
-        guard !name.isEmpty, type.setSecret(text, for: name) else { return }
-        holdsOldSecrets = true
-        for known in type.secretTexts.values where known.name == name {
-            known.element?.textLayout = nil
-            (known.element?.renderObject as? Look)?.forgetText()
-        }
-        func relayout(_ e: Element) {
-            if e.kind == .text, e.style.secretText == name { e.invalidateLayout() }
-        }
-        relayout(runtime.root)
-        runtime.root.forEachDescendant(relayout)
-        loom_host_redraw()
-    }
-
-    private func forgetOldSecrets(isAhead: Bool = false) {
-        guard holdsOldSecrets else { return }
-        holdsOldSecrets = isAhead
-        let turn = isAhead ? painter.turn - 1 : painter.turn
-        for known in type.secretTexts.values {
-            guard let look = known.element?.renderObject as? Look else { continue }
-            if look.forgetUndrawnText(generation: type.generation, turn: turn) { holdsOldSecrets = true }
-        }
     }
 
     func count(_ slot: String) -> Int { runtime.value(of: slot)?.asList?.count ?? 0 }
@@ -497,12 +473,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         follow(scale: scale)
         painter.embed = embedded.map { find in { [weak self, weak rootScreen] name, element, canvas, rect, radii in
             if let self, let layer = self.raised[name] {
-                let isAhead = layer.presented != nil && rootScreen.map(layer.screen.isDrawn) != true
-                if isAhead, !self.paintedAhead.contains(where: { $0 === layer.screen }) {
-                    self.paintedAhead.append(layer.screen)
-                    if !self.nestedBefore.values.contains(where: { $0 === layer.screen }) { layer.screen.painter.skipTurn() }
-                }
-                self.paint(layer, in: rect, radii, on: canvas, betweenFrames: isAhead)
+                if layer.presented != nil, let rootScreen { layer.screen.beginAhead(of: rootScreen, at: time) }
+                self.paint(layer, in: rect, radii, on: canvas, betweenFrames: false)
                 return true
             }
             if let self, let child = self.lifted[name] {
@@ -691,14 +663,11 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let wake = timed(.painter) { painter.paint(root, size: size, background: paintsBackground ? background : .clear, on: canvas) }
         lifted.values.forEach { $0.painter.finishLifted() }
         raised.values.forEach { $0.screen.painter.finishRaised() }
-        nested.values.forEach { $0.painter.finishRaised() }
-        func forget(_ child: Screen) { child.forgetOldSecrets(isAhead: paintedAhead.contains { $0 === child }) }
-        lifted.values.forEach(forget)
-        raised.values.forEach { forget($0.screen) }
-        nested.values.forEach(forget)
-        if !painter.holdsParts { forgetOldSecrets() }
-        if paintedAhead.contains(where: { $0.painter.wasAwake && $0.painter.wake == nil && $0.painter.paced == nil }) { loom_host_wake(0) }
-        paintedAhead = []
+        for child in nested.values {
+            child.painter.finishRaised()
+            if child.awaitsPictures { child.finishPictures() }
+        }
+        forgetDrawnSecrets()
         drawnPointer = pointerLook
         if parent == nil { closeStaleMenu() }
         if parent == nil, painter.hostMenu == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, on: canvas) }
@@ -748,7 +717,11 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #endif
         if painter.flights == nil || rootScreen === self { finishPictures() }
         for screen in painter.flights != nil && rootScreen === self ? documents : [self] { screen.sendTimerEvents() }
-        for (e, event) in painter.mediaPlayers.takeEvents() { if let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [event]) } }
+        sendMediaEvents()
+        for layer in raised.values where layer.presented != nil {
+            layer.screen.sendTimerEvents()
+            layer.screen.sendMediaEvents()
+        }
         for then in overlayEffects.takeFinished() { then() }
         loadMore.check(runtime) { _ = runtime.handle("loadMore", [.string($0)]) }
         if parent == nil, pinsLag { painter.again(0) }
@@ -800,6 +773,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func finishPictures() {
+        awaitsPictures = painter.awaitsParts
+        guard !awaitsPictures else { return }
         #if !os(Android)
         let wasDrawing = drawing
         drawing = true

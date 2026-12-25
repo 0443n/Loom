@@ -2386,16 +2386,18 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(Array(head.pixels[0..<4]), [0, 0, 255, 255])
     }
 
-    private func presented(_ extra: String = "", around: String = "") throws -> (view: LoomView, content: LoomView, element: Element) {
+    private func presented(_ extra: String = "", around: String = "", states: String = "", inside: String = "") throws -> (view: LoomView, content: LoomView, element: Element) {
         let source = """
         state left = 10
         state protects = false
         state log = 0
+        \(states)
         ZStack(alignment: .topLeading) {
             Rect().fill("#ffff00").frame(width: 200, height: 200)
             ZStack(alignment: .topLeading) {
                 Media("slot").frame(width: 20, height: 40).margin(leading: 20)
                 Rect().fill("#ff0000").frame(width: 40, height: 10).aboveNatives().onTap { log += 1 }
+                \(inside)
             }.frame(width: 40, height: 40).background("#00ff00").preventsCapture(protects)\(extra).margin(leading: left, top: 10).id("part")
         }.frame(width: 200, height: 200, alignment: .topLeading)\(around)
         """
@@ -2404,7 +2406,7 @@ final class DesktopStageTests: XCTestCase {
         Desktop.drawsFrames = true
         let content = LoomView(document: try LoomCompiler.compile("Rect().fill(\"#0000ff\").fillWidth().fillHeight()"), context: context(.standard), trust: .app)
         let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 200, height: 200), trust: .app)
-        view.media = { _, _ in LoomViewSlot(content) }
+        view.media = { element, _ in element.style.image == "slot" ? LoomViewSlot(content) : nil }
         let page = LoomHostView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
         page.backgroundColor = .white
         page.addSubview(view)
@@ -2538,8 +2540,9 @@ final class DesktopStageTests: XCTestCase {
             XCTAssertTrue(isRolling(word, on: screen), "\(order)")
             view.isHidden = true
             draw(after: 0.02)
-            XCTAssertFalse(isRolling(word, on: screen), "\(order)")
+            XCTAssertTrue(isRolling(word, on: screen), "\(order)")
             settle()
+            XCTAssertFalse(isRolling(word, on: screen), "\(order)")
             XCTAssertEqual(kept(old), 0, "\(order)")
             let last = try texts(of: view, showing: "a1834", settle)
             XCTAssertEqual(kept(next), 0, "\(order)")
@@ -2550,7 +2553,7 @@ final class DesktopStageTests: XCTestCase {
         }
     }
 
-    func testARollInAPresentedElementEndsWhenItsViewIsHidden() throws {
+    func testARollInAPresentedElementGoesOnWhileItsViewIsHidden() throws {
         for order in [LoomHostView.Order.above, .below] {
             let (view, screen, word) = try presentedCounter("Text(open)", order)
             view.runtime.set("open", .string("a1734"))
@@ -2558,7 +2561,178 @@ final class DesktopStageTests: XCTestCase {
             XCTAssertTrue(isRolling(word, on: screen), "\(order)")
             view.isHidden = true
             draw(after: 0.02)
+            XCTAssertTrue(isRolling(word, on: screen), "\(order)")
+            settle()
             XCTAssertFalse(isRolling(word, on: screen), "\(order)")
+        }
+    }
+
+    func testAnAnimationRunsInAHostThatIsDrawnBeforeItsDocumentOrWithoutIt() throws {
+        let (view, _, part) = try presented(".opacity(log > 0 ? 0.2 : 1)"), page = try XCTUnwrap(view.superview), host = LoomPresentationHost(frame: CGRect(x: 100, y: 210, width: 40, height: 40))
+        page.addSubview(host, positioned: .below, relativeTo: view)
+        view.setPresentationHosts([(part, host)])
+        let painter = try XCTUnwrap(view.surface as? Screen).painter
+        var asked: [Double] = []
+        painter.asksFrame = { asked.append($0) }
+        for (hides, value, from, to) in [(false, 1, 1.0, 0.2), (true, 0, 0.2, 1.0)] {
+            view.isHidden = hides
+            settle()
+            view.runtime.set("log", .int(value))
+            view.runtime.animateNextFlush(1, curve: LoomCurve(kind: .timing("linear"), duration: 1, delay: 0))
+            view.updateNow()
+            draw()
+            XCTAssertEqual(try XCTUnwrap(view.shownOpacity(of: part)), from, accuracy: 0.1, "\(hides)")
+            asked = []
+            draw(after: 0.5)
+            XCTAssertEqual(try XCTUnwrap(view.shownOpacity(of: part)), 0.6, accuracy: 0.15, "\(hides)")
+            XCTAssertEqual(asked.min(), 1.0 / 60, "\(hides)")
+            settle()
+            asked = []
+            draw()
+            XCTAssertEqual(try XCTUnwrap(view.shownOpacity(of: part)), to, accuracy: 0.001, "\(hides)")
+            XCTAssertEqual(asked, [], "\(hides)")
+        }
+    }
+
+    private func forEachPlace(of part: Element, in view: LoomView, _ body: (String) throws -> Void) throws {
+        let page = try XCTUnwrap(view.superview)
+        for (place, order, hides) in [("above", LoomHostView.Order.above, false), ("below", .below, false), ("hidden", .above, true)] {
+            let host = LoomPresentationHost(frame: CGRect(x: 100, y: 210, width: 40, height: 40))
+            page.addSubview(host, positioned: order, relativeTo: view)
+            view.setPresentationHosts([(part, host)])
+            view.isHidden = hides
+            settle()
+            try body(place)
+        }
+    }
+
+    func testATimerInAHostTellsItsDocumentWhatHappened() throws {
+        let timer = "FireTimer(deadline: deadline, timeout: 20).onChange { emit(\"timer\", newValue) }.frame(width: 10, height: 10)"
+        let (view, _, part) = try presented(states: "state deadline = 9999999999", inside: timer), painter = try XCTUnwrap(view.surface as? Screen).painter
+        var wall = 1000.0, events: [String] = []
+        painter.wall = { wall }
+        view.onEmit = { events += $1.map(\.text) }
+        try forEachPlace(of: part, in: view) { place in
+            wall += 1000
+            events = []
+            view.runtime.set("deadline", .double(wall + 15))
+            view.updateNow()
+            draw()
+            XCTAssertEqual(events, [], place)
+            wall += 5.5
+            draw()
+            XCTAssertEqual(events, ["half"], place)
+            wall += 10
+            draw()
+            draw()
+            XCTAssertEqual(events, ["half", "timeout"], place)
+        }
+    }
+
+    func testMediaInAHostTellsItsDocumentWhatItPlays() throws {
+        let id = UUID().uuidString
+        defer { LoomMediaData.remove(id: id) }
+        LoomMediaData.register(Data(#"""
+        {"v":"5.7.4","fr":24,"ip":0,"op":4,"w":8,"h":8,"layers":[
+            {"ty":1,"ind":1,"sw":8,"sh":8,"sc":"#FF0000","ip":0,"op":4,"st":0,"sr":1,
+             "ks":{"o":{"a":1,"k":[{"t":0,"s":[100],"o":{"x":[0.5],"y":[0.5]},"i":{"x":[0.5],"y":[0.5]}},{"t":4,"s":[0]}]},"r":{"k":0},"p":{"k":[0,0,0]},"a":{"k":[0,0,0]},"s":{"k":[100,100,100]}}}
+        ]}
+        """#.utf8), id: id)
+        let media = "if shows { Media(\"\(LoomMediaData.source(id: id)):once\").frame(width: 10, height: 10).onChange { emit(\"media\", newValue.event) } }"
+        let (view, _, part) = try presented(states: "state shows = false", inside: media)
+        var events: [String] = []
+        let picture = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        let (ahead, capturing) = (Desktop.ahead, GlassHost.capturing)
+        defer {
+            try? FileManager.default.removeItem(at: picture)
+            (Desktop.ahead, GlassHost.capturing) = (ahead, capturing)
+        }
+        try XCTUnwrap(view.surface as? Screen).painter.glass.keyWindow = { true }
+        view.onEmit = { events += $1.map(\.text) }
+        try forEachPlace(of: part, in: view) { place in
+            events = []
+            view.runtime.set("shows", .bool(true))
+            view.updateNow()
+            Desktop.ahead += LoomHostClock.now
+            XCTAssertTrue(try Desktop.run(stage.screen, Options(["media.loom", "--scale", "1", "--wait", "0.3", "--wait", "0.3", "--shot", picture.path])), place)
+            XCTAssertEqual(events, ["load", "end"], place)
+            view.runtime.set("shows", .bool(false))
+            view.updateNow()
+            settle()
+        }
+    }
+
+    func testParticlesGoOnInAHostAndOverHostedViews() throws {
+        for look in ["", ".aboveNatives()"] {
+            let (view, _, part) = try presented(inside: "Rect().frame(width: 10, height: 10)\(look).particles(style: \"spoiler\")"), painter = try XCTUnwrap(view.surface as? Screen).painter
+            func goesOn(_ place: String) throws {
+                draw()
+                let overlay = try XCTUnwrap(painter.particleOverlays.values.first, look + place)
+                for _ in 0..<3 {
+                    draw(after: 0.1)
+                    XCTAssertTrue(painter.particleOverlays.values.first === overlay, look + place)
+                }
+            }
+            try goesOn("document")
+            try forEachPlace(of: part, in: view, goesOn)
+        }
+    }
+
+    func testACheckmarkMovesInAHostWhoseDocumentIsHidden() throws {
+        let (view, _, part) = try presented(states: "state checked = false", inside: "Image(\"box\").checkmark(\"tick\").selected(checked).frame(width: 10, height: 10)")
+        let painter = try XCTUnwrap(view.surface as? Screen).painter
+        var asked: [Double] = [], checked = false
+        painter.asksFrame = { asked.append($0) }
+        try forEachPlace(of: part, in: view) { place in
+            checked.toggle()
+            view.runtime.set("checked", .bool(checked))
+            view.updateNow()
+            draw()
+            asked = []
+            draw(after: 0.04)
+            XCTAssertEqual(asked.min(), 1.0 / 60, place)
+            settle()
+            asked = []
+            draw()
+            XCTAssertEqual(asked, [], place)
+        }
+    }
+
+    func testASceneGoesOnInAHostAndOverHostedViews() throws {
+        for look in ["", ".aboveNatives()"] {
+            let (view, _, part) = try presented(inside: """
+            Scene3D(camera: .ortho(size: 12, position: [0, 10, 0]), shadows: false, fields: [.wind(vector: [2, 0, 1])], gust: 1, cloudShadows: true) {
+                Mesh(.plane).size([16, 1, 16])
+            }.frame(width: 10, height: 10)\(look)
+            """)
+            let scenes = try XCTUnwrap((view.surface as? Screen)?.scenes)
+            func goesOn(_ place: String) {
+                XCTAssertTrue(scenes.isRunning, look + place)
+                XCTAssertEqual(scenes.images, 1, look + place)
+            }
+            goesOn("document")
+            try forEachPlace(of: part, in: view, goesOn)
+        }
+    }
+
+    func testAStripInAHostSlidesToItsRevealedChild() throws {
+        let strip = """
+        ScrollView(.horizontal, reveal: "tab-\\(tab)", justify: .center) {
+            HStack(spacing: 0) { for i in range(20) key i { Rect().frame(width: 20, height: 10).id("tab-\\(i)") } }
+        }.id("strip").frame(width: 40, height: 10)
+        """
+        let (view, _, part) = try presented(states: "state tab = 0", inside: strip), element = try XCTUnwrap(view.element(id: "strip"))
+        var tab = 0
+        try forEachPlace(of: part, in: view) { place in
+            tab = 6 - tab
+            view.runtime.set("tab", .int(tab))
+            view.updateNow()
+            draw()
+            draw(after: 0.1)
+            XCTAssertGreaterThan(element.scrollOffset.x, 1, place)
+            XCTAssertLessThan(element.scrollOffset.x, 109, place)
+            draw(after: 1)
+            XCTAssertEqual(element.scrollOffset.x, tab == 0 ? 0 : 110, accuracy: 0.001, place)
         }
     }
 
