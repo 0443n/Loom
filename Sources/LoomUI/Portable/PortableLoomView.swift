@@ -23,6 +23,7 @@ public protocol LoomViewSurface: AnyObject {
     func report(to view: LoomRuntimeDelegate)
     func completed(_ libraries: LoomLibraries) -> LoomLibraries
     func focusInput(_ element: Element) -> Bool
+    func leaveInput(_ element: Element)
     func showInputCaptureHint()
     func releasePointerLock()
     var holdsPointer: Bool { get }
@@ -181,6 +182,7 @@ public extension LoomViewSurface {
     var measuresText: Bool { true }
     func opensMenu(at point: CGPoint) -> Bool? { nil }
     func focusInput(_ element: Element) -> Bool { false }
+    func leaveInput(_ element: Element) {}
     func showInputCaptureHint() {}
     func releasePointerLock() {}
     var holdsPointer: Bool { false }

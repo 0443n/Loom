@@ -111,6 +111,7 @@ extension Screen: LoomViewSurface {
     public var secretTexts: [String: String] { type.secrets }
 
     public func focusInput(_ element: Element) -> Bool { !element.style.disabled && (element.kind == .timePicker ? focusPicker(element) : focus(element, selectAll: false)) }
+    public func leaveInput(_ element: Element) { if painter.field?.element === element || painter.timeEntry?.element === element { unfocus() } }
 
     public func releasePointerLock() { PointerLock.end(on: self) }
     public var holdsPointer: Bool { PointerLock.holds(self) }

@@ -11,8 +11,8 @@ public final class LoomViewInput: LoomFocusObserver {
     init(_ element: Element, in view: LoomView) { (self.element, self.view) = (element, view) }
 
     public func focusChanged(_ focused: Bool) {
-        guard focused, let view, let element else { return }
-        _ = view.surface.focusInput(element)
+        guard let view, let element else { return }
+        if focused { _ = view.surface.focusInput(element) } else if view.focusedOwnInput == nil { view.surface.leaveInput(element) }
     }
 }
 

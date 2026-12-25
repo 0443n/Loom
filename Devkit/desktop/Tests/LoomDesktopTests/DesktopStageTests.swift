@@ -5989,6 +5989,30 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertNotEqual(search.focusedFieldId, "query")
     }
 
+    func testAFieldTakesNoLettersAfterItsWindowOrItsPageTookTheFocus() throws {
+        let field = "TextField(text: $%@).frame(width: 200, height: 30).id(\"%@\")"
+        let source = "state first = \"\"\nstate last = \"\"\nVStack(alignment: .leading, spacing: 0) { \(field.replacingOccurrences(of: "%@", with: "first")) \(field.replacingOccurrences(of: "%@", with: "last")) }"
+        let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(origin: .zero, size: size), trust: .app)
+        try show(view)
+        func texts(typing letter: String) -> [String?] {
+            Desktop.screen?.type(letter)
+            settle()
+            return ["first", "last"].map { view.runtime.value(of: $0)?.asString }
+        }
+        try click("first", in: view)
+        XCTAssertEqual(texts(typing: "a"), ["a", ""])
+        window.makeFirstResponder(nil)
+        XCTAssertEqual(texts(typing: "b"), ["a", ""])
+        XCTAssertTrue(view.focusField(id: "first"))
+        XCTAssertTrue(view.focusField(id: "last"))
+        XCTAssertEqual(view.focusedFieldId, "last")
+        XCTAssertEqual(texts(typing: "c"), ["a", "c"])
+        view.removeFromSuperview()
+        XCTAssertNil(window.focusTarget)
+        window.root.addSubview(view)
+        XCTAssertEqual(texts(typing: "d"), ["a", "c"])
+    }
+
     func testATapMarkedForTheWindowIgnoresWhatCoversItAtTheRelease() throws {
         let source = """
         state taps = 0
