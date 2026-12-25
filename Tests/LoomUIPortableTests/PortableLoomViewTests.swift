@@ -171,6 +171,24 @@ final class PortableLoomViewTests: XCTestCase {
         XCTAssertFalse(view.hasPendingUpdate)
     }
 
+    func testScrollInsetsReachANewRootScroll() throws {
+        for anchor in ["", ".anchor(.bottom)"] {
+            let document = try LoomCompiler.compile("""
+            state loading = true
+            if loading { ScrollView { Rect().frame(height: 10) } } else { ScrollView { Rect().frame(height: 300).id("row") }\(anchor).id("list") }
+            """)
+            let context = LoomUIContext(theme: .light, localize: { $0 })
+            let view = LoomView(document: document, context: context, frame: window.root.bounds, trust: .app)
+            view.setScrollInsets(top: 50, bottom: 10)
+            view.runtime.set("loading", .bool(false))
+            view.updateNow()
+            let shown = try XCTUnwrap(view.element(id: "row").map(view.rect))
+            XCTAssertEqual(shown.minY, anchor.isEmpty ? 50 : 200 - 10 - 300, anchor)
+            view.update(context: context)
+            XCTAssertEqual(view.element(id: "row").map(view.rect), shown, anchor)
+        }
+    }
+
     func testElementsAreFoundWhereTheyAreDrawn() throws {
         let button = try XCTUnwrap(view.element(id: "button")), field = try XCTUnwrap(view.element(id: "field"))
         XCTAssertEqual(view.absoluteFrame(field), CGRect(x: 0, y: 20, width: 100, height: 20))

@@ -767,6 +767,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         surface.session.moveCurve = nil
         _ = surface.session.layout(in: frame.size)
         let flushed = surface.session.lastUpdate, motion = surface.session.askedMotion
+        if applyScrollInsets() { _ = surface.session.layout(in: frame.size) }
         if placeHeldRows() { _ = surface.session.layout(in: frame.size) }
         settleLayout()
         heldRows.finishUpdate()
@@ -806,6 +807,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     private func layOut() {
         _ = surface.session.layout(in: frame.size)
+        if applyScrollInsets() { _ = surface.session.layout(in: frame.size) }
         if placeHeldRows() { _ = surface.session.layout(in: frame.size) }
     }
 
