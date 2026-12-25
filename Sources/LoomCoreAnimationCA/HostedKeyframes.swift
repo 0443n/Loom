@@ -380,20 +380,6 @@ public struct LoomAppKitInput: LoomInputHost {
     }
 }
 
-extension LoomSlide {
-    package static func fadeTiming(spring: Bool, timing: CAMediaTimingFunction) -> CAMediaTimingFunction {
-        spring ? CAMediaTimingFunction(name: .easeOut) : timing
-    }
-
-    package static func position(from: CGPoint, to: CGPoint, spring: Bool, duration: Double, timing: CAMediaTimingFunction) -> CABasicAnimation {
-        let a = spring ? LoomNativeMotion.gentleSpring("position", duration: duration) : LoomNativeMotion.basic("position", duration: duration, timing: timing)
-        a.isAdditive = true
-        a.fromValue = NSValue(point: from)
-        a.toValue = NSValue(point: to)
-        return a
-    }
-}
-
 extension LoomNativeMotion {
     package func move(_ view: NSView, to frame: CGRect) {
         Self.animate(view, to: frame, duration: duration, timing: LoomCurve.timingFunction(timing))

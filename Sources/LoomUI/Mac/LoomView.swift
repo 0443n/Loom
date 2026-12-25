@@ -1911,7 +1911,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let contentResized = content.frame != contentFrame
         var removed = result.removed
         let movedRows = Set(result.lazyRowMoves.compactMap { $0.row.map(ObjectIdentifier.init) })
-        let listMoves = captureListMoves(result.lazyRowMoves)
+        var listMoves = LoomNotedListMoves()
+        if animatesEnteringListMoves || tracksListMoveRows || listMoveBackdrop != nil { listMoves.note(result.lazyRowMoves, isDrawn: hasRowProjection) }
         layoutEngine.rowsResized = false
         let scope = LoomUpdateScope(isForced: force, isResized: contentResized, insetsChanged: insetsChanged)
         let resizesRootAlone = scope.onlyResizes && committed && !requestedForce && !renderer.rescaling && result.isEmpty
@@ -1972,7 +1973,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let change = LoomUpdateChange(result, isForced: force, rowsChanged: layoutEngine.rowsResized || counts.contains { $0.0.rowCount != $0.1 }, fieldsChanged: fieldHeightsChanged(),
                                       holdsStill: renderer.suppressesLayoutAnimations, requested: reorderAnimation, structuralDuration: structuralAnimation)
         let structural = change.isStructural, animation = change.duration
-        let crossfades = animation > 0 && tracksListMoveRows && reorder == nil ? listMoveCrossfades(listMoves) : []
+        let crossfades = animation > 0 && tracksListMoveRows && reorder == nil ? listMoves.crossfades(in: runtime, whenSeenThroughout: crossfadesListMoves) : []
         retireListMoveNatives(crossfades)
         let liftsMoves = animation > 0 && !crossfadesListMoves && listMoveBackdrop != nil && !result.lazyRowMoves.isEmpty
         let groupsControls = liftsMoves || !natives.isEmpty
@@ -2023,8 +2024,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if animation > 0 {
             if tracksListMoveRows { fadeInListMoves(crossfades, duration: animation) }
             if !crossfadesListMoves {
-                if !fadesOffscreenListMoves { animateEnteringListMoves(listMoves, duration: animation) }
-                if liftsMoves { liftListMoves(result.lazyRowMoves) }
+                if animatesEnteringListMoves, !fadesOffscreenListMoves { animateEnteringListMoves(listMoves.entrances(in: runtime), duration: animation) }
+                if liftsMoves {
+                    listMoves.note(result.lazyRowMoves)
+                    liftListMoves(listMoves.rows(in: runtime))
+                }
             }
         }
         if inactivePaused { syncInactivePause() }
@@ -5033,29 +5037,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return moved
     }
 
-    private typealias ListMove = LoomListMove
-
-    private func captureListMoves(_ moves: [LoomLazyRowMove]) -> [ListMove] {
-        guard (animatesEnteringListMoves || tracksListMoveRows), !moves.isEmpty else { return [] }
-        var seen: [ObjectIdentifier: Set<Value>] = [:]
-        return moves.compactMap { move in
-            guard seen[ObjectIdentifier(move.list), default: []].insert(move.key).inserted,
-                  tracksListMoveRows || move.row.map(hasRowProjection) != true,
-                  let (scroll, top) = verticalListTop(move.list) else { return nil }
-            return ListMove(move, in: scroll, top: top)
-        }
-    }
-
-    private func listMoveCrossfades(_ moves: [ListMove]) -> [LoomListRowCrossfade] {
-        moves.compactMap { move in
-            guard let (scroll, top) = verticalListTop(move.list),
-                  let index = runtime.lazyIndex(of: move.key, in: move.list, hint: move.oldRow?.locals.last?.asInt),
-                  let travel = move.travel(to: index, in: scroll, top: top), travel.crossfades(whenSeenThroughout: crossfadesListMoves) else { return nil }
-            return LoomListRowCrossfade(outgoing: move.oldRow, incoming: travel.endsOnScreen ? move.list.lazyRows?[index] : nil,
-                                         visibleOrigin: travel.startsOnScreen, scrollShift: scroll.scrollOffset.y - move.oldScrollOffset)
-        }
-    }
-
     private func listMoveRowOwner(_ element: Element) -> ObjectIdentifier? {
         var child = element
         while let parent = child.parent {
@@ -5122,9 +5103,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     static let listMoveBackdropKey = "loom.listMove.backdrop"
     static let listMoveRaiseKey = "loom.listMove.raise"
 
-    private func liftListMoves(_ moves: [LoomLazyRowMove]) {
-        guard !moves.isEmpty, let token = listMoveBackdrop, let color = appliedTheme.colorOrNil(.token(token)) else { return }
-        var seen: [ObjectIdentifier: Set<Value>] = [:]
+    private func liftListMoves(_ rows: [Element]) {
+        guard !rows.isEmpty, let token = listMoveBackdrop, let color = appliedTheme.colorOrNil(.token(token)) else { return }
         func slide(of layer: CALayer) -> CAAnimation? {
             var longest: CAAnimation?
             for key in layer.animationKeys() ?? [] {
@@ -5158,27 +5138,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
             for child in element.children { liftTop(child) }
         }
-        for move in moves {
-            guard seen[ObjectIdentifier(move.list), default: []].insert(move.key).inserted else { continue }
-            let row = move.row.flatMap { $0.parent === move.list ? $0 : nil }
-                ?? move.list.children.first { runtime.rowKey(of: $0) == move.key }
-            if let row { liftTop(row) }
-        }
+        rows.forEach(liftTop)
     }
 
-    private func animateEnteringListMoves(_ moves: [ListMove], duration: Double) {
-        guard !moves.isEmpty else { return }
+    private func animateEnteringListMoves(_ entrances: [(row: Element, shift: CGFloat)], duration: Double) {
         let curve = LoomCurve(kind: .timing("easeOut"), duration: duration, delay: 0)
-        for move in moves {
-            guard let (scroll, top) = verticalListTop(move.list),
-                  let row = move.list.children.first(where: { runtime.rowKey(of: $0) == move.key }),
-                  let index = row.locals.last?.asInt,
-                  move.list.rowOffsets.indices.contains(index),
-                  move.list.rowHeightList.indices.contains(index) else { continue }
-            let y = top + move.list.rowOffsets[index] - scroll.scrollOffset.y
-            let height = move.list.rowHeightList[index]
-            guard y < scroll.frame.height, y + height > 0 else { continue }
-            let displacement = min(max(-height, move.oldY), scroll.frame.height) - y
+        for (row, displacement) in entrances {
             func animateLayer(_ layer: CALayer, by displacement: CGFloat) {
                 let position = layer.position
                 renderer.addResidual(layer, from: CGPoint(x: position.x, y: position.y + displacement), to: position,
