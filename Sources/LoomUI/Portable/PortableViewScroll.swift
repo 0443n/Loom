@@ -70,11 +70,14 @@ final class LoomViewScrolling {
             }
             let shift = at.scroll.scrollOffset.y - at.pausedAt
             move.shown += shift
-            if abs(at.destination - move.to - shift) > 0.01, case let .fly(_, duration) = at.next(at: now) {
-                let curve = LoomTimingCurve(.named("easeOut"))
-                (move.from, move.start, move.duration, move.progress) = (move.shown, now, duration, { curve.value(at: $0 / duration) })
-            } else {
+            if abs(at.destination - move.to - shift) <= 0.01 {
                 move.from += shift
+            } else {
+                move.from = move.shown
+                if case let .fly(_, duration) = at.next(at: now) {
+                    let curve = LoomTimingCurve(.named("easeOut"))
+                    (move.start, move.duration, move.progress) = (now, duration, { curve.value(at: $0 / duration) })
+                }
             }
             move.to = at.destination
             moves.append(move)

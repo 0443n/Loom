@@ -632,6 +632,26 @@ final class PortableLoomViewTests: XCTestCase {
         XCTAssertEqual(view.restingScrollOffset(of: scroll), scroll.scrollOffset.y)
     }
 
+    func testAListThatEndsBeforeTheGoalOfARunningScrollStaysAtItsEnd() throws {
+        _ = try makeScroll()
+        view = try shown("""
+        state rows = []
+        ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(width: 100, height: 100) } } }.fillWidth().fillHeight()
+        """)
+        view.publish("rows", .list((0 ..< 30).map { .int($0) }))
+        view.updateNow()
+        let scroll = try XCTUnwrap(view.firstScroll()), end = 700 - scroll.frame.height
+        _ = view.scroll(scroll, toOffset: end + 400, animated: true, duration: 1, timing: .named("linear"))
+        advanceScroll(by: 0.9)
+        XCTAssertGreaterThan(scroll.scrollOffset.y, end)
+        view.publish("rows", .list((0 ..< 7).map { .int($0) }))
+        view.updateNow()
+        for _ in 0 ..< 4 {
+            XCTAssertEqual(scroll.scrollOffset.y, end, accuracy: 0.01)
+            advanceScroll(by: 0.04)
+        }
+    }
+
     func testReleasingTheViewCancelsAllScrollRequestsOnTheNextTurn() throws {
         let scroll = try makeScroll(), ended = expectation(description: "ended")
         ended.expectedFulfillmentCount = 2
