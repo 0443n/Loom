@@ -3,6 +3,7 @@ import CLoomHost
 import Foundation
 import LoomAudio
 import LoomCore
+import LoomRenderer
 import LoomUI
 
 final class HostAudio: LoomAudioDevice {

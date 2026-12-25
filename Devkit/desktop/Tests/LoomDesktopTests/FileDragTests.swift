@@ -2,6 +2,7 @@ import CLoomHost
 import LoomCore
 import XCTest
 @testable import LoomDesktop
+@testable import LoomRenderer
 
 final class FileDragTests: XCTestCase {
     private var folder = URL(fileURLWithPath: "/")

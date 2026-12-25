@@ -1,6 +1,7 @@
 import CLoomHost
 import Foundation
 import LoomCore
+import LoomRenderer
 #if LOOM_PLATFORM_SERVICES && LOOM_PORTABLE
 import PlatformServices
 #endif

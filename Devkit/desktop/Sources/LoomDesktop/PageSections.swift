@@ -1,6 +1,7 @@
 import CLoomHost
 import Foundation
 import LoomCore
+import LoomRenderer
 
 final class PageSections {
     let screens: [Screen?]

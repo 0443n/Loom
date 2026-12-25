@@ -3,6 +3,7 @@ import CLoomHost
 import Foundation
 import LoomCore
 @testable import LoomDesktop
+@testable import LoomRenderer
 import LoomNavigation
 import LoomUI
 import XCTest

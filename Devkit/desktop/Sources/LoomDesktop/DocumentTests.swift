@@ -4,6 +4,7 @@ import Foundation
 import LoomBenchScenes
 import LoomCompiler
 import LoomCore
+import LoomRenderer
 @_spi(LoomDesktop) import LoomTools
 import LoomUI
 

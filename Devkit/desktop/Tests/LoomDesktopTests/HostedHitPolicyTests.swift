@@ -2,6 +2,7 @@
 import LoomCompiler
 import LoomCore
 @testable import LoomDesktop
+@testable import LoomRenderer
 import LoomNavigation
 @testable @_spi(LoomDesktop) import LoomUI
 import XCTest

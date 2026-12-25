@@ -2,6 +2,7 @@
 import CLoomHost
 #endif
 import Foundation
+import LoomRenderer
 #if os(Windows)
 import WinSDK
 #endif

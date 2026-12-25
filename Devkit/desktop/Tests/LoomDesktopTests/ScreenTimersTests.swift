@@ -2,6 +2,7 @@ import LoomCompiler
 import LoomCore
 import XCTest
 @testable import LoomDesktop
+@testable import LoomRenderer
 
 final class ScreenTimersTests: XCTestCase {
     private var folder = URL(fileURLWithPath: "/")

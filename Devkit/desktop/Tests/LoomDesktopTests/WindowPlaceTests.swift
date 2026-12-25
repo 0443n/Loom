@@ -3,6 +3,7 @@ import LoomCompiler
 import LoomCore
 import XCTest
 @testable import LoomDesktop
+@testable import LoomRenderer
 
 final class WindowPlaceTests: XCTestCase {
     private var asked: [Bool?] = []

@@ -1,6 +1,7 @@
 import CLoomHost
 import Foundation
 import LoomCore
+import LoomRenderer
 
 struct WindowPlace: Codable, Equatable {
     enum State: String, Codable, CaseIterable { case normal, maximized, fullScreen }

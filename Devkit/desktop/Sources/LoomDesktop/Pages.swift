@@ -3,6 +3,7 @@ import Foundation
 import LoomCompiler
 import LoomCore
 @_spi(LoomDesktop) import LoomNavigation
+import LoomRenderer
 
 final class Page {
     private enum Motion {

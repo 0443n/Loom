@@ -1,4 +1,5 @@
 import LoomCore
+import LoomRenderer
 
 struct PageSearch {
     static let height = 50.0

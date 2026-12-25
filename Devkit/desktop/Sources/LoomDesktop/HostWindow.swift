@@ -2,6 +2,7 @@ import CLoomHost
 import Foundation
 import LoomCore
 import LoomNavigation
+import LoomRenderer
 import LoomUI
 
 final class HostWindow: LoomRenderWindow {

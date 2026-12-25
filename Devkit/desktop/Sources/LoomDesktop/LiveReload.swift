@@ -2,6 +2,7 @@
 import CLoomHost
 import Foundation
 import LoomCore
+import LoomRenderer
 @_spi(LoomDesktop) import LoomUI
 
 struct FileWatch {

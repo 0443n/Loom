@@ -1,6 +1,7 @@
 import Foundation
 import LoomCore
 import LoomNavigation
+import LoomRenderer
 
 struct BackSwipe {
     private var tracker: LoomSwipeTracker?

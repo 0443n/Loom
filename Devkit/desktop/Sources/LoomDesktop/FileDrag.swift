@@ -1,6 +1,7 @@
 import CLoomHost
 import Foundation
 import LoomCore
+import LoomRenderer
 
 enum FileDrag {
     static var add: (String) -> Bool = { loom_host_drag_file($0) }

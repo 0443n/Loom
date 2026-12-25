@@ -1,6 +1,7 @@
 import Foundation
 import LoomCore
 import LoomLayoutPlans
+import LoomRenderer
 
 struct PageBar {
     struct Action {

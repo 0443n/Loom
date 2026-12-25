@@ -1,6 +1,7 @@
 import Foundation
 @_spi(LoomDesktop) import LoomCompiler
 import LoomCore
+import LoomRenderer
 
 private final class ScreenOrigin {
     let options: Options

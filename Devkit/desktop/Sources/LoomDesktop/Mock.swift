@@ -2,6 +2,7 @@ import Foundation
 import LoomCompiler
 import LoomCore
 import LoomCoreAnimation
+import LoomRenderer
 
 struct Scenario: Equatable {
     var state: [String: Value] = [:]

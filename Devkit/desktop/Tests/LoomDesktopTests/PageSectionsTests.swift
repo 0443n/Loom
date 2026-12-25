@@ -1,6 +1,7 @@
 import CLoomHost
 import LoomCore
 @testable import LoomDesktop
+@testable import LoomRenderer
 import XCTest
 
 final class PageSectionsTests: XCTestCase {

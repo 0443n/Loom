@@ -2,6 +2,7 @@
 import CLoomHost
 import Foundation
 import LoomNavigation
+import LoomRenderer
 @_spi(LoomDesktop) import LoomUI
 
 final class PresentedWindows: LoomWindowPresenter {

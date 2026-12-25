@@ -1,6 +1,7 @@
 import CLoomHost
 import Foundation
 import LoomCore
+import LoomRenderer
 
 enum Desktop {
     static var retitle: (String) -> Void = { loom_host_title($0) }

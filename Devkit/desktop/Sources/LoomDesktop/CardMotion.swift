@@ -1,6 +1,7 @@
 import CLoomHost
 import Foundation
 import LoomCore
+import LoomRenderer
 
 struct CardMotion {
     private let entrance: [ModalLayerAnimation]

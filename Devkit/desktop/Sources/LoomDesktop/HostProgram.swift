@@ -2,6 +2,7 @@
 import CLoomHost
 import Foundation
 import LoomNavigation
+import LoomRenderer
 import LoomUI
 #if LOOM_PLATFORM_SERVICES && os(Linux)
 import LinuxPortal
