@@ -40,12 +40,10 @@ extension LoomCoreTextBackend {
 
     static func shapeRequest(_ key: LayoutKey, attributed: LoomSpanShaper.Attributed, theme: LoomTheme) -> (shaped: Shaped, boxes: [TextQuote], hasParagraphEmojis: Bool)? {
         let request = key.request, label = Label(input: attributed.text), lineLimit = request.lineLimit == 0 ? nil : request.lineLimit
-        if request.lineMode == .textView || !request.text.rich.quotes.isEmpty {
-            let blocks = request.text.rich.quotes.enumerated().map { index, item in
-                TextSystem.AttributedParagraphBlock(range: item.range, padding: CGFloat(item.quote.space), trailingInset: QuotedParagraph.trailingGap, headerSize: .zero, id: index)
-            }
+        if !request.text.rich.quotes.isEmpty { return shapeQuotes(key, label: label, theme: theme) }
+        if request.lineMode == .textView {
             guard let shaped = shapeTextView(label, width: request.maxWidth, lineLimit: lineLimit, alignment: request.alignment,
-                                             truncation: Self.truncation(request.truncation), blocks: blocks,
+                                             truncation: Self.truncation(request.truncation),
                                              embedded: attributed.emojis.map(\.range), pixelScale: request.pixelScale) else { return nil }
             return (shaped, [], true)
         }

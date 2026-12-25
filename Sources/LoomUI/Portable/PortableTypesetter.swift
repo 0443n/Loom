@@ -26,11 +26,8 @@ extension LoomCoreTextBackend {
             return LoomTypesetter.line(NSAttributedString(string: "…", attributes: fields))
         }) else { return nil }
         let advance = shaped.lineHeight + shaped.spacing
-        let origins = shaped.lines.enumerated().map { index, line in
-            let flush = alignment.flush(startsRightToLeft: line.startsRightToLeft, containsRightToLeft: line.containsRightToLeft,
-                                        mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, index: index, lineLimit: lineLimit)
-            return CGPoint(x: line.pen(flush: flush, width: shaped.width), y: CGFloat(index) * advance + shaped.lineHeight - shaped.spacing * 2)
-        }
+        let origins = LoomStackedLines.origins(shaped.lines, width: shaped.width, height: shaped.lineHeight, spacing: shaped.spacing, alignment: alignment, mode: mode,
+                                               lineLimit: lineLimit, wrapsBeforeTruncating: wrapsBeforeTruncating, lift: 0)
         return Shaped(lines: shaped.lines, origins: origins, size: CGSize(width: shaped.width, height: CGFloat(shaped.lines.count) * advance),
                       lineHeight: shaped.lineHeight, truncated: shaped.truncated)
     }

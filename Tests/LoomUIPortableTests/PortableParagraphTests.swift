@@ -20,6 +20,58 @@ final class PortableParagraphTests: XCTestCase {
         addTeardownBlock { LoomTextShapers.current = previous }
     }
 
+    func testAQuoteRequestKeepsItsHeaderAndBox() throws {
+        var quote = LoomQuote(id: "q", color: .token("accent"))
+        quote.header = "Swift"
+        quote.code = true
+        var run = LoomRun(location: 0, length: 9)
+        run.quote = quote
+        let text = LoomParsedSpans(LoomRichText(string: "let x = 1", runs: [run]))
+        let request = LoomTextRequest(text: text, font: FontSpec(size: 13), maxWidth: 200, lineLimit: 0, alignment: .leading)
+        let layout = try XCTUnwrap(LoomCoreTextBackend.shared.coreLayout(request, theme: .light, nativeFont: font))
+        let box = try XCTUnwrap(layout.host.quotes.first)
+        XCTAssertEqual(box.headerText, "Swift")
+        XCTAssertTrue(box.code)
+        XCTAssertGreaterThan(box.frame.height, layout.lineHeight)
+        XCTAssertGreaterThan(layout.lineGeometry.first?.origin.x ?? 0, 0)
+    }
+
+    func testFittingKeepsTheLastColorAndOnlyWholeCharacters() {
+        typealias Label = LoomCoreTextBackend.Label
+        let label = Label(spans: [.init("a🙂", font: font, color: .black), .init("bc", font: font, color: .white)])
+        let fit = label.fitting(width: 40)
+        XCTAssertTrue(fit.truncated)
+        XCTAssertEqual(fit.label.string, "a🙂…")
+        XCTAssertEqual(fit.label.foreground(at: 3), .white)
+        XCTAssertEqual(label.fitting(width: 50).label, label)
+    }
+
+    func testAChangedAlignmentOrLimitRepositionsTheLabel() throws {
+        typealias Layout = LoomCoreTextBackend.LabelLayout
+        let label = LoomCoreTextBackend.Label("a\nlong", font: font)
+        let first = Layout(label, lineLimit: 2, width: 100)
+        let centered = Layout.reusing(first, label, lineLimit: 2, width: 100, alignment: .center)
+        XCTAssertFalse(first === centered)
+        XCTAssertEqual(centered.numberOfLines, 2)
+        let line = try XCTUnwrap(centered.firstLine)
+        XCTAssertEqual(centered.penOffset(line.line, width: 40), 15)
+        XCTAssertEqual(centered.origins.first?.x, 15)
+        XCTAssertEqual(centered.firstLineWidth, 10)
+        XCTAssertEqual(Layout.reusing(centered, label, width: 100, alignment: .center).numberOfLines, 1)
+    }
+
+    func testWrapBeforeTruncationTakesTheColorAtTheWordBreak() throws {
+        typealias Label = LoomCoreTextBackend.Label
+        let label = Label(spans: [.init("ab ", font: font, color: .white), .init("cdefg", font: font, color: .black)])
+        func token(_ wrap: Bool) throws -> LoomColor? {
+            let shape = try XCTUnwrap(LoomCoreTextBackend.stacked(label.bridged, width: 50, lineLimit: 1, alignment: .leading, truncation: .end, mode: .standard, wrapsBeforeTruncating: wrap))
+            XCTAssertTrue(shape.truncated)
+            return shape.lines.first?.glyphs.first(where: { $0.isToken })?.style.color
+        }
+        XCTAssertEqual(try token(false), .black)
+        XCTAssertEqual(try token(true), .white)
+    }
+
     func testALabelWrapsAndItsEmbeddedGlyphsAreHidden() {
         let label = LoomCoreTextBackend.Label("aaaa bbbb cccc", font: font, color: .black)
         let hidden = NSRange(location: 5, length: 4)

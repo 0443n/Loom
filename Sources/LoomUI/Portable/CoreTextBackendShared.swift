@@ -197,16 +197,24 @@ public final class LoomCoreTextBackend: LoomTextBackend {
                                   paragraph: shaped.paragraph)
     }
 
+    static func shapeQuotes(_ key: LayoutKey, label: Label, theme: LoomTheme) -> (shaped: Shaped, boxes: [TextQuote], hasParagraphEmojis: Bool) {
+        let request = key.request, font = key.nativeFont ?? LoomTextMetrics.font(request.font, theme: theme), height = LoomTextBaseline.lineHeight(font)
+        let result = TextSystem.quotedLines(label.breaker, text: label.bridged, width: request.maxWidth, limit: request.lineLimit > 0 ? request.lineLimit : .max,
+                                            quotes: request.text.rich.quotes, lineHeight: height, spacing: LoomTextBaseline.spacing(lineHeight: height),
+                                            truncation: Int(request.truncation.rawValue), attrs: Style(font: font), font: request.font, theme: theme)
+        return (Shaped(lines: result.lines, origins: result.origins, size: CGSize(width: result.width, height: result.height),
+                       lineHeight: height, truncated: result.truncated), result.boxes, false)
+    }
+
     static func shapeTextView(_ label: Label, width: CGFloat, lineLimit: Int?, alignment: LoomTextAlignment,
-                              truncation: LoomLineTruncation, blocks: [TextSystem.AttributedParagraphBlock] = [],
-                              embedded: [NSRange] = [], pixelScale: CGFloat? = nil) -> Shaped? {
+                              truncation: LoomLineTruncation, embedded: [NSRange] = [], pixelScale: CGFloat? = nil) -> Shaped? {
         var options = TextSystem.AttributedParagraphOptions()
         options.rules = .textView
         options.lineLimit = lineLimit
         options.truncation = truncation
         options.penFlush = alignment == .center ? 0.5 : alignment == .trailing ? 1 : 0
         options.embeddedPixelScale = pixelScale
-        let paragraph = TextSystem.AttributedParagraph(label, blocks: blocks, embeddedRanges: embedded, undecoratedRanges: embedded).shape(width: width, options: options)
+        let paragraph = TextSystem.AttributedParagraph(label, embeddedRanges: embedded, undecoratedRanges: embedded).shape(width: width, options: options)
         guard !paragraph.lines.isEmpty else { return nil }
         return Shaped(lines: paragraph.lines.map(\.line), origins: paragraph.glyphOrigins(), size: paragraph.size,
                       lineHeight: paragraph.lineHeight, truncated: paragraph.truncated, paragraph: paragraph)

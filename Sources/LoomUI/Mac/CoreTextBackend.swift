@@ -31,8 +31,8 @@ extension LoomCoreTextBackend {
     }
 
     static func shapeRequest(_ key: LayoutKey, attributed: LoomSpanShaper.Attributed, theme: LoomTheme) -> (shaped: Shaped, boxes: [TextQuote], hasParagraphEmojis: Bool)? {
-        let request = key.request, quotes = request.text.rich.quotes
-        if quotes.isEmpty {
+        let request = key.request
+        if request.text.rich.quotes.isEmpty {
             guard let result = Self.shape(attributed.text, maxWidth: request.maxWidth, alignment: request.alignment,
                                           lineLimit: request.lineLimit == 0 ? nil : request.lineLimit,
                                           truncation: Self.truncation(request.truncation), mode: request.lineMode, alignsToSystemBaseline: request.alignsToSystemBaseline,
@@ -40,14 +40,7 @@ extension LoomCoreTextBackend {
                                           embedded: key.nativeFaces == nil ? [] : attributed.emojis.map(\.range), pixelScale: request.pixelScale) else { return nil }
             return (result, [], result.paragraph != nil && key.nativeFaces != nil)
         }
-        let font = key.nativeFont ?? LoomTextMetrics.font(request.font, theme: theme)
-        let metrics = LoomTypesetter.lineHeight(font)
-        let breaker = LoomTypesetter.Breaker(CTTypesetterCreateWithAttributedString(attributed.text), length: attributed.text.length)
-        let result = TextSystem.quotedLines(breaker, text: attributed.text, width: request.maxWidth, limit: request.lineLimit > 0 ? request.lineLimit : Int.max,
-                                            quotes: quotes, lineHeight: metrics.height, spacing: metrics.spacing, truncation: Int(request.truncation.rawValue),
-                                            attrs: Style(font: font), font: request.font, theme: theme)
-        return (Shaped(lines: result.lines, origins: result.origins, size: CGSize(width: result.width, height: result.height),
-                       lineHeight: metrics.height, truncated: result.truncated), result.boxes, false)
+        return shapeQuotes(key, label: Label(storage: attributed.text), theme: theme)
     }
 
     static func shape(_ text: NSAttributedString, maxWidth: CGFloat, alignment: LoomTextAlignment, lineLimit: Int?, truncation: CTLineTruncationType, mode: LoomTextLineMode = .standard,
@@ -71,12 +64,8 @@ extension LoomCoreTextBackend {
         }) else { return nil }
         let lines = shaped.lines, lineHeight = shaped.lineHeight, spacing = shaped.spacing, width = shaped.width, truncated = shaped.truncated
         let lift = mode != .compact && alignsToSystemBaseline ? LoomTextBaseline.lift(font, lineHeight: lineHeight, spacing: spacing) : 0
-        let origins = lines.enumerated().map { index, line in
-            let flush = alignment.flush(startsRightToLeft: line.startsRightToLeft, containsRightToLeft: line.containsRightToLeft,
-                                        mode: mode, wrapsBeforeTruncating: wrapsBeforeTruncating, index: index, lineLimit: lineLimit)
-            let x = mode == .standard && !wrapsBeforeTruncating && flush == 0 && alignment != .naturalTrailing ? 0 : line.pen(flush: flush, width: width)
-            return CGPoint(x: x, y: CGFloat(index) * (lineHeight + spacing) + lineHeight - spacing * 2 + lift)
-        }
+        let origins = LoomStackedLines.origins(lines, width: width, height: lineHeight, spacing: spacing, alignment: alignment, mode: mode,
+                                               lineLimit: lineLimit, wrapsBeforeTruncating: wrapsBeforeTruncating, lift: lift)
         let size = CGSize(width: width, height: CGFloat(lines.count) * (lineHeight + spacing))
         return Shaped(lines: lines, origins: origins, size: size, lineHeight: lineHeight, truncated: truncated)
     }

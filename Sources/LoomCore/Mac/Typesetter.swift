@@ -388,7 +388,10 @@ extension LoomTypesetter {
 
         while index < length {
             let line: CTLine
-            if mode == .singleLine {
+            guard let step = LoomStackedLines.Break.next(breaker, text: string, start: index, width: maxWidth, mode: mode,
+                                                         last: lines.count + 1 == lineLimit, wrapsFirst: wrapsBeforeTruncating) else { break }
+            switch step {
+            case .single:
                 let original = breaker.rest(at: 0, offset: 0)
                 truncated = lineWidth(original) > maxWidth
                 if truncated {
@@ -398,20 +401,7 @@ extension LoomTypesetter {
                     line = original
                 }
                 index = length
-            } else if mode == .compact {
-                let count = breaker.suggestedCount(at: index, width: maxWidth)
-                guard count > 0 else { break }
-                if lines.count + 1 == lineLimit, index + count < length {
-                    let rest = breaker.rest(at: index)
-                    guard let result = fitted(rest, token(.attributes(at: index + count - 1))) else { return nil }
-                    line = result
-                    truncated = true
-                    index = length
-                } else {
-                    line = breaker.line(at: index, count: count)
-                    index += count
-                }
-            } else if !wrapsBeforeTruncating, lines.count + 1 == lineLimit {
+            case .last:
                 let start = index
                 func ellipsis() -> CTLine { token(.lastLine(start: start, breaker: breaker)) }
                 if endsAtHardBreak, let cut = paragraphEndLine(text, from: start, maxWidth: maxWidth, truncation: truncation, token: ellipsis) {
@@ -423,19 +413,15 @@ extension LoomTypesetter {
                     truncated = result.truncated
                 }
                 index = length
-            } else {
-                let suggested = breaker.suggestedCount(at: index, width: maxWidth)
-                let count = lineBreakLength(suggested, in: string, at: index)
-                if wrapsBeforeTruncating, lines.count + 1 == lineLimit, index + count < length {
-                    let rest = breaker.rest(at: index)
-                    guard let result = fitted(rest, token(.attributes(at: index + count - 1))) else { return nil }
-                    line = result
-                    truncated = true
-                    index = length
-                } else {
-                    line = breaker.line(at: index, count: count)
-                    index += count
-                }
+            case let .fit(count):
+                let rest = breaker.rest(at: index)
+                guard let result = fitted(rest, token(.attributes(at: index + count - 1))) else { return nil }
+                line = result
+                truncated = true
+                index = length
+            case let .wrap(count):
+                line = breaker.line(at: index, count: count)
+                index += count
             }
             width = max(width, exact ? lineWidth(line) : ceil(lineWidth(line)))
             lines.append(line)

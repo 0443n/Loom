@@ -45,6 +45,19 @@ final class PortableTextTests: XCTestCase {
         XCTAssertEqual(trailing.origins.map(\.x), [0, 20])
     }
 
+    func testNaturalAlignmentChecksAllRunsOnTheLastAllowedLine() throws {
+        let text = LoomClusterText([.init("long line\naא", style: LoomClusterStyle(font: font))], shaper: LoomEstimatedTextShaper())
+        let natural = try XCTUnwrap(LoomStackedLines(text, maxWidth: 200, alignment: .natural, lineLimit: 2))
+        let last = try XCTUnwrap(natural.lines.last)
+        XCTAssertFalse(last.startsRightToLeft)
+        XCTAssertTrue(last.containsRightToLeft)
+        XCTAssertGreaterThan(natural.origins.last?.x ?? 0, 0)
+        let trailing = try XCTUnwrap(LoomStackedLines(text, maxWidth: 200, alignment: .naturalTrailing, lineLimit: 2))
+        XCTAssertEqual(trailing.origins.last?.x, 0)
+        let unlimited = try XCTUnwrap(LoomStackedLines(text, maxWidth: 200, alignment: .natural))
+        XCTAssertEqual(unlimited.origins.last?.x, 0)
+    }
+
     func testLineLimitAndSingleLineTruncate() throws {
         let limited = try XCTUnwrap(LoomStackedLines(text("one two three"), maxWidth: 80, lineLimit: 1))
         XCTAssertTrue(limited.truncated)
