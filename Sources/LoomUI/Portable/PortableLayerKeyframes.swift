@@ -31,7 +31,9 @@ final class LoomLayerKeyframes: LoomHostMotionPlayer {
     init(_ frames: LoomKeyframes, _ options: LoomKeyframeMirrorOptions, on layer: SimpleLayer, completion: (() -> Void)?, changed: @escaping () -> Void, ended: @escaping () -> Void) {
         let frames = LoomMotionLimits(duration: options.maximumDuration, repeats: options.maximumRepeats).limited(frames)
         let clock = LoomKeyframeClock(frames, start: (frames.since ?? LoomHostMotion.now()) + frames.delay)
-        let tracks = Dictionary(uniqueKeysWithValues: frames.values.map { ($0.key, LoomKeyframeTrack($0.value, in: frames, named: $0.key)) })
+        let tracks = Dictionary(uniqueKeysWithValues: frames.values.map { name, values in
+            (name, LoomKeyframeTrack(values.map { $0.isFinite ? LoomKeyframeMirrorSampling.limited(name, $0) : $0 }, in: frames, named: name))
+        })
         let transform = LoomKeyframeMirrorSampling.transformPlan(for: frames, flippedSuperview: true), opacity = Double(layer.opacity)
         let mask = LoomLayerKeyframeMask(frames, on: layer), end = options.holdsLastFrame && frames.autoreverse ? 0.0 : 1.0
         sample = {

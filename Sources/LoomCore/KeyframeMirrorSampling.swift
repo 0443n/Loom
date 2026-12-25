@@ -63,6 +63,14 @@ public enum LoomKeyframeMirrorSampling {
         min(repeatCount, maximum)
     }
 
+    package static func limited(_ track: String, _ value: Double) -> Double {
+        switch track {
+        case "opacity": return min(1, max(0, value))
+        case "cornerRadius": return max(0, value)
+        default: return value
+        }
+    }
+
     public static func clampedDelay(_ delay: Double, maximum: Double) -> Double {
         min(delay, maximum)
     }

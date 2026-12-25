@@ -17,7 +17,7 @@ final class LoomLayerKeyframeMask {
     private let ring: CGFloat
 
     init?(_ frames: LoomKeyframes, on target: SimpleLayer) {
-        guard target.mask == nil, let plan = LoomKeyframeMaskPlan(frames, bounds: CGRect(origin: .zero, size: target.bounds.size), ySign: target.hasFlippedSublayers ? -1 : 1) else { return nil }
+        guard target.mask == nil, let plan = LoomKeyframeMaskPlan(frames, bounds: CGRect(origin: .zero, size: target.bounds.size), ySign: target.hasFlippedSublayers ? -1 : 1, limit: LoomKeyframes.farthest) else { return nil }
         (self.plan, ring) = (plan, CGFloat(plan.ring))
         layer.name = LoomKeyframeMirrorSampling.maskName
         layer.cornerCurve = plan.isContinuous(on: target.cornerCurve == .continuous) ? .continuous : .circular

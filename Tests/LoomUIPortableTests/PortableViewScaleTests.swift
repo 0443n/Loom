@@ -40,6 +40,11 @@ final class PortableViewScaleTests: XCTestCase {
         LoomHostMotion.advance(to: time)
         XCTAssertEqual(layer.shownFrame.minX, 70, accuracy: 1e-6, "one curve for the whole pose")
         XCTAssertEqual(layer.shownFrame.minY, 30, accuracy: 1e-6)
+        play(["opacity": [0.5, 2], "cornerRadius": [-8, 8]])
+        time += 0.5
+        LoomHostMotion.advance(to: time)
+        XCTAssertEqual(layer.shownOpacity, 0.375, accuracy: 1e-9, "each keyframe is limited before the blend")
+        XCTAssertEqual(layer.shownCornerRadius, 4, accuracy: 1e-9)
         play(["scale": [.nan, .nan], "x": [.infinity, .infinity], "opacity": [.nan, .nan]])
         XCTAssertEqual(layer.shownFrame, CGRect(x: 20, y: 10, width: 100, height: 80))
         layer.removeKeyframes()

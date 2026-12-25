@@ -74,10 +74,20 @@ final class KeyframeMaskPlanTests: XCTestCase {
         XCTAssertNil(LoomKeyframeMask(resting: keyframes(["opacity": [0, 1]]), in: layer, smooth: false))
     }
 
+    func testAMaskFarLargerThanTheViewKeepsItsSizeAndPlace() throws {
+        let k = keyframes(["maskWidth": [2_000_000, 2_000_000], "maskX": [750_000, 750_000]])
+        let plan = try XCTUnwrap(LoomKeyframeMaskPlan(k, bounds: layer)), rect = CGRect(x: -249_950, y: 0, width: 2_000_000, height: 60)
+        XCTAssertEqual(plan.bounds.width, 2_000_000)
+        XCTAssertEqual(plan.position, CGPoint(x: 750_050, y: 30))
+        XCTAssertEqual(plan.tracks.map(\.values), [[2_000_000, 2_000_000], [0, 0]])
+        XCTAssertEqual(plan.shown(at: 0.5).rect, rect)
+        XCTAssertEqual(LoomKeyframeMask(resting: k, in: layer, smooth: false)?.rect, rect)
+    }
+
     func testValuesThatAreNotNumbersStayInTheView() throws {
         let k = keyframes(["maskWidth": [.nan, .infinity], "maskX": [-.infinity, 1e300], "maskHeight": []])
         let plan = try XCTUnwrap(LoomKeyframeMaskPlan(k, bounds: layer))
-        XCTAssertEqual(plan.shown().rect, CGRect(x: 1_000_050, y: 0, width: 0, height: 60))
+        XCTAssertEqual(plan.shown().rect, CGRect(x: 1e300, y: 0, width: 0, height: 60))
         XCTAssertEqual(plan.shown(), LoomKeyframeMask(resting: k, in: layer, smooth: false))
         XCTAssertEqual(plan.tracks.map(\.name), ["maskWidth", "maskX"])
     }

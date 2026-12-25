@@ -48,10 +48,10 @@ public struct LoomKeyframeMirrorPlan: Equatable {
             tracks.append(Track(property: .transform, samples: .transforms(plan.samples), curveTrack: plan.track, times: plan.times))
         }
         if let values = k.values["opacity"] {
-            tracks.append(track(.opacity, values.map { min(1, max(0, $0)) * modelOpacity }))
+            tracks.append(track(.opacity, values.map { LoomKeyframeMirrorSampling.limited("opacity", $0) * modelOpacity }))
         }
         if let values = k.values["cornerRadius"] {
-            tracks.append(track(.cornerRadius, values.map { max(0, $0) }))
+            tracks.append(track(.cornerRadius, values.map { LoomKeyframeMirrorSampling.limited("cornerRadius", $0) }))
         }
         if let values = k.played("blur", maximumBlur: options.maximumBlur), options.maximumBlur > 0 {
             tracks.append(track(.blur, values))
