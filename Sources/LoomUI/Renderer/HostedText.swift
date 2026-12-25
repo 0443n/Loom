@@ -159,7 +159,7 @@ final class LabelShaper: LoomTextShaper {
 
     func mask(of text: String, font: LoomFont, scale: CGFloat, x: CGFloat) -> LoomTextMask? {
         let face = palette.face(FontSpec(font))
-        guard Thread.isMainThread, (0.5...8).contains(scale), face.size == Double(font.pointSize) else { return nil }
+        guard (0.5...8).contains(scale), face.size == Double(font.pointSize) else { return nil }
         return shaper.mask(of: text, face, italic: font.isItalic, scale: Float(scale), x: Float(x))
     }
 }

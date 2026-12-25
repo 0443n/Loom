@@ -21,6 +21,10 @@ public extension LoomSpanTextLayout {
 }
 
 public enum LoomTextMeasure {
+    public static func centeredPen(for ink: CGRect, in rect: CGRect, scale: CGFloat) -> CGPoint {
+        CGPoint(x: floorToScreenPixels(scale, rect.midX - ink.midX), y: floorToScreenPixels(scale, rect.midY - ink.midY))
+    }
+
     public static let glyphCountLimit = 4096
     public static let linesLimit = 16_384
     public static let inkLimit = 1024
