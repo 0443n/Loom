@@ -1853,6 +1853,7 @@ final class Renderer {
             TextRasterizer.shared.endSync()
             TextRasterizer.shared.flushBatch()
             for e in moved where e.kind == .spacer && e.renderObject == nil {
+                if e.hitFlags & LoomView.hitPosed != 0 { LoomView.noteEscape(e) }
                 e.dirty = Dirty(rawValue: 0)
                 e.touched = false
             }
@@ -2775,6 +2776,7 @@ final class Renderer {
                 e.renderObject = nil
                 childForced = true
             }
+            if extended, e.kind == .spacer { LoomView.notePose(e, Renderer.localTransform(e, e.style, pose: true) != nil) }
             if e.kind == .media {
                 let id = ObjectIdentifier(e)
                 controls[id] = e
