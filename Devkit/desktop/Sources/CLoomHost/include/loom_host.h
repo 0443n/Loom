@@ -33,8 +33,12 @@ typedef struct {
     bool rtl, color;
 } LoomTextCluster;
 typedef struct {
-    float ascent, descent, cap_height;
+    float ascent, descent, cap_height, x_height;
 } LoomTextFace;
+typedef struct {
+    float x, y, width, height;
+} LoomTextInk;
+LoomTextInk loom_text_ink(uint32_t id, uint32_t line);
 typedef struct {
     float left, right, gap;
 } LoomTextExtent;

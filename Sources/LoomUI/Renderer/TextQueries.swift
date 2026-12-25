@@ -280,9 +280,9 @@ struct TextQueries {
 
     func font(_ args: [Value]) -> Value {
         guard let laid = laid([.string("x"), Self.argument(args, 0)], width: .null) else { return .null }
-        let size = laid.face(at: 0).size
+        let face = laid.face(at: 0), metrics = loom_text_face(face.family, Float(face.size), Float(face.weight), face.flags)
         return LoomTextMeasure.fontMetricsValue(ascender: laid.block.ascent, descender: -laid.block.descent, leading: 0,
-                                                capHeight: size * GlyphShape.capHeight, xHeight: size * GlyphShape.xHeight)
+                                                capHeight: Double(metrics.cap_height), xHeight: Double(metrics.x_height))
     }
 
     func ink(_ args: [Value]) -> Value {
@@ -309,37 +309,9 @@ struct TextQueries {
     }
 
     private func ink(_ piece: Piece, _ laid: LaidText) -> CGRect? {
-        var rect = CGRect.null
-        for shape in shapes(piece, laid.block) where shape.edges.right > shape.edges.left {
-            let size = laid.face(at: shape.byte).size, left = shape.edges.left, width = shape.edges.right - left
-            for character in shape.text {
-                guard let ink = GlyphShape(character) else { continue }
-                let side = min(size * ink.side, width / 4)
-                rect = rect.union(CGRect(x: left + side, y: -size * ink.top, width: width - side * 2, height: size * (ink.top - ink.bottom)))
-            }
-        }
-        return rect.isNull ? nil : rect
-    }
-}
-
-struct GlyphShape {
-    static let capHeight = 0.7, xHeight = 0.52
-    let top: Double
-    let bottom: Double
-    let side: Double
-
-    init?(_ character: Character) {
-        guard !character.isWhitespace, let first = character.unicodeScalars.first, !first.properties.isDefaultIgnorableCodePoint else { return nil }
-        let picture = first.properties.isEmojiPresentation || character.unicodeScalars.contains { $0.value == 0xfe0f }
-        let low = "gjpqyQ,;()[]{}|/\\@$".contains(character) ? -0.18 : 0.0
-        switch character {
-        case _ where picture: (top, bottom, side) = (0.92, -0.2, 0)
-        case ".", ",", "…", "_": (top, bottom, side) = (0.12, low, 0.07)
-        case "-", "\u{2212}", "–", "—", "~", "·": (top, bottom, side) = (0.4, 0.28, 0.06)
-        case "+", "=", "×", "<", ">", "≈": (top, bottom, side) = (0.58, 0.08, 0.06)
-        case "'", "\"", "*", "°", "’", "“", "”": (top, bottom, side) = (0.74, 0.44, 0.06)
-        case "a", "c", "e", "g", "m", "n", "o", "p", "q", "r", "s", "u", "v", "w", "x", "y", "z", ":", ";": (top, bottom, side) = (Self.xHeight, low, 0.06)
-        default: (top, bottom, side) = (Self.capHeight, low, 0.06)
-        }
+        guard let block = laid.block as? TextBlock else { return nil }
+        let rect = loom_text_ink(block.id, UInt32(piece.line))
+        guard rect.width > 0, rect.height > 0 else { return nil }
+        return CGRect(x: CGFloat(rect.x), y: CGFloat(rect.y), width: CGFloat(rect.width), height: CGFloat(rect.height))
     }
 }

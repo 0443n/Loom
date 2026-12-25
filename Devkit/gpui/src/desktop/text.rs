@@ -2207,6 +2207,7 @@ pub struct LoomTextFace {
     pub ascent: f32,
     pub descent: f32,
     pub cap_height: f32,
+    pub x_height: f32,
 }
 
 #[derive_ReprC]
@@ -2280,7 +2281,56 @@ pub fn loom_text_face(family: char_p::Ref<'_>, size: f32, weight: f32, flags: u3
         ascent: system.ascent(id, px(style.size)).into(),
         descent: f32::from(system.descent(id, px(style.size))).abs(),
         cap_height: system.cap_height(id, px(style.size)).into(),
+        x_height: system.x_height(id, px(style.size)).into(),
     }
+}
+
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct LoomTextInk {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+}
+
+#[ffi_export]
+pub fn loom_text_ink(id: u32, line: u32) -> LoomTextInk {
+    let Some(platform) = platform() else { return LoomTextInk::default() };
+    read(id, |block| {
+        let Some((_, segments, part)) = block.drawing(line as usize) else { return LoomTextInk::default() };
+        let mut ink: Option<Bounds<f32>> = None;
+        for segment in segments {
+            let Some(layout) = &segment.layout else { continue };
+            for run in part.runs(layout) {
+                let units = platform.font_metrics(run.font_id).units_per_em as f32;
+                for glyph in part.glyphs(run) {
+                    let size = segment.style(glyph.index).size;
+                    let origin = point(segment.x + f32::from(glyph.position.x), f32::from(glyph.position.y));
+                    let bounds = if glyph.is_emoji {
+                        let params = gpui::RenderGlyphParams {
+                            font_id: run.font_id, glyph_id: glyph.id, font_size: px(size), scale_factor: 1.,
+                            subpixel_variant: point(0, 0), is_emoji: true, subpixel_rendering: false, dilation: 0,
+                        };
+                        let Ok(rect) = platform.glyph_raster_bounds(&params) else { continue };
+                        rect.map(|v| v.0 as f32)
+                    } else {
+                        let Ok(rect) = platform.typographic_bounds(run.font_id, glyph.id) else { continue };
+                        let mut rect = rect / units * size;
+                        rect.origin.y = -rect.bottom();
+                        rect
+                    };
+                    if bounds.is_empty() { continue; }
+                    let bounds = Bounds { origin: origin + bounds.origin, ..bounds };
+                    ink = Some(ink.map_or(bounds, |previous| previous.union(&bounds)));
+                }
+            }
+        }
+        ink.map_or_else(LoomTextInk::default, |rect| LoomTextInk {
+            x: rect.origin.x, y: rect.origin.y, width: rect.size.width, height: rect.size.height,
+        })
+    })
 }
 
 #[ffi_export]
