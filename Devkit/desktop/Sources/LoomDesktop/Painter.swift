@@ -339,7 +339,7 @@ final class Painter {
         defer { watch?.end() }
         raisedTabs = tabs?.hasLens == true ? tabs : nil
         isCalm = tilts.isEmpty && cubes.isEmpty && swipes.isEmpty && presses.isEmpty && pressed == nil && fades.isEmpty && reorder == nil && textDrag?.isActive != true && tabs?.isEmpty != false && rowPins?.isFollowing != true && poses.isEmpty && rowMoves.isEmpty && pulses.isEmpty
-        transitions.begin(root, size: size, scale: scale, at: time, rests: isFixture, order: { self.ordered($0) })
+        transitions.begin(root, size: size, scale: scale, at: time, rests: isFixture, blurLimit: (followed?.runtime.trust ?? .app).blurLimit, order: { self.ordered($0) })
         prepareExternalGlassPresses(in: root)
         replays = reusesRows && isCalm && swells.isEmpty && externalGlassPresses.isEmpty && ripples.isEmpty && shakes.isEmpty && bodies == nil && flights == nil
         if !transitions.isEmpty {
@@ -909,7 +909,7 @@ final class Painter {
         guard !elements.isEmpty else { return }
         let outer = (goneForeground, drawsGone, isListing), scrolled = strips.count
         (goneForeground, drawsGone, isListing) = (host().flatMap(foreground), true, false)
-        for e in elements { draw(e, look(e), canvas, visible) }
+        for e in elements { draw(e, look(e), canvas, visible, isLeaving: true) }
         (goneForeground, drawsGone, isListing) = outer
         strips.removeSubrange(scrolled...)
     }
@@ -933,7 +933,7 @@ final class Painter {
 
     private var bendCapture = BendCapture.idle
     var needsWindow = false
-    private var blurDepth = 0
+    private(set) var blurDepth = 0
     private var restless: [ObjectIdentifier: Int] = [:]
     private var refused: [ObjectIdentifier: (turn: Int, blends: Int)] = [:]
     private var blends = 0
@@ -942,9 +942,9 @@ final class Painter {
 
     private var takesRows: Bool { replays && recording == nil && !isCopying && bendCapture == .idle && blurDepth == 0 && maskOwner == nil && shaded == nil && !isGuarded && !hidesDividers }
 
-    func draw(_ e: Element, _ look: Look, _ canvas: Canvas, _ visible: Area, raised: Bool = false) {
+    func draw(_ e: Element, _ look: Look, _ canvas: Canvas, _ visible: Area, raised: Bool = false, isLeaving: Bool = false) {
         if hidesDividers, e.kind == .divider { return }
-        if drawsGone, swapSide?.old == nil, animations.isTaken(e) { return }
+        if drawsGone, swapSide?.old == nil && animations.isTaken(e) || !isLeaving && transitions.lifts(e) { return }
         if let raisedTabs, raisedTabs.holdsBack(e) { return }
         var canvas = canvas
         if canvas.isExact || !exactFrames.isEmpty { canvas.isExact = exactFrames.contains(e.style.id) }
@@ -1099,7 +1099,7 @@ final class Painter {
             spoil()
             animations.note(e, c.place.bounds(bounds), e.kind == .circle ? look.radii(e, frame.size) : shown?.radii.clamped(frame.size) ?? look.radii(e, frame.size))
         }
-        let blur = shown?.blur ?? look.blur
+        let blur = blur(of: e, look, shown)
         if (look.clips || leaf) && look.path == nil && !area.touches(visible, within: 60 + 3 * blur * c.t.magnitude) && (bend == nil || !c.reaches(visible.wider(60 + 3 * blur * c.t.magnitude), bounds, bend)) {
             culled = true
             return cull()
@@ -1904,7 +1904,7 @@ final class Painter {
             draw(letters, e, ink: s.counter.isEmpty ? state(of: e)?.tint : nil, c, inner)
         case .image:
             let imageRadii = s.clip || (LoomImagePlacement(s.contentMode) ?? .fit).clips ? radii : Radii()
-            asking(e, look, shown: bounds.size) { picture(e, look, c, inner, imageRadii, blur: shown?.blur ?? look.blur) }
+            asking(e, look, shown: bounds.size) { picture(e, look, c, inner, imageRadii, blur: blur(of: e, look, shown)) }
             flights?.cover(e, c, inner, imageRadii, in: self)
             if !s.checkmark.isEmpty { checkmark(e, look, c, inner, turn: turn) }
         case .svg:
@@ -2178,6 +2178,11 @@ final class Painter {
         spoil()
         Dust(rects, on: c, in: window).paint(c, ink, time: dustClock.now)
         if active { again(Dust.frame) }
+    }
+
+    private func blur(of e: Element, _ look: Look, _ shown: Moving?) -> Double {
+        let own = shown?.blur ?? look.blur
+        return transitions.pose(e)?.blur.over(own) ?? own
     }
 
     private func blursItself(_ e: Element) -> Bool {
