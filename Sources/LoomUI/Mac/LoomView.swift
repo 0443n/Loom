@@ -64,7 +64,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     var isRightToLeftLayout: Bool { userInterfaceLayoutDirection == .rightToLeft }
 
-    func markNeedsLayout() { needsLayout = true }
     private static let runtimeLock = NSLock()
     private var publishedRuntime: LoomRuntime
     public let textSystem: TextSystem

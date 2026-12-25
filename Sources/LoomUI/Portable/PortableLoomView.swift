@@ -565,7 +565,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     public init(document: Document, context: LoomUIContext, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], frame: CGRect = .zero, images: LoomImageSource? = nil,
                 models: LoomModelAssetSource? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil, trust: LoomTrust = .untrusted,
-                startsSources: Bool = true, rendersInitially: Bool = true, hostTextRegistry: LoomHostText? = nil, usesContextInk: Bool = false) {
+                startsSources: Bool = true, rendersInitially: Bool = true, hostTextRegistry: LoomHostText? = nil, usesContextInk: Bool = false, layoutDirection: LoomInterfaceDirection? = nil) {
         self.context = context
         self.trust = trust
         self.images = images
@@ -582,6 +582,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         autoresizesSubviews = true
         adoptContextTextActions()
         _ = Self.installEffectsLibrary
+        if let layoutDirection { userInterfaceLayoutDirection = layoutDirection } else { registerLayoutDirection() }
         attachPlugins()
         rebuildSlots()
         surface.report(to: self)
@@ -1337,7 +1338,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         surface.measuresMedia = childDocuments.isEmpty ? mediaMeasure : { [weak self] element, maxWidth in
             self?.measureChildDocument(element, maxWidth: maxWidth) ?? self?.mediaMeasure?(element, maxWidth)
         }
-        if let explicitLayoutDirection { _ = turnLayout(rightToLeft: explicitLayoutDirection == .rightToLeft) }
+        _ = turnLayout(rightToLeft: isRightToLeftLayout)
     }
 
     public override func accessibilityLabel() -> String? { documentTextInput?.accessibility.label ?? accessibility.label }

@@ -217,6 +217,16 @@ final class PortableMenuTests: XCTestCase {
         }
     }
 
+    func testInARightToLeftInterfaceAMenuAndItsSubmenuOpenToTheLeft() throws {
+        LoomView.setInterfaceRightToLeft(true)
+        defer { LoomView.setInterfaceRightToLeft(false) }
+        let menu = try open([LoomMenuEntry(title: "Mute", submenu: three), LoomMenuEntry(title: "Pin")], at: CGPoint(x: 500, y: 50))
+        menu.presentSubmenu(from: menu.levels[0], row: 0)
+        XCTAssertLessThan(shown(menu).midX, 500)
+        XCTAssertLessThan(shown(menu, 1).maxX, shown(menu).midX)
+        XCTAssertEqual(menu.levels.map(\.content.userInterfaceLayoutDirection), [.rightToLeft, .rightToLeft])
+    }
+
     func testLosingTheWindowClosesTheMenu() throws {
         _ = try open(three)
         window.isKeyWindow = false

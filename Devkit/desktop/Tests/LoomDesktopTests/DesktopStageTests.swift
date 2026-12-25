@@ -3891,6 +3891,41 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual([try isRed(5), try isRed(95)], [true, false])
     }
 
+    func testAnOpenPageIsDrawnAndClickedMirroredWhenTheInterfaceTurns() throws {
+        defer { LoomView.setInterfaceRightToLeft(false) }
+        prepareDesktopText()
+        let view = LoomView(document: try LoomCompiler.compile("""
+        state clicks = 0
+        VStack(spacing: 0) {
+            HStack(spacing: 0) { Rect().fill("#ff0000").frame(width: 20, height: 20).onTap { clicks = clicks + 1 } Spacer() }.fillWidth()
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) { Rect().fill("#ff0000").frame(width: 20, height: 20) Rect().fill("#0000ff").frame(width: 200, height: 20) }
+            }.frame(width: 100, height: 20).id("strip")
+        }
+        """), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 100, height: 40), trust: .app)
+        try show(view)
+        func reds() throws -> [Bool] {
+            let image = try XCTUnwrap(view.snapshotImage(scale: 1))
+            return [(5, 10), (95, 10), (5, 30), (95, 30)].map { x, y in
+                let at = y * image.bytesPerRow + x * 4
+                return image.pixels[at + 2] > 200 && image.pixels[at] < 60 && image.pixels[at + 3] > 200
+            }
+        }
+        XCTAssertEqual(try reds(), [true, false, true, false])
+        try XCTUnwrap(view.element(id: "strip")).scrollOffset.x = 50
+        view.updateNow()
+        XCTAssertEqual(try reds(), [true, false, false, false])
+        for (turn, rightToLeft) in [true, false, true].enumerated() {
+            LoomView.setInterfaceRightToLeft(rightToLeft)
+            XCTAssertEqual((view.surface as? Screen)?.rightToLeft, rightToLeft)
+            XCTAssertEqual(try reds(), [!rightToLeft, rightToLeft, !rightToLeft, rightToLeft])
+            view.click(at: CGPoint(x: rightToLeft ? 5 : 95, y: 10))
+            XCTAssertEqual(view.runtime.value(of: "clicks"), .int(turn))
+            view.click(at: CGPoint(x: rightToLeft ? 95 : 5, y: 10))
+            XCTAssertEqual(view.runtime.value(of: "clicks"), .int(turn + 1))
+        }
+    }
+
     func testNothingOfASecretDocumentIsReadOut() throws {
         let source = """
         state word = "maple"
