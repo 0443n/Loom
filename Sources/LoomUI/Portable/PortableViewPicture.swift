@@ -45,7 +45,7 @@ private struct LoomViewPicture {
     }
 
     private mutating func draw(_ view: LoomHostView, at origin: CGPoint, clip: CGRect, opacity: Double) {
-        let own = CGRect(origin: origin, size: view.frame.size).intersection(clip)
+        let own = CGRect(origin: origin, size: view.playedFrame.size).intersection(clip)
         fill(own, view.shownColor, opacity)
         if let shown = view.paintedPicture { draw(shown.image, tint: shown.tint, in: shown.frame.offsetBy(dx: origin.x, dy: origin.y), clip: own, opacity) }
         if let document = view as? LoomView, document.paintsDocument, !own.isEmpty {

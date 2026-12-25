@@ -235,6 +235,7 @@ open class SimpleLayer: LoomHostLayer {
     var isConcealed: Bool { !concealed.isEmpty && concealed.values.contains { $0 > LoomHostMotion.now() } }
 
     var slid: CGPoint? { nil }
+    var restingFrame: CGRect { frame }
     var faded: Double? { nil }
     func stopOwnMotion(forKey key: String) {}
     var playedOpacity: Double? { played("opacity", over: CGFloat(opacity), keyframed: keyframes?.pose.opacity, in: 0 ... 1).map { Double($0) } }
@@ -277,9 +278,14 @@ open class SimpleLayer: LoomHostLayer {
 
     var runFrame: CGRect { mirrored(playedFrame) }
 
+    private var restingPosition: CGPoint {
+        let size = restingFrame.size
+        return CGPoint(x: position.x + anchorPoint.x * (size.width - bounds.width), y: position.y + anchorPoint.y * (size.height - bounds.height))
+    }
+
     private var playedFrame: CGRect {
-        guard let pose = runs?.pose else { return frame }
-        var (at, size) = (position, bounds.size)
+        guard let pose = runs?.pose else { return restingFrame }
+        var (at, size) = (restingPosition, restingFrame.size)
         if case let .point(played)? = pose.plain("position", over: .point(position)) { at = played }
         if case let .rect(played)? = pose.plain("bounds", over: .rect(bounds)) { size = CGSize(width: max(0, played.size.width), height: max(0, played.size.height)) }
         return CGRect(x: at.x - anchorPoint.x * size.width, y: at.y - anchorPoint.y * size.height, width: size.width, height: size.height)
@@ -334,8 +340,8 @@ open class SimpleLayer: LoomHostLayer {
 
     func modelValue(of property: String) -> LoomRunValue? {
         switch property {
-        case "position": return .plain(.point(CGPoint(x: position.x + (slid?.x ?? 0), y: position.y + (slid?.y ?? 0))))
-        case "bounds": return .plain(.rect(bounds))
+        case "position": return .plain(.point(CGPoint(x: restingPosition.x + (slid?.x ?? 0), y: restingPosition.y + (slid?.y ?? 0))))
+        case "bounds": return .plain(.rect(CGRect(origin: bounds.origin, size: restingFrame.size)))
         case "transform": return .plain(.transform(LoomTransform3D(affine: affineTransform)))
         case "backgroundColor": return .plain(.color(backgroundColor ?? .clear))
         case "borderColor": return .plain(.color(borderColor ?? .clear))

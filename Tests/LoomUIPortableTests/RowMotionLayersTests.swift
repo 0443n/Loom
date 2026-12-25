@@ -35,6 +35,15 @@ final class RowMotionLayersTests: XCTestCase {
         XCTAssertEqual(row.innerStart(of: fresh, from: old, to: target, settled: CGRect(x: 0, y: 95, width: 5, height: 5)), 65)
     }
 
+    func testADrawnPartSlidesByItsMiddleWhereSizesChange() {
+        let old = CGRect(x: 10, y: 100, width: 40, height: 20), new = CGRect(x: 50, y: 160, width: 60, height: 80)
+        for (resizes, grows, from, to) in [(false, false, CGPoint(x: 80, y: 100), CGPoint(x: 80, y: 160)), (true, false, CGPoint(x: 30, y: 100), CGPoint(x: 80, y: 160)), (true, true, CGPoint(x: 30, y: 110), CGPoint(x: 80, y: 200))] {
+            let path = LoomRowCapture.drawnPath(from: old, to: new, resizes: resizes, grows: grows)
+            XCTAssertEqual(path.from, from, "\(resizes) \(grows)")
+            XCTAssertEqual(path.to, to, "\(resizes) \(grows)")
+        }
+    }
+
     func testAClipCoversTheRowFromItsTopEdge() {
         let row = CGRect(x: 10, y: 100, width: 50, height: 40)
         XCTAssertEqual(LoomRowCapture.clipRegion(of: row, height: 60, down: 1), CGRect(x: -40, y: 100, width: 150, height: 60))

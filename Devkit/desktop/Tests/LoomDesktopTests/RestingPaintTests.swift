@@ -50,7 +50,7 @@ final class RestingPaintTests: XCTestCase {
             ("shake", { $0.painter.shakes.begin(try self.element("box", in: $0), at: 0.95) }),
             ("hidden view", { $0.painter.conceal(try self.element("box", in: $0), true) }),
             ("pressed glass", { self.swell(try self.element("box", in: $0), in: $0) }),
-            ("moved row", { $0.painter.rowMoves.add(try self.element("box", in: $0), offset: 24, fades: true, height: nil, duration: 1, curve: "linear", at: 0.8) })
+            ("moved row", { $0.painter.rowMoves.add(try self.element("box", in: $0), offset: CGPoint(x: 0, y: 24), fades: true, height: nil, duration: 1, curve: "linear", at: 0.8) })
         ]
     }
 
@@ -189,14 +189,14 @@ final class RestingPaintTests: XCTestCase {
         _ = stage.session.layout(in: stage.size)
         let text = try element("text", in: stage)
         XCTAssertTrue(moves.isEmpty)
-        moves.add(text, offset: 5, fades: false, height: nil, duration: 1, curve: "linear", at: 0)
+        moves.add(text, offset: CGPoint(x: 0, y: 5), fades: false, height: nil, duration: 1, curve: "linear", at: 0)
         XCTAssertFalse(moves.isEmpty)
         moves.removeSettled(at: 0.5)
         XCTAssertFalse(moves.isEmpty)
         moves.removeSettled(at: 1)
         XCTAssertTrue(moves.isEmpty)
-        moves.add(text, offset: 5, fades: false, height: nil, duration: 1, curve: "linear", at: 1)
-        moves.add(text, offset: 0, fades: false, height: nil, duration: 1, curve: "linear", at: 1)
+        moves.add(text, offset: CGPoint(x: 0, y: 5), fades: false, height: nil, duration: 1, curve: "linear", at: 1)
+        moves.add(text, offset: .zero, fades: false, height: nil, duration: 1, curve: "linear", at: 1)
         XCTAssertTrue(moves.isEmpty)
         moves.add(FlightPicture(0), as: "ghost", in: .zero, duration: 1, at: 1)
         XCTAssertFalse(moves.isEmpty)

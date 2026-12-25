@@ -61,11 +61,8 @@ public class LoomNativeContainer: LoomNativeMotionControl {
     }
 
     public func move(to frame: CGRect, curve: LoomCurve?) {
-        let shown = container.shownFrame.origin
-        container.stopSliding()
-        container.frame = frame
-        guard let curve, curve.duration > 0, shown != frame.origin else { return }
-        container.slide(from: CGPoint(x: shown.x - frame.minX, y: shown.y - frame.minY), curve, completion: nil)
+        if let content = control.mountHost.hostView, content.superview === container { content.place(in: CGRect(origin: .zero, size: frame.size), curve) }
+        container.place(in: frame, curve)
     }
 }
 

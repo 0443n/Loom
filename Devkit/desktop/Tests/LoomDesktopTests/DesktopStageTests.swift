@@ -4329,6 +4329,25 @@ final class DesktopStageTests: XCTestCase {
         }
     }
 
+    func testADocumentAndAPaneKeepTheirSizeWhileTheirViewsGrow() throws {
+        let page = LoomHostView(frame: CGRect(origin: .zero, size: size)), pane = Pane(frame: CGRect(x: 10, y: 10, width: 40, height: 20))
+        let document = LoomView(document: try LoomCompiler.compile("Rect().fill(.accent)"), context: context(.standard), frame: CGRect(x: 100, y: 100, width: 40, height: 20), trust: .app)
+        let views: [LoomHostView] = [pane, document]
+        views.forEach(page.addSubview)
+        try show(page)
+        let now = LoomHostMotion.now
+        var time = now()
+        LoomHostMotion.now = { time }
+        defer { LoomHostMotion.now = now }
+        for view in views { LoomViewSlot(view).move(to: CGRect(origin: view.frame.origin, size: CGSize(width: 80, height: 60)), curve: LoomCurve(kind: .timing("linear"), duration: 0.4, delay: 0)) }
+        time += 0.1
+        draw()
+        XCTAssertEqual(pane.places.last?.hasPrefix("10,10 80x60 in 10,10 "), true)
+        let placed = try XCTUnwrap(shown("hosts").first { $0["hosts"] == .bool(true) })
+        XCTAssertEqual(["clipWidth", "clipHeight", "width", "height", "ownWidth", "ownHeight"].map { Int((placed[$0]?.asDouble ?? 0).rounded()) }, [50, 30, 50, 30, 80, 60])
+        XCTAssertEqual((document.surface as? Screen)?.size, CGSize(width: 80, height: 60))
+    }
+
     func testALayerThatLeavesShrinksWithTheDocumentItHolds() throws {
         let host = LoomLayerHost(document: try LoomCompiler.compile("Rect().fill(.accent)"), size: CGSize(width: 40, height: 40), trust: .app), page = LoomHostView(frame: CGRect(origin: .zero, size: size))
         let box = SimpleLayer(frame: CGRect(x: 100, y: 100, width: 100, height: 100))

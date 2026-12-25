@@ -826,13 +826,12 @@ public final class LoomRowMotion {
 
     private func moveDrawnLayer(_ layer: CALayer, from old: CGRect, to new: CGRect, in root: CALayer, resizes: Bool) {
         guard let superlayer = layer.superlayer else { return }
-        let animatesBounds = resizes && layer.animation(forKey: "bounds") != nil
-        let from = superlayer.convert(CGPoint(x: old.midX, y: animatesBounds ? old.midY : old.minY), from: root)
-        let to = superlayer.convert(CGPoint(x: new.midX, y: animatesBounds ? new.midY : new.minY), from: root)
+        let path = LoomRowCapture.drawnPath(from: old, to: new, resizes: resizes, grows: resizes && layer.animation(forKey: "bounds") != nil)
+        let from = superlayer.convert(path.from, from: root), to = superlayer.convert(path.to, from: root)
         if resizes {
             layer.removeAnimation(forKey: "position")
         }
-        move(layer, delta: CGPoint(x: resizes ? from.x - to.x : 0, y: from.y - to.y))
+        move(layer, delta: CGPoint(x: from.x - to.x, y: from.y - to.y))
     }
 
     private func move(_ layer: CALayer, delta: CGPoint, entering: Bool = false) {

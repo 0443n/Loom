@@ -33,8 +33,8 @@ final class RowMotionStageTests: XCTestCase {
         super.tearDown()
     }
 
-    private func showList(_ source: String? = nil) throws {
-        let window = LoomViewWindow(size: size)
+    private func showList(_ source: String? = nil, documents: Bool = false) throws {
+        let window = LoomViewWindow(size: size), page = try LoomCompiler.compile("Rect().fill(\"#000000\").frame(width: 20, height: 20)"), context = LoomUIContext(theme: .light, localize: { $0 })
         view = LoomView(document: try LoomCompiler.compile(source ?? """
         state rows = [1, 2, 3]
         VStack(alignment: .leading, spacing: 20) {
@@ -47,11 +47,11 @@ final class RowMotionStageTests: XCTestCase {
             }
             Spacer()
         }.frame(width: 60, height: 160).background("#ffffff")
-        """), context: LoomUIContext(theme: .light, localize: { $0 }), frame: window.root.bounds, trust: .app)
+        """), context: context, frame: window.root.bounds, trust: .app)
         view.hostedLayers = { element in
             guard element.style.image == "sticker" else { return nil }
-            let layer = SimpleLayer()
-            layer.backgroundColor = .black
+            let layer = LoomDocumentLayer()
+            if documents { layer.host = LoomLayerHost(document: page, context: context, size: CGSize(width: 20, height: 20)) } else { layer.backgroundColor = .black }
             return LoomHostedArtwork(layer)
         }
         view.media = { _, _ in
@@ -73,8 +73,8 @@ final class RowMotionStageTests: XCTestCase {
         for clock in [screen.clock, stage.screen.clock] { clock.uptime = { 0 } }
     }
 
-    private func showMessage() throws -> LoomRowMotion {
-        try showList("""
+    private func showMessage(_ source: String? = nil) throws -> LoomRowMotion {
+        try showList(source ?? """
         state head = 0
         state lines = 1
         VStack(alignment: .leading, spacing: 0) {
@@ -153,6 +153,15 @@ final class RowMotionStageTests: XCTestCase {
 
     func testWhatARowHostsIsDrawnInsideItsMovingRow() throws {
         try showList()
+        try checkMovingRows()
+    }
+
+    func testADocumentInALayerOfARowMovesAndFadesWithTheRow() throws {
+        try showList(documents: true)
+        try checkMovingRows()
+    }
+
+    private func checkMovingRows() throws {
         let motion = LoomRowMotion(policy: LoomRowMotionPolicy(document: try LoomCompiler.compile("""
         meta duration = 0.4
         meta curve = "linear"
@@ -207,6 +216,35 @@ final class RowMotionStageTests: XCTestCase {
         check(["text": 0, "more": 20, "time": 50, "mark": 60], at: 0.5)
     }
 
+    func testTheBubbleOfAMessageIsDrawnWhereItWasAndSlidesSideways() throws {
+        let motion = try showMessage("""
+        state side = 0
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                Rect().frame(width: side, height: 30)
+                VStack(alignment: .leading, spacing: 0) { Image("text").frame(width: 20, height: 10) }.background("#ffffff").margin(top: side)
+            }.id("row-1")
+            Spacer()
+        }.frame(width: 60, height: 160)
+        """)
+        var place = CGPoint.zero
+        screen?.painter.art = { _, canvas, rect in
+            place = canvas.t.bounds(rect).origin
+            return true
+        }
+        func check(_ places: [(Double, CGFloat)]) {
+            for (time, passed) in places {
+                show(at: time)
+                XCTAssertEqual(place.x, passed, accuracy: 0.01, "\(time)")
+                XCTAssertEqual(place.y, passed, accuracy: 0.01, "\(time)")
+            }
+        }
+        change(["side": 20], motion)
+        check([(0, 0), (0.1, 5), (0.2, 10)])
+        change(["side": 0], motion)
+        check([(0.2, 10), (0.4, 5), (0.6, 0)])
+    }
+
     func testARunningFadeAndClipOfARowGoOnInTheNextChange() throws {
         let motion = try showMessage(), row = try XCTUnwrap(view.element(id: "row-1")), screen = try XCTUnwrap(screen)
         change(["lines": 2], motion, LoomRowMotionPlan(slides: true, resizes: true, fadeIn: [1], clips: [1]))
@@ -215,13 +253,13 @@ final class RowMotionStageTests: XCTestCase {
         for (time, shift) in [(0.1, -10), (0.2, -7.5)] as [(Double, CGFloat)] {
             show(at: time)
             let pose = try XCTUnwrap(screen.painter.rowMoves.pose(of: row, at: screen.clock.now))
-            XCTAssertEqual(pose.shift, shift, accuracy: 0.01)
+            XCTAssertEqual(pose.shift.y, shift, accuracy: 0.01)
             XCTAssertEqual(pose.opacity, LoomTimingCurve(.named("easeOut")).value(at: time / 0.4), accuracy: 0.001)
             XCTAssertEqual(pose.height ?? 0, 40 + 30 * CGFloat(time / 0.4), accuracy: 0.01)
         }
         show(at: 0.45)
         let pose = try XCTUnwrap(screen.painter.rowMoves.pose(of: row, at: screen.clock.now))
-        XCTAssertEqual(pose.shift, -1.25, accuracy: 0.01)
+        XCTAssertEqual(pose.shift.y, -1.25, accuracy: 0.01)
         XCTAssertEqual(pose.opacity, 1)
         XCTAssertNil(pose.height)
     }

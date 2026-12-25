@@ -16,7 +16,7 @@ final class RowMoves {
 
     private struct Move {
         let link: ElementLink
-        let slide: Run?
+        let slide: (offset: CGPoint, run: Run)?
         let fade: Run?
         let clip: Run?
     }
@@ -63,7 +63,7 @@ final class RowMoves {
                     guard let picture = taken[ObjectIdentifier(part.element)] else { continue }
                     ghosts[ObjectIdentifier(part.element)] = Ghost(picture: picture, frame: part.frame, start: time, duration: curve.delay + curve.duration, host: fade.host.link, curve: curve)
                 }
-                for part in fade.coming { add(part, offset: 0, fades: true, height: nil, duration: curve.duration, curve: "easeOut", at: time) }
+                for part in fade.coming { add(part, offset: .zero, fades: true, height: nil, duration: curve.duration, curve: "easeOut", at: time) }
             }
         }
     }
@@ -74,11 +74,11 @@ final class RowMoves {
         }
     }
 
-    func add(_ e: Element, offset: CGFloat?, fades: Bool, height: CGFloat?, duration: Double, curve: String, at time: Double) {
+    func add(_ e: Element, offset: CGPoint?, fades: Bool, height: CGFloat?, duration: Double, curve: String, at time: Double) {
         let id = ObjectIdentifier(e), known = moves[id].flatMap { $0.link.element === e ? $0 : nil }, timing = LoomTimingCurve(.named(curve))
         func run(from value: CGFloat, _ curve: LoomTimingCurve) -> Run { Run(from: value, start: time, duration: duration, curve: curve) }
         var slide = known?.slide, fade = known?.fade, clip = known?.clip
-        if let offset { slide = abs(offset) > 0.25 ? run(from: offset, timing) : nil }
+        if let offset { slide = max(abs(offset.x), abs(offset.y)) > 0.25 ? (offset, run(from: 1, timing)) : nil }
         if fades { fade = run(from: 0, Self.fade) }
         if let height { clip = run(from: height, timing) }
         moves[id] = slide == nil && fade == nil && clip == nil ? nil : Move(link: e.link, slide: slide, fade: fade, clip: clip)
@@ -100,10 +100,10 @@ final class RowMoves {
         lifts = lifts.filter { $0.value.link.element != nil && time < $0.value.until }
     }
 
-    func pose(of e: Element, at time: Double) -> (shift: CGFloat, opacity: Double, height: CGFloat?)? {
+    func pose(of e: Element, at time: Double) -> (shift: CGPoint, opacity: Double, height: CGFloat?)? {
         guard !moves.isEmpty, let move = moves[ObjectIdentifier(e)], move.link.element === e else { return nil }
-        let shift = move.slide?.value(to: 0, at: time), opacity = move.fade?.value(to: 1, at: time), height = move.clip?.value(to: e.frame.height, at: time)
-        return shift == nil && opacity == nil && height == nil ? nil : (shift ?? 0, Double(opacity ?? 1), height)
+        let shift = move.slide.flatMap { slide in slide.run.value(to: 0, at: time).map { CGPoint(x: slide.offset.x * $0, y: slide.offset.y * $0) } }, opacity = move.fade?.value(to: 1, at: time), height = move.clip?.value(to: e.frame.height, at: time)
+        return shift == nil && opacity == nil && height == nil ? nil : (shift ?? .zero, Double(opacity ?? 1), height)
     }
 
     func paint(on canvas: Canvas, at time: Double, under host: Element? = nil) {
@@ -120,7 +120,7 @@ extension Painter {
         carriedRow = e
         defer { carriedRow = outer }
         again(1.0 / 60)
-        let moved = canvas.moved(0, Double(pose.shift), opacity: pose.opacity)
+        let moved = canvas.moved(Double(pose.shift.x), Double(pose.shift.y), opacity: pose.opacity)
         if let height = pose.height { moved.clipping(CGRect(x: e.frame.minX - e.frame.width, y: e.frame.minY, width: e.frame.width * 3, height: height), Radii(), draw) } else { draw(moved) }
         return true
     }
@@ -128,18 +128,21 @@ extension Painter {
 
 extension Screen {
     func shownFrame(of row: Element) -> (frame: CGRect, isClipped: Bool) {
-        let frame = window(row).bounds(CGRect(origin: .zero, size: row.frame.size)), height = painter.rowMoves.pose(of: row, at: clock.now)?.height
-        return (CGRect(x: frame.minX, y: frame.minY + rowShift(of: row), width: frame.width, height: height ?? frame.height), height != nil)
+        let frame = window(row).bounds(CGRect(origin: .zero, size: row.frame.size)), height = painter.rowMoves.pose(of: row, at: clock.now)?.height, shift = rowShift(of: row)
+        return (CGRect(x: frame.minX + shift.x, y: frame.minY + shift.y, width: frame.width, height: height ?? frame.height), height != nil)
     }
 
-    func rowShift(of element: Element) -> CGFloat {
+    func rowShift(of element: Element) -> CGPoint {
         let moves = painter.rowMoves, now = clock.now
-        return moves.isEmpty ? 0 : sequence(first: element, next: \.parent).reduce(0) { $0 + (moves.pose(of: $1, at: now)?.shift ?? 0) }
+        guard !moves.isEmpty else { return .zero }
+        return sequence(first: element, next: \.parent).compactMap { moves.pose(of: $0, at: now)?.shift }.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
     }
+
+    func drawsLayer(of element: Element) -> Bool { painter.layers[ObjectIdentifier(element)]?.element === element }
 
     func movesItself(_ element: Element) -> Bool { painter.animations.displaces(element) }
 
-    func moveRow(_ row: Element, by offset: CGFloat?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {
+    func moveRow(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {
         painter.rowMoves.add(row, offset: offset, fades: fades, height: height, duration: duration, curve: curve, at: clock.now)
         if !painter.rowMoves.isEmpty { loom_host_redraw() }
     }

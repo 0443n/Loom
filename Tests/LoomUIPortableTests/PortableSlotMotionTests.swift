@@ -416,6 +416,92 @@ final class PortableSlotMotionTests: XCTestCase {
         XCTAssertEqual(one.shownClips.viewport, one.viewport?.offsetBy(dx: 0, dy: 30))
     }
 
+    private static let growing = """
+    state side = 0
+    ZStack(alignment: .topLeading) { Media("one").frame(width: 80 + side, height: 40 + side).margin(leading: 10, top: 10 + side) }.frame(width: 300, height: 300)
+    """
+
+    private func assertEqual(_ shown: CGRect?, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ message: String = "", line: UInt = #line) {
+        guard let shown else { return XCTFail("nothing is shown", line: line) }
+        for (value, expected) in [(shown.minX, x), (shown.minY, y), (shown.width, width), (shown.height, height)] { XCTAssertEqual(value, expected, accuracy: 0.01, message, line: line) }
+    }
+
+    func testAViewGrowsAndShrinksWithAnAnimatedLayout() throws {
+        let controls: [(String, (LoomHostView) -> LoomNativeControl)] = [("hosted", { LoomHostedControl($0) }), ("slot", { LoomViewSlot($0) }), ("container", { LoomNativeContainer.wrapping(LoomHostedControl($0)) })]
+        for (name, control) in controls {
+            let one = LoomHostView(frame: .zero), view = try screen(Self.growing) { _, _ in control(one) }
+            let shown = try XCTUnwrap(view.subviews.first)
+            set("side", 40, in: view, Self.linear)
+            XCTAssertEqual(shown.frame, CGRect(x: 10, y: 50, width: 120, height: 80), name)
+            XCTAssertEqual(one.bounds.size, CGSize(width: 120, height: 80), name)
+            assertEqual(shown.shownFrame, 10, 10, 80, 40, name)
+            wait(0.1)
+            assertEqual(shown.shownFrame, 10, 20, 90, 50, name)
+            XCTAssertEqual(one.shownFrame.size, shown.shownFrame.size, name)
+            set("side", 0, in: view, Self.linear)
+            assertEqual(shown.shownFrame, 10, 20, 90, 50, name)
+            wait(0.2)
+            assertEqual(shown.shownFrame, 10, 15, 85, 45, name)
+            wait(0.21)
+            XCTAssertEqual(shown.shownFrame, shown.frame, name)
+            XCTAssertEqual(one.shownFrame.size, one.frame.size, name)
+            XCTAssertFalse(LoomHostMotion.isRunning, name)
+            set("side", 20, in: view)
+            XCTAssertEqual(shown.shownFrame, CGRect(x: 10, y: 30, width: 100, height: 60), name)
+            XCTAssertFalse(LoomHostMotion.isRunning, name)
+            view.removeFromSuperview()
+        }
+    }
+
+    func testAViewThatOnlyGrowsKeepsItsPlaceAndItsCardOpensWithIt() throws {
+        let (one, _) = hosts()
+        let view = try screen("""
+        state side = 0
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) { Media("one").frame(width: 80, height: 40 + side) }.frame(width: 100, height: 40 + side).clip()
+        }.frame(width: 300, height: 300)
+        """) { _, _ in LoomHostedControl(one) }
+        set("side", 40, in: view, Self.linear)
+        XCTAssertEqual(one.viewport, CGRect(x: 0, y: 0, width: 100, height: 80))
+        assertEqual(one.shownFrame, 0, 0, 80, 40)
+        assertEqual(one.shownClips.viewport, 0, 0, 100, 40)
+        wait(0.1)
+        assertEqual(one.shownFrame, 0, 0, 80, 50)
+        assertEqual(one.shownClips.viewport, 0, 0, 100, 50)
+        XCTAssertNil(one.slid)
+        wait(0.31)
+        XCTAssertEqual(one.shownFrame, one.frame)
+        XCTAssertEqual(one.shownClips.viewport, one.viewport)
+    }
+
+    func testThePictureOfAViewIsStretchedWhileTheViewGrows() throws {
+        let (one, _) = hosts()
+        let view = try screen(Self.growing) { _, _ in LoomHostedControl(one) }
+        let layer = try XCTUnwrap(one.layer), inner = SimpleLayer(frame: CGRect(x: 5, y: 5, width: 10, height: 10))
+        layer.contents = try XCTUnwrap(LoomPixelImage(width: 8, height: 4, bytesPerRow: 32, pixels: [UInt8](repeating: 0, count: 128)))
+        layer.addSublayer(inner)
+        set("side", 40, in: view, Self.linear)
+        wait(0.1)
+        assertEqual(one.paintedPicture?.frame, 0, 0, 90, 50)
+        XCTAssertEqual(inner.shownFrame, CGRect(x: 5, y: 5, width: 10, height: 10))
+        layer.animatePosition(from: layer.position, to: layer.position, duration: 0.1)
+        assertEqual(one.shownFrame, 10, 50, 90, 50)
+        layer.removeAnimation(forKey: "bounds")
+        XCTAssertEqual(one.shownFrame.size, one.frame.size)
+        wait(0.31)
+        assertEqual(one.paintedPicture?.frame, 0, 0, 120, 80)
+    }
+
+    func testAViewThatLeavesTheScreenDoesNotGoOnGrowing() throws {
+        let (one, _) = hosts()
+        let view = try screen(Self.growing) { _, _ in LoomHostedControl(one) }
+        set("side", 40, in: view, Self.linear)
+        wait(0.1)
+        one.removeFromSuperview()
+        XCTAssertEqual(one.shownFrame, one.frame)
+        XCTAssertFalse(LoomHostMotion.isRunning)
+    }
+
     func testTheClipOfThePageStaysWhileAViewSlides() throws {
         let (one, _) = hosts()
         let view = try screen(card(of: "", on: ".clip()")) { _, _ in LoomHostedControl(one) }

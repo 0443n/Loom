@@ -26,7 +26,13 @@ public final class LoomRowMotion {
         LoomHostMotion.timeline.advance(to: LoomHostMotion.now())
         let rows = rows()
         captured = Dictionary(uniqueKeysWithValues: rows.map { id, row in (id, view.rowCapture(of: row, reshapes: reshaping.contains(id))) })
-        for id in removing { ghosts[id] = rows[id].map { (view.surface.ghost(of: $0), view.hostedGhost(of: $0)) } }
+        guard !removing.isEmpty else { return }
+        let raised = view.raisedLayers(in: rows)
+        for id in removing {
+            guard let row = rows[id] else { continue }
+            let hosted = view.hostedViews(in: row) + (raised[ObjectIdentifier(row)] ?? []).map { $0.view }
+            ghosts[id] = (view.surface.ghost(of: row), view.hostedGhost(of: hosted, in: view.surface.shownFrame(of: row).frame))
+        }
     }
 
     public func end(_ motion: LoomRowMotionPlan, view: LoomView?, rows: () -> [AnyHashable: Element]) {
@@ -39,23 +45,33 @@ public final class LoomRowMotion {
         surface.removeGhosts(Set(rows.keys))
         for id in rows.keys { fading.removeValue(forKey: id)?.removeFromSuperlayer() }
         guard !motion.isEmpty else { return }
-        let targets = rows.mapValues(view.rect)
-        let held = motion.anchor.flatMap { anchor in captured[anchor].flatMap { old in targets[anchor].map { old.frame.minY - $0.minY } } } ?? 0
+        let targets = rows.mapValues(view.rect), raised = view.raisedLayers(in: rows)
+        let held = motion.anchor.flatMap { anchor in rows[anchor].flatMap { row in captured[anchor]?.heldShift(to: view.rect(of: row), drawnBy: row.needsLayer ? nil : view.drawnParts(of: row), settled: view.rect) } } ?? 0
         for (id, element) in rows {
             guard let target = targets[id]?.offsetBy(dx: 0, dy: held) else { continue }
             let previous = captured[id], step = policy.step(of: id, in: motion, captured: previous, target: target, hosted: false, down: 1), fades = step.entry.contains(.fades)
             guard step.start != nil || fades || step.clipsFrom != nil else { continue }
             let shift = step.start.map { $0.minY - target.minY }
-            surface.moveRow(element, by: shift, fades: fades, from: step.clipsFrom, duration: policy.duration, curve: policy.preset)
-            if step.holdsParts, let start = step.start, let previous {
-                view.rowParts(shift: { _ in held }).hold(element, start: start.minY, end: target.minY, captured: previous.inner, movesItself: { $0.style.animation > 0 || surface.movesItself($0) }) { part, _, distance in
-                    surface.moveRow(part, by: distance, fades: false, from: nil, duration: policy.duration, curve: policy.preset)
+            surface.moveRow(element, by: shift.map { CGPoint(x: 0, y: $0) }, fades: fades, from: step.clipsFrom, duration: policy.duration, curve: policy.preset)
+            if let start = step.start, let previous {
+                func movesItself(_ part: Element) -> Bool { part.style.animation > 0 || surface.movesItself(part) }
+                func slide(_ part: Element, by offset: CGPoint) { surface.moveRow(part, by: offset, fades: false, from: nil, duration: policy.duration, curve: policy.preset) }
+                for part in view.drawnParts(of: element) {
+                    let settled = view.rect(of: part).offsetBy(dx: 0, dy: held)
+                    if let old = previous.drawnFrames[ObjectIdentifier(part)], !movesItself(part) {
+                        let path = LoomRowCapture.drawnPath(from: old, to: settled, resizes: motion.resizes, grows: false)
+                        slide(part, by: CGPoint(x: path.from.x - path.to.x, y: path.from.y - path.to.y - (start.minY - target.minY)))
+                    }
+                    guard step.holdsParts else { continue }
+                    let top = previous.innerStart(of: part, from: start, to: target, settled: settled)
+                    view.rowParts(shift: { _ in held }).hold(part, start: top, end: settled.minY, captured: previous.inner, movesItself: movesItself) { slide($0, by: CGPoint(x: 0, y: $2)) }
                 }
             }
             for hosted in view.hostedViews(in: element) {
-                let own = step.entry.nativeStart(of: hosted, in: previous).map { $0.minY - view.settledFrame(of: hosted).minY - held }
-                hosted.ride(from: own ?? shift, fades: fades, along: policy)
+                let settled = view.settledFrame(of: hosted), own = step.entry.nativeStart(of: hosted, in: previous).map { CGPoint(x: $0.minX - settled.minX, y: $0.minY - settled.minY - held) }
+                hosted.ride(from: own ?? shift.map { CGPoint(x: hosted.slid?.x ?? 0, y: $0) }, fades: fades, along: policy)
             }
+            for layer in raised[ObjectIdentifier(element)] ?? [] { layer.view.ride(from: shift.map { _ in surface.rowShift(of: layer.element) }, fades: fades, along: policy) }
         }
         for id in motion.fadeOut where rows[id] == nil {
             guard let ghost = ghosts[id], let frame = captured[id]?.frame else { continue }
@@ -88,32 +104,54 @@ private extension LoomView {
 
     func settledFrame(of hosted: LoomHostView) -> CGRect { element(mounting: hosted).map(rect) ?? hosted.frame }
 
-    func hostedGhost(of row: Element) -> SimpleLayer? {
+    func raisedLayers(in rows: [AnyHashable: Element]) -> [ObjectIdentifier: [(element: Element, view: LoomHostView)]] {
+        let ids = Set(rows.values.map { ObjectIdentifier($0) })
+        return hostedLayersInPlace.filter { !surface.drawsLayer(of: $0.element) }.reduce(into: [:]) { raised, layer in
+            guard let row = sequence(first: layer.element, next: \.parent).first(where: { ids.contains(ObjectIdentifier($0)) }) else { return }
+            raised[ObjectIdentifier(row), default: []].append((layer.element, layer.view))
+        }
+    }
+
+    func hostedGhost(of views: [LoomHostView], in frame: CGRect) -> SimpleLayer? {
         let ghost = SimpleLayer()
         ghost.zPosition = 1
-        for hosted in hostedViews(in: row) where !hosted.isHidden {
-            guard let picture = hosted.picture(in: hosted.bounds) else { continue }
-            let layer = SimpleLayer(frame: hosted.shownFrame)
+        for hosted in views where !hosted.isHidden {
+            let clips = hosted.shownClips, whole = hosted.shownFrame, shown = whole.intersection(clips.viewport ?? whole).intersection(frame)
+            guard !shown.isEmpty, let picture = hosted.picture(in: hosted.bounds) else { continue }
+            var layer = SimpleLayer(frame: whole)
             (layer.contents, layer.opacity) = (picture, Float(hosted.shownOpacity))
             (layer.cornerRadius, layer.maskedCorners, layer.masksToBounds) = (hosted.cornerRadius, hosted.maskedCorners, hosted.masksToBounds)
+            func cut(to card: CGRect, _ corners: LoomCornerGeometry? = nil) {
+                let outer = SimpleLayer(frame: card)
+                outer.masksToBounds = true
+                if let corners {
+                    let shape = LoomShapeLayer()
+                    (shape.frame, shape.path) = (outer.bounds, LoomShapePath(rounded: outer.bounds, corners: corners))
+                    outer.mask = shape
+                }
+                layer.frame = layer.frame.offsetBy(dx: -card.minX, dy: -card.minY)
+                outer.addSublayer(layer)
+                layer = outer
+            }
+            if shown != whole { cut(to: shown) }
+            for clip in clips.rounded where clip.cuts(shown) { cut(to: clip.rect, clip.corners) }
             ghost.addSublayer(layer)
         }
         return ghost.sublayers == nil ? nil : ghost
     }
 
-    func rowParts(through opens: @escaping (Element) -> Bool = { _ in true }, shift: @escaping (Element) -> CGFloat) -> LoomRowInnerMotion<Element> {
-        LoomRowInnerMotion(children: { element in
-            guard opens(element) else { return [] }
-            return element.kind == .fits ? element.chosenAlternative.map { [$0] } ?? [] : element.layoutChildren
-        }, top: { self.rect(of: $0).minY + shift($0) })
-    }
+    func partsInside(_ element: Element) -> [Element] { element.kind == .fits ? element.chosenAlternative.map { [$0] } ?? [] : element.layoutChildren }
+    func drawnParts(of element: Element) -> [Element] { element.needsLayer ? [element] : partsInside(element).flatMap(drawnParts) }
+    func rowParts(shift: @escaping (Element) -> CGFloat) -> LoomRowInnerMotion<Element> { LoomRowInnerMotion(children: partsInside, top: { self.rect(of: $0).minY + shift($0) }) }
 
     func rowCapture(of row: Element, reshapes: Bool) -> LoomRowCapture {
-        let shown = surface.shownFrame(of: row)
+        let shown = surface.shownFrame(of: row), layers = drawnParts(of: row)
         var inner: [ObjectIdentifier: CGFloat] = [:]
-        rowParts(through: { reshapes || !$0.needsLayer }, shift: surface.rowShift).capture(row, into: &inner)
-        let natives = hostedViews(in: row).map { (ObjectIdentifier($0), settledFrame(of: $0).offsetBy(dx: 0, dy: $0.slid?.y ?? 0)) }
-        return LoomRowCapture(frame: shown.frame, wasClipping: shown.isClipped, drawnFrames: [:], nativeFrames: Dictionary(uniqueKeysWithValues: natives), inner: inner)
+        if reshapes { layers.forEach { rowParts(shift: { self.surface.rowShift(of: $0).y }).capture($0, into: &inner) } }
+        func carried(_ frame: CGRect, by shift: CGPoint?) -> CGRect { frame.offsetBy(dx: shift?.x ?? 0, dy: shift?.y ?? 0) }
+        let drawn = layers.filter { LoomRowMotionRuntimePlan.shouldCaptureDrawnLayer(isLayerless: !row.needsLayer, isFirst: $0 === row) }.map { (ObjectIdentifier($0), carried(rect(of: $0), by: surface.rowShift(of: $0))) }
+        let natives = hostedViews(in: row).map { (ObjectIdentifier($0), carried(settledFrame(of: $0), by: $0.slid)) }
+        return LoomRowCapture(frame: shown.frame, wasClipping: shown.isClipped, drawnFrames: Dictionary(uniqueKeysWithValues: drawn), nativeFrames: Dictionary(uniqueKeysWithValues: natives), inner: inner)
     }
 }
 
@@ -138,11 +176,10 @@ public extension LoomView {
 }
 
 private extension LoomHostView {
-    func ride(from offset: CGFloat?, fades: Bool, along policy: LoomRowMotionPolicy) {
+    func ride(from offset: CGPoint?, fades: Bool, along policy: LoomRowMotionPolicy) {
         if let offset {
-            let side = slid?.x ?? 0
             stopSliding()
-            if side != 0 || abs(offset) > 0.25 { slide(from: CGPoint(x: side, y: offset), policy.timing(policy.preset), completion: nil) }
+            if max(abs(offset.x), abs(offset.y)) > 0.25 { slide(from: offset, policy.timing(policy.preset), completion: nil) }
         }
         if fades { fade(from: 0, to: Double(alphaValue), policy.timing("easeOut"), completion: nil) }
     }

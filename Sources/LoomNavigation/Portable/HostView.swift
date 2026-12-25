@@ -107,13 +107,16 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
     public var maskedCorners = CACornerMask.all { didSet { LoomHostMotion.requestFrame(in: window) } }
     open var backgroundColor: LoomColor = .clear { didSet { LoomHostMotion.requestFrame(in: window) } }
     private let motion = LoomHostMotion.timeline.makeLayer()
-    package var hasMotion: Bool { isSliding || isFading }
+    package var hasMotion: Bool { isSliding || isGrowing || isFading }
     package var movesIn: LoomHostWindow? { window }
+    private var growth: LoomAnimationLayer?
     private var slide = 0
+    private var growing = 0
     private var fade = 0
     public private(set) var isSliding = false { didSet { clipLag = nil } }
+    package private(set) var isGrowing = false { didSet { clipLag = nil } }
     public private(set) var isFading = false
-    package var clipLag: (viewport: LoomClipLag?, rounded: [LoomClipLag], slid: CGPoint)?
+    package var clipLag: (viewport: LoomClipLag?, rounded: [LoomClipLag], travel: [CGFloat])?
 
     required public init(frame: CGRect) {
         self.frame = Self.sanitized(frame)
@@ -124,6 +127,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
 
     deinit {
         LoomHostMotion.timeline.remove(motion)
+        growth.map(LoomHostMotion.timeline.remove)
         for view in subviews { view.superview = nil }
     }
 
@@ -207,8 +211,14 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
 
     public var shownScale: CGSize { pose?()?.scale ?? CGSize(width: 1, height: 1) }
 
+    package var playedFrame: CGRect {
+        let moved = frame.offsetBy(dx: CGFloat(motion.presentation.positionX), dy: CGFloat(motion.presentation.positionY))
+        guard isGrowing, let change = growth?.presentation else { return moved }
+        return CGRect(x: moved.minX, y: moved.minY, width: max(0, moved.width + CGFloat(change.positionX)), height: max(0, moved.height + CGFloat(change.positionY)))
+    }
+
     public var shownFrame: CGRect {
-        let resting = frame.offsetBy(dx: CGFloat(motion.presentation.positionX), dy: CGFloat(motion.presentation.positionY))
+        let resting = playedFrame
         let offset = pose?()?.offset ?? .zero, scale = shownScale
         guard offset != .zero || scale != CGSize(width: 1, height: 1) else { return resting }
         let size = CGSize(width: resting.width * scale.width, height: resting.height * scale.height)
@@ -411,6 +421,7 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         move(to: nil)
         if appears { report(false) }
         stopSliding()
+        stopGrowing()
         stopFading()
         LoomHostMotion.requestFrame(in: left)
     }
@@ -469,37 +480,77 @@ open class LoomHostView: NSObject, LoomFocusHost, LoomMoving {
         for view in subviews { view.move(to: next) }
     }
 
+    package func place(in next: CGRect, _ timing: LoomAnimationTiming?) {
+        let shown = playedFrame
+        stopSliding()
+        stopGrowing()
+        frame = next
+        guard let timing, timing.duration > 0 else { return }
+        if shown.origin != next.origin { slide(from: CGPoint(x: shown.minX - next.minX, y: shown.minY - next.minY), timing, completion: nil) }
+        if shown.size != next.size { grow(from: CGSize(width: shown.width - next.width, height: shown.height - next.height), timing) }
+    }
+
     public func slide(from offset: CGPoint, _ timing: LoomAnimationTiming, completion: ((Bool) -> Void)?) {
         slide += 1
-        let turn = slide, now = LoomHostMotion.now()
-        LoomHostMotion.timeline.commit(at: now) {
-            $0.set(motion, .positionX, to: Double(offset.x))
-            $0.set(motion, .positionY, to: Double(offset.y))
+        let turn = slide
+        travel(motion, from: offset, timing, started: { isSliding = true }) { [weak self] finished in
+            if let self, self.slide == turn { self.isSliding = false }
+            completion?(finished)
         }
-        isSliding = true
+    }
+
+    package func grow(from change: CGSize, _ timing: LoomAnimationTiming) {
+        growing += 1
+        let turn = growing, layer = growth ?? LoomHostMotion.timeline.makeLayer()
+        growth = layer
+        travel(layer, from: CGPoint(x: change.width, y: change.height), timing, started: { isGrowing = true }) { [weak self] _ in
+            if let self, self.growing == turn { self.isGrowing = false }
+        }
+    }
+
+    private func travel(_ layer: LoomAnimationLayer, from offset: CGPoint, _ timing: LoomAnimationTiming, started: () -> Void, completion: @escaping (Bool) -> Void) {
+        let now = LoomHostMotion.now()
+        LoomHostMotion.timeline.commit(at: now) {
+            $0.set(layer, .positionX, to: Double(offset.x))
+            $0.set(layer, .positionY, to: Double(offset.y))
+        }
+        started()
         LoomHostMotion.follow(self)
         let along: LoomAnimationProperty = offset.x != 0 ? .positionX : .positionY
         LoomHostMotion.timeline.commit(at: now) {
-            $0.set(motion, along == .positionX ? .positionY : .positionX, to: 0, timing: timing)
-            $0.set(motion, along, to: 0, timing: timing) { [weak self] finished in
-                if let self, self.slide == turn { self.isSliding = false }
-                completion?(finished)
-            }
+            $0.set(layer, along == .positionX ? .positionY : .positionX, to: 0, timing: timing)
+            $0.set(layer, along, to: 0, timing: timing, completion: completion)
         }
         LoomHostMotion.requestFrame(in: window)
+    }
+
+    private func rest(_ layer: LoomAnimationLayer) {
+        LoomHostMotion.timeline.commit(at: LoomHostMotion.now()) {
+            $0.set(layer, .positionX, to: 0)
+            $0.set(layer, .positionY, to: 0)
+        }
     }
 
     public func stopSliding() {
         guard isSliding else { return }
         slide += 1
         isSliding = false
-        LoomHostMotion.timeline.commit(at: LoomHostMotion.now()) {
-            $0.set(motion, .positionX, to: 0)
-            $0.set(motion, .positionY, to: 0)
-        }
+        rest(motion)
+    }
+
+    package func stopGrowing() {
+        guard isGrowing else { return }
+        growing += 1
+        isGrowing = false
+        growth.map(rest)
     }
 
     package var slid: CGPoint? { isSliding ? CGPoint(x: motion.presentation.positionX, y: motion.presentation.positionY) : nil }
+
+    package var travel: [CGFloat]? {
+        guard isSliding || isGrowing else { return nil }
+        return [motion, growth].flatMap { [CGFloat($0?.presentation.positionX ?? 0), CGFloat($0?.presentation.positionY ?? 0)] }
+    }
 
     package func showFade(from start: Double, to target: Double, _ timing: LoomAnimationTiming, completion: ((Bool) -> Void)?) {
         stopFading()

@@ -15,7 +15,7 @@ public final class LoomViewLayer: SimpleLayer {
         view.pose = { [weak self] in
             guard let self, self.runs != nil || self.keyframes != nil || self.press != nil || self.isConcealed || !self.placedTransform.isIdentity else { return nil }
             let transforms = self.runs?.pose.shows("transform") == true
-            let own = self.frame, moved = self.transformedFrame(around: transforms ? self.anchorPoint : .zero), played = self.keyframes?.pose, pressed = self.press?.pose ?? LoomLayerKeyframes.Pose()
+            let own = self.restingFrame, moved = self.transformedFrame(around: transforms ? self.anchorPoint : .zero), played = self.keyframes?.pose, pressed = self.press?.pose ?? LoomLayerKeyframes.Pose()
             let grown = transforms ? self.shownScale : played?.scale ?? CGSize(width: 1, height: 1), opacity = self.isConcealed ? 0 : self.playedOpacity
             let offset = CGPoint(x: moved.midX - own.midX + (played?.offset.x ?? 0) + pressed.offset.x, y: moved.midY - own.midY + (played?.offset.y ?? 0) + pressed.offset.y)
             let scale = CGSize(width: grown.width * pressed.scale.width, height: grown.height * pressed.scale.height)
@@ -63,6 +63,7 @@ public final class LoomViewLayer: SimpleLayer {
 
     override var ownWindow: LoomViewWindow? { view.window }
     override var slid: CGPoint? { view.slid }
+    override var restingFrame: CGRect { CGRect(origin: view.frame.origin, size: view.playedFrame.size) }
     override var faded: Double? { view.isFading ? view.shownOpacity : nil }
 
     public override func animateAlpha(from: CGFloat, to: CGFloat, duration: Double, timingFunction: LoomStageCurve = .easeOut, removeOnCompletion: Bool = true, completion: ((Bool) -> Void)? = nil) {
@@ -79,7 +80,12 @@ public final class LoomViewLayer: SimpleLayer {
     }
 
     override func stopOwnMotion(forKey key: String) {
-        if key == "position" { view.stopSliding() } else if key == "opacity" { view.stopFading() }
+        switch key {
+        case "position": view.stopSliding()
+        case "bounds": view.stopGrowing()
+        case "opacity": view.stopFading()
+        default: break
+        }
     }
 
     override func redraw() { if view.window != nil { LoomHostMotion.requestFrame(in: view.window) } }
@@ -133,8 +139,8 @@ public extension LoomHostView {
     }
 
     private func lagging(_ viewport: CGRect?, _ rounded: [LoomRoundedClip]) -> (viewport: CGRect?, rounded: [LoomRoundedClip]) {
-        guard let lag = clipLag, let slid else { return (viewport, rounded) }
-        let along = abs(lag.slid.x) > abs(lag.slid.y) ? slid.x / lag.slid.x : slid.y / lag.slid.y, part = along.isFinite ? along : 0
+        guard let lag = clipLag, let travel, let longest = lag.travel.indices.max(by: { abs(lag.travel[$0]) < abs(lag.travel[$1]) }) else { return (viewport, rounded) }
+        let along = travel[longest] / lag.travel[longest], part = along.isFinite ? along : 0
         return (viewport.map { lag.viewport?.shown($0, part) ?? $0 },
                 lag.rounded.count == rounded.count ? zip(rounded, lag.rounded).map { $0.moved(to: $1.shown($0.rect, part)) } : [])
     }
@@ -151,9 +157,9 @@ extension LoomHostView {
         pose = nil
         move()
         pose = pose ?? posed
-        guard slides, clipLag == nil, let slid else { return }
+        guard slides, clipLag == nil, let travel else { return }
         let page = left.viewport.flatMap { left in viewport.map { LoomClipLag(from: left, to: $0) } }
-        clipLag = (page, left.rounded.count == roundedClips.count ? zip(left.rounded, roundedClips).map { LoomClipLag(from: $0.rect, to: $1.rect) } : [], slid)
+        clipLag = (page, left.rounded.count == roundedClips.count ? zip(left.rounded, roundedClips).map { LoomClipLag(from: $0.rect, to: $1.rect) } : [], travel)
     }
 }
 #endif
