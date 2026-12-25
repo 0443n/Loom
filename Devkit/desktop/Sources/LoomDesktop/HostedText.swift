@@ -67,6 +67,8 @@ struct HostedText {
     let spoilers: [CGRect]
     let spoilerInk: Ink?
     let reveal: (() -> Void)?
+    let emoji: [InlineEmoji.Item]
+    let emojiInk: Ink?
 
     static func origin(of size: CGSize, _ e: Element, in inner: CGRect) -> CGPoint {
         let room = max(0, inner.width - size.width)
@@ -122,6 +124,13 @@ extension Painter {
         return tiles?.map { ($0.picture, $0.frame.offsetBy(dx: place.x, dy: place.y)) }
     }
 
+    func drawEmoji(of text: HostedText.Placed, _ e: Element, _ c: Canvas) {
+        let items = text.hosted.emoji
+        for (item, picture) in zip(items, emoji(items, of: e, at: text.origin, tint: text.hosted.emojiInk)) where !item.spoiler {
+            draw(picture, named: item.id, of: e, c, item.rect.offsetBy(dx: text.origin.x, dy: text.origin.y))
+        }
+    }
+
     func draw(_ text: HostedText, at origin: CGPoint, ink base: Ink, _ c: Canvas, tiles: [HostedText.Tile]? = nil) {
         if let tiles {
             for tile in tiles { _ = c.image(recorded(tile.picture.id), tile.frame, picture: tile.frame, Radii(), time: 0, tint: nil) }
@@ -133,7 +142,7 @@ extension Painter {
 }
 
 #if LOOM_PORTABLE
-import LoomUI
+@_spi(LoomDesktop) import LoomUI
 
 final class LabelShaper: LoomTextShaper {
     private static let pictureKey = "LoomDesktop.LabelShaper.picture"
@@ -212,6 +221,8 @@ extension HostedText {
         spoilers = layout.spoilers.map(\.rect)
         spoilerInk = layout.spoilerColor.flatMap(Ink.init)
         reveal = layout.onSpoilerReveal
+        emoji = layout.emojiRects
+        emojiInk = layout.inlineMediaTint.flatMap(Ink.init)
     }
 }
 #endif

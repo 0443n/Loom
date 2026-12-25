@@ -720,6 +720,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #if LOOM_PORTABLE
         sound?.didRender()
         tiltsMoved()
+        hostingView?.didDrawEmoji()
         #endif
         if painter.flights == nil || rootScreen === self { finishPictures() }
         for screen in painter.flights != nil && rootScreen === self ? documents : [self] { screen.sendTimerEvents() }

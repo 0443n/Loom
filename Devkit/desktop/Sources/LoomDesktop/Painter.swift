@@ -124,6 +124,8 @@ final class Painter {
     var selection: TextSelection?
     var textDrag: TextDrag?
     var selectionInk: ((Element) -> Ink?)?
+    var mountEmoji: (([InlineEmoji.Item], Element, CGPoint, Ink?) -> (() -> [InlineEmoji.Picture?])?)?
+    private var shownEmoji: InlineEmoji?
     var found: [ObjectIdentifier: [FoundMark]] = [:]
     var reorder: Reorder?
     private var liftedCanvas: Canvas?
@@ -1869,16 +1871,20 @@ final class Painter {
         #endif
         if let hosted = type.hosted(e) {
             let placed = HostedText.Placed(hosted: hosted, origin: HostedText.origin(of: hosted.size, e, in: inner), view: view)
-            return c.cut(to: placed.cut) { c in
+            let cut = placed.cut
+            c.cut(to: cut) { c in
                 drawSelection(e, c)
                 draw(hosted, e, look, c, at: placed.origin, visible)
             }
+            return c.cut(to: LoomTextOutset.emojiCut(cut, of: e)) { drawEmoji(of: placed, e, $0) }
         }
         let s = e.style, text = look.text(e, type, width: inner.width, ink: s.counter.isEmpty ? state(of: e)?.tint : nil, isGone: drawsGone), content = text.content, block = text.block
         let dy = max(0, Double((inner.height - block.size.height) / 2).rounded())
         let y = Double(inner.minY) + dy, x = Double(inner.minX)
         let placed = Typesetter.Placed(content: content, block: block, align: s.textAlign, width: Double(inner.width), origin: CGPoint(x: x, y: y), view: s.counter.isEmpty ? view : nil)
         if selection != nil { c.cut(to: placed.cut) { drawSelection(e, $0) } }
+        shownEmoji = emoji(in: placed, of: e)
+        defer { shownEmoji = nil }
         if let path = look.path {
             let run = look.pathText ?? TextAlongPath()
             look.pathText = run
@@ -1945,7 +1951,15 @@ final class Painter {
     private static let capHeight = 0.7
 
     func draw(_ placed: Typesetter.Placed, _ e: Element, _ c: Canvas, lines: Range<Int>? = nil, roll: (digits: TextRoll, progress: Double)? = nil) {
-        c.cut(to: roll == nil ? placed.cut : nil) { paint(placed, e, $0, lines: lines, roll: roll) }
+        let cut = roll == nil ? placed.cut : nil
+        c.cut(to: cut) { paint(placed, e, $0, lines: lines, roll: roll) }
+        guard mountEmoji != nil else { return }
+        let pictures = shownEmoji?.block === placed.block ? shownEmoji?.pictures : nil
+        c.cut(to: LoomTextOutset.emojiCut(cut, of: e)) { c in
+            drawAttachments(placed, on: c) { name, mark, c, rect in
+                if mark.isEmoji { draw(pictures?[mark.start], named: name, of: e, c, rect) }
+            }
+        }
     }
 
     private func paint(_ placed: Typesetter.Placed, _ e: Element, _ c: Canvas, lines: Range<Int>?, roll: (digits: TextRoll, progress: Double)?) {
@@ -1961,7 +1975,8 @@ final class Painter {
             drawText(block, c, x: Double(x), y: Double(y), width: placed.width, align: placed.align, tint: placed.content.tint, lines: lines)
         }
         dust(e, c, placed)
-        drawAttachments(placed, on: c) { name, c, rect in
+        drawAttachments(placed, on: c) { name, mark, c, rect in
+            if mark.isEmoji, mountEmoji != nil { return }
             let face = face(e, name)
             if isFixture, art == nil, images.art(face.name) == nil { return }
             image(e, face, c, rect, Radii())
@@ -1972,20 +1987,18 @@ final class Painter {
         let placed = Typesetter.Placed(content: placed.content, block: placed.block, align: placed.align, width: placed.width, origin: origin)
         c.backgrounds(of: placed)
         drawText(placed.block, c, x: Double(origin.x), y: Double(origin.y), width: placed.width, align: placed.align, tint: placed.content.tint)
-        drawAttachments(placed, on: c) { name, c, rect in
+        drawAttachments(placed, on: c) { name, _, c, rect in
             guard !name.isEmpty, rect.width > 0, rect.height > 0 else { return }
             draw(name, c, rect, Radii(), mode: "fit", current: current, tint: images.takesInk(name) ? current : nil)
         }
     }
 
-    private func drawAttachments(_ placed: Typesetter.Placed, on c: Canvas, picture: (String, Canvas, CGRect) -> Void) {
-        let block = placed.block, x = placed.origin.x, y = placed.origin.y
-        block.forEachImageRect(placed.content.marks, origin: { line in
-            CGPoint(x: block.lead(line, width: placed.width, align: placed.align), y: 0)
-        }) { name, rect, mark in
-            if mark.isEmoji { return picture(name, c.forInlineImage(mark), rect.offsetBy(dx: x, dy: y)) }
+    private func drawAttachments(_ placed: Typesetter.Placed, on c: Canvas, picture: (String, Mark, Canvas, CGRect) -> Void) {
+        let x = placed.origin.x, y = placed.origin.y
+        placed.forEachImage(placed.content.marks) { name, rect, mark in
+            if mark.isEmoji { return picture(name, mark, c.forInlineImage(mark), rect.offsetBy(dx: x, dy: y)) }
             let height: Double = mark.height ?? min(rect.width, rect.height * 1.25)
-            picture(name, c.forInlineImage(mark), CGRect(x: x + rect.minX, y: y + rect.midY - height / 2, width: rect.width, height: height))
+            picture(name, mark, c.forInlineImage(mark), CGRect(x: x + rect.minX, y: y + rect.midY - height / 2, width: rect.width, height: height))
         }
     }
 

@@ -346,6 +346,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var images: LoomImageSource? {
         didSet {
             guard images !== oldValue else { return }
+            mountedEmoji = [:]
             imageSourceChanged = true
             needsLayout = true
         }
@@ -373,6 +374,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         case indexed([ObjectIdentifier: Int])
     }
     private var hostedLayerLookup = HostedLayerLookup.unused
+    var mountedEmoji: [ObjectIdentifier: LoomMountedEmoji] = [:]
+    var emojiTurn = 0
     weak var documentLayer: SimpleLayer?
     private(set) var slots: LoomNativeSlotRegistry?
     private var mountedHierarchy = (0, 0)
@@ -646,6 +649,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     private func applyTheme(previous: LoomTheme) {
+        if previous.identity != theme.identity { mountedEmoji = [:] }
         surface.wear(theme)
         dropRenderedText()
         syncThemeSources(themeChanged: previous.identity != theme.identity || previous.isDark != theme.isDark)
@@ -884,6 +888,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         attachPlugins()
         rebuildSlots()
         unmountHostedLayers()
+        mountedEmoji = [:]
         if playbackActive { runtime.activateSources() }
         if committed { updateNow() }
     }

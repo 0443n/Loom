@@ -513,6 +513,15 @@ extension Screen: LoomViewSurface {
             return sequence(first: view as LoomHostView, next: \.superview).dropFirst().lazy.compactMap { ($0 as? LoomView)?.surface as? Screen }.first { $0.parent === self.parent }
         }
         images.host = { [weak self] name, size in self?.hostingView.flatMap { DesktopStage.holding($0)?.picture(name, size, of: $0) } }
+        painter.mountEmoji = { [weak self] items, element, origin, ink in
+            guard let view = self?.hostingView else { return nil }
+            let emoji = view.mountEmoji(items, of: element, at: origin, tint: ink.map { LoomColor(red: $0.r, green: $0.g, blue: $0.b, alpha: $0.a) })
+            return { [weak view, weak emoji] in
+                guard let view, let emoji else { return [] }
+                view.keepEmoji(emoji)
+                return DesktopStage.pictures(of: emoji)
+            }
+        }
         emitted = { [weak self, weak view] name, arguments in
             guard let self, let view else { return false }
             view.loomRuntime(self.runtime, emitted: name, args: arguments)
@@ -662,6 +671,17 @@ final class DesktopStage: LoomWindowSystem {
         }
 
         deinit { loom_image_close(id) }
+    }
+
+    fileprivate static func pictures(of emoji: LoomMountedEmoji) -> [InlineEmoji.Picture?] {
+        emoji.pictures.enumerated().map { index, shown in
+            guard let shown else { return nil }
+            guard let image = shown.image else { return InlineEmoji.Picture(id: 0, frame: shown.frame) }
+            let picture = emoji.drawn[index] as? Picture ?? Picture()
+            emoji.drawn[index] = picture
+            picture.show(image)
+            return InlineEmoji.Picture(id: picture.id, frame: shown.frame)
+        }
     }
 
     private struct Asked: Hashable {
