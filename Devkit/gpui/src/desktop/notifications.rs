@@ -1,4 +1,4 @@
-use super::activation::{self, Alerts};
+use super::{activation::{self, Alerts}, bus};
 use safer_ffi::prelude::*;
 use std::{
     collections::HashMap,
@@ -196,7 +196,7 @@ fn call<B: serde::Serialize + zbus::zvariant::DynamicType>(n: &mut Notifications
 
 #[ffi_export]
 pub fn loom_notifications_connect(event: extern "C" fn(u32, u32, u32, char_p::Raw)) -> bool {
-    lock().is_none() && Connection::session().and_then(|connection| connect(connection, event)).is_ok()
+    lock().is_none() && bus::session().and_then(|connection| connect(connection, event)).is_ok()
 }
 
 #[ffi_export]
