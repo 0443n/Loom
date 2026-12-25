@@ -119,7 +119,7 @@ final class TextLayout {
             if size.width > 0, room ?? .infinity > size.width { wider.append((line.characterRange, inset, room)) }
         }
         size.width = breaker.size(size.width, width: width, keeping: wider)
-        let string = text.string, utf8 = Array(string.utf8), isHardEnd = utf8.last == 0x0A
+        let string = text.string, utf8 = Array(string.utf8), isHardEnd = string.last?.isNewline == true
         let utf16Count = string.utf16.count
         let isASCII = utf8.count == utf16Count
         var utf16ToUtf8: [Int] = []
