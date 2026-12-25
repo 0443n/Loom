@@ -81,6 +81,10 @@ final class KeyTests: XCTestCase {
         """)
         let names = [("f", "search"), ("r", "cmdR"), ("t", "cmdT"), ("j", "j"), ("c", "c")] + (0...9).map { ("\($0)", "cmd\($0)") }
         for (name, documented) in names { XCTAssertEqual(try press(name, modifiers: 18), ["got \(documented) ctrl false"]) }
+        for (index, sign) in #"',-./;=[\]`"#.map(String.init).enumerated() {
+            XCTAssertEqual(Screen.keys.firstIndex(of: sign), 50 + index)
+            XCTAssertEqual(try press(sign, modifiers: 18) + press(sign, modifiers: 19), [])
+        }
         XCTAssertEqual(try press("f", modifiers: 19), ["got f shift+ctrl false"])
         XCTAssertEqual(try press("1", modifiers: 50), ["got cmd1 ctrl true"])
         for modifiers: UInt32 in [0, 1, 4, 22, 26] { XCTAssertEqual(try press("f", modifiers: modifiers), []) }

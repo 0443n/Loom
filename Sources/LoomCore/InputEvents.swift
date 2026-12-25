@@ -102,6 +102,8 @@ public enum LoomKeyNames {
         return codes
     }()
 
+    public static let signs = codes.keys.filter { $0.count == 1 && $0.allSatisfy { !$0.isLetter && !$0.isNumber } }.sorted()
+
     public static func code(of name: String) -> UInt16? { codes[name] }
     public static func digit(_ keyCode: UInt16) -> Int? { digits[keyCode] }
 

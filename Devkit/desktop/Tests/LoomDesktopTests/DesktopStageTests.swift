@@ -1371,6 +1371,37 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertTrue(navigation.controller === root)
     }
 
+    func testAShortcutWithASignReachesTheWindowOnceAndLeavesTheFieldAlone() throws {
+        let page = Page("Signs", try LoomCompiler.compile("""
+        state name = "ab"
+        state keys = []
+        on key(name) { keys = keys + [name] }
+        on fieldKey(name) { keys = keys + [name] }
+        TextField("Name", text: $name).frame(width: 200, height: 30).id("field")
+        """), context(.standard))
+        page.document.routesKeys = true
+        try start(page)
+        var heard: [String] = []
+        for sign in LoomKeyNames.signs {
+            window.router.setKey(try XCTUnwrap(LoomKeyNames.code(of: sign)), with: self, priority: .modal) { event in
+                heard.append(sign + (event.eventModifiers.contains(.shift) ? " shift" : "") + (event.isARepeat ? " again" : ""))
+                return .invoked
+            }
+        }
+        for focuses in [false, true] {
+            if focuses { XCTAssertTrue(page.document.focusField(id: "field")) }
+            settle()
+            XCTAssertEqual(stage.screen.editing, focuses)
+            for sign in LoomKeyNames.signs {
+                for modifiers: UInt32 in [18, 19, 50] { key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: sign))), modifiers) }
+                XCTAssertEqual(heard, [sign, sign + " shift", sign + " again"])
+                heard = []
+            }
+        }
+        XCTAssertEqual(page.document.runtime.value(of: "name"), "ab")
+        XCTAssertEqual(page.document.runtime.value(of: "keys"), .list([]))
+    }
+
     func testEscapeAndASwipeGoBackAndAShortSwipeDoesNot() throws {
         let root = try startList()
         try click("first", in: root.document)

@@ -574,11 +574,11 @@ impl Drop for Screen {
     }
 }
 
-const NAMED: [&str; 56] = [
+const NAMED: [&str; 62] = [
     "enter", "backspace", "delete", "left", "right", "up", "down", "home", "end", "tab", "escape", "pageup", "pagedown", "a",
     "c", "x", "z", "space", "b", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "w",
-    "y", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "menu", ",", "/",
-    "-", "=", "\\", "f11",
+    "y", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "menu",
+    "'", ",", "-", ".", "/", ";", "=", "[", "\\", "]", "`", "f11",
 ];
 
 fn letter_shortcut(modifiers: Modifiers) -> bool {
@@ -593,9 +593,10 @@ fn code(key: &str, modifiers: Modifiers) -> Option<u32> {
         13..17 => letter_shortcut(modifiers),
         17 => !modifiers.alt && !field::active(),
         49 => true,
-        55 => modifiers == Modifiers::none(),
+        61 => modifiers == Modifiers::none(),
         39..49 if cfg!(target_os = "macos") && modifiers.control => true,
         _ if alt_gr(modifiers) => modifiers.number_of_modifiers() == 2 && matches!(key.as_bytes(), [b'1'..=b'9' | b'-']),
+        50.. if cfg!(target_os = "macos") && !matches!(key, "," | "/" | "-" | "=" | "\\") => false,
         _ => letter_shortcut(modifiers),
     };
     sent.then_some(at as u32)
@@ -612,7 +613,7 @@ fn typed(event: &KeyDownEvent) -> Option<&str> {
     (types && !text.is_empty()).then_some(text)
 }
 
-fn canonical(stroke: &Keystroke) -> (&str, Modifiers) {
+fn canonical(stroke: &Keystroke, shift_held: bool, shifted: impl Fn(&str) -> String) -> (&str, Modifiers) {
     let (control, shift) = (Modifiers::control(), Modifiers::shift());
     match stroke.key.as_str() {
         _ if cfg!(target_os = "macos") => (&stroke.key, stroke.modifiers),
@@ -624,6 +625,10 @@ fn canonical(stroke: &Keystroke) -> (&str, Modifiers) {
         "insert" if stroke.modifiers == shift => ("v", control),
         "delete" if stroke.modifiers == shift && field::active() => ("x", control),
         "f10" if stroke.modifiers == shift => ("menu", Modifiers::none()),
+        key if shift_held && !stroke.modifiers.shift && letter_shortcut(stroke.modifiers) && key.chars().count() == 1 && !NAMED.contains(&key) => {
+            NAMED[50..61].iter().copied().find(|base| shifted(base) == key)
+                .map_or((key, stroke.modifiers), |base| (base, Modifiers { shift: true, ..stroke.modifiers }))
+        }
         key => (key, stroke.modifiers),
     }
 }
@@ -644,7 +649,10 @@ impl Render for Screen {
                     cx.stop_propagation();
                     return settle(window, cx);
                 }
-                let (key, modifiers) = canonical(&event.keystroke);
+                let (key, modifiers) = canonical(&event.keystroke, window.modifiers().shift, |base| {
+                    let stroke = Keystroke { key: base.into(), key_char: None, modifiers: Modifiers::control_shift() };
+                    cx.keyboard_mapper().map_key_equivalent(stroke, false).inner().key.clone()
+                });
                 let is_character = event.prefer_character_input;
                 if !is_character && key == "v" && letter_shortcut(modifiers) {
                     paste(cx);
@@ -2201,8 +2209,39 @@ mod tests {
             received(&["ctrl-alt-1", "ctrl-alt-2", "ctrl-alt-3", "ctrl-alt-4", "ctrl-alt-5", "ctrl-alt-6", "ctrl-alt-7", "ctrl-alt-8", "ctrl-alt-9", "ctrl-alt--"]),
             ["1", "2", "3", "4", "5", "6", "7", "8", "9", "-"].map(|key| [Received::Key(key, 22)])
         );
-        assert!(received(&["f", "shift-f", "1", "alt-f", "ctrl-alt-f", "ctrl-alt-0", "ctrl-alt-=", "ctrl-alt-shift-2", "ctrl-."]).iter().all(Vec::is_empty));
+        assert!(received(&["f", "shift-f", "1", "alt-f", "ctrl-alt-f", "ctrl-alt-0", "ctrl-alt-=", "ctrl-alt-shift-2", "ctrl-alt-."]).iter().all(Vec::is_empty));
         assert!(NAMED.iter().enumerate().all(|(at, name)| NAMED.iter().position(|n| n == name) == Some(at)));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn control_signs_reach_the_screen_once() {
+        let (control, both) = (Modifiers::control(), Modifiers::control_shift());
+        for (base, with_shift, stroke, key, modifiers) in [
+            ("/", "?", "ctrl-?", "/", both),
+            ("-", "?", "ctrl-?", "-", both),
+            ("'", "\"", "ctrl-\"", "'", both),
+            ("`", "~", "ctrl-~", "`", both),
+            ("7", "/", "ctrl-/", "/", control),
+            ("'", "4", "ctrl-4", "4", control),
+            (",", ";", "ctrl-;", ";", control),
+            ("/", "?", "ctrl-!", "!", control),
+        ] {
+            let stroke = Keystroke::parse(stroke).unwrap();
+            let layout = |key: &str| if key == base { with_shift.to_owned() } else { key.to_owned() };
+            assert_eq!(canonical(&stroke, true, layout), (key, modifiers));
+            assert_eq!(canonical(&stroke, false, layout), (stroke.key.as_str(), control));
+        }
+        assert_eq!(NAMED[50..61].concat(), "',-./;=[\\]`");
+        let signs = ["ctrl-\\", "ctrl-/", "ctrl-shift-[", "ctrl-shift-="];
+        let sent = |held: u32| [("\\", 18), ("/", 18), ("[", 19), ("=", 19)].map(|(key, modifiers)| [Received::Key(key, modifiers | held)]);
+        assert_eq!(received(&signs), sent(0));
+        assert_eq!(pressed(&signs, true), sent(32));
+        assert!(received(&["/", "shift-?", "alt-/", "ctrl-alt-["]).iter().all(Vec::is_empty));
+        field::loom_host_field(1, c"a".into(), false, 1, 1, u32::MAX, u32::MAX, 0., 0., 1., 16.);
+        assert_eq!(received(&signs), sent(0));
+        assert!(received(&["/", "shift-?", "ctrl-alt-["]).iter().all(Vec::is_empty));
+        field::reset();
     }
 
     #[test]
@@ -2534,6 +2573,8 @@ mod tests {
             cx.update_window(handle.into(), |_, window, cx| window.dispatch_event(gpui::PlatformInput::KeyDown(event), cx)).unwrap();
             TYPED.take()
         };
+        assert_eq!(press("/", Some("/"), Modifiers::default()), [(0, 0)]);
+        assert_eq!(press("/", Some("?"), Modifiers::shift()), [(0, 0)]);
         assert_eq!(press("d", Some("d"), Modifiers::default()), [(0, 0)]);
         assert_eq!(press("d", Some("D"), Modifiers::shift()), [(0, 0)]);
         assert!(press("d", Some("d"), Modifiers::control()).is_empty());
