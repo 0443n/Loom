@@ -76,6 +76,7 @@ public class LoomSearchField {
     private func makeEditor() -> Editor {
         let view = LoomView(document: LoomPlans.search, context: LoomUIContext(theme: .light, localize: { $0 }, nativeControls: [.textField]), trust: .app, rendersInitially: false)
         view.backgroundToken = "clear"
+        view.textFieldInset = 3
         view.onUpdate = { [weak self] _ in self?.textChanged() }
         view.onHostFieldCommand = { [weak self] in self?.takes($0) ?? false }
         return Editor(view)
