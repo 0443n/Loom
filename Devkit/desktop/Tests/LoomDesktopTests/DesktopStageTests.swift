@@ -3657,6 +3657,18 @@ final class DesktopStageTests: XCTestCase {
         func play(finished: @escaping () -> Void) {}
     }
 
+    func testTabsThatDoNotFitKeepAHorizontalSwipe() throws {
+        let source = "Segments(titles: [\"Posts\", \"Media\", \"Files\", \"Links\", \"Voice\", \"Music\", \"Groups\"], selected: 0, fit: true).id(\"tabs\")"
+        for (width, owns) in [(CGFloat(200), true), (900, false)] {
+            let view = LoomView(document: try LoomCompiler.compile(source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 10, y: 20, width: width, height: 40), trust: .app)
+            try show(view)
+            let tabs = view.rect(of: try XCTUnwrap(view.element(id: "tabs")))
+            func holds(_ y: CGFloat) -> Bool { view.ownsHorizontalSwipe(atWindowPoint: view.convert(CGPoint(x: tabs.midX, y: y), to: nil), edgeZone: { _ in 0 }) }
+            XCTAssertEqual(holds(tabs.midY), owns)
+            XCTAssertFalse(holds(tabs.maxY + 1))
+        }
+    }
+
     func testAnEffectOfTheHostIsDrawnOverItsDocument() throws {
         let source = """
         import effects

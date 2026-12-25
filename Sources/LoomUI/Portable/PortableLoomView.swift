@@ -75,6 +75,7 @@ public protocol LoomViewSurface: AnyObject {
     func shownOpacity(of element: Element) -> Double
     func textLink(at point: CGPoint) -> (element: Element, target: String)?
     func segmentFrames(of element: Element) -> [CGRect]
+    func scrollsTitles(_ element: Element) -> Bool
     func pinRows(of source: LoomViewSurface?)
     func holdRowPins()
     func releaseRowPins(duration: Double, timing: LoomTiming)
@@ -232,6 +233,7 @@ public extension LoomViewSurface {
     var secretTexts: [String: String] { [:] }
     func setSecretText(_ text: String?, for name: String) {}
     func segmentFrames(of element: Element) -> [CGRect] { [] }
+    func scrollsTitles(_ element: Element) -> Bool { false }
     func report(to view: LoomRuntimeDelegate) { session.runtime.delegate = view }
     func completed(_ libraries: LoomLibraries) -> LoomLibraries { libraries }
     var holdsSwipedRow: Bool { false }
