@@ -1590,6 +1590,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             endPaging()
             closeWindowOverlays()
             releaseOutsideGlass(animated: false)
+            clearTextSelection()
+            surface.closeSwipedRow()
         }
         syncHostedLayers()
         followsKeyWindow()
