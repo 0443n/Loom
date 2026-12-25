@@ -230,6 +230,7 @@ public struct LoomLayerAnimation<Value: LoomAnimatable> {
     public var fillsAfter = false
     public var removes = true
     public var completion: ((Bool) -> Void)?
+    public var live: ((Double) -> Value?)?
     private var hasPlayableCurve = true
 
     public init(_ keyPath: String, values: [Value], begin: Double, duration: Double, sample: @escaping (Double) -> Sample? = { _ in nil }) {
@@ -253,7 +254,7 @@ public struct LoomLayerAnimation<Value: LoomAnimatable> {
 
     public func hasEnded(at now: Double) -> Bool { !repeats && speed > 0 && now >= end.nextDown.nextDown }
 
-    public func isRunning(at now: Double) -> Bool { speed > 0 && values.count > 1 && now >= begin && !hasEnded(at: now) }
+    public func isRunning(at now: Double) -> Bool { speed > 0 && (values.count > 1 || live != nil) && now >= begin && !hasEnded(at: now) }
 
     public func nextEvent(after now: Double) -> Double? {
         if now < begin { return begin }
@@ -263,6 +264,7 @@ public struct LoomLayerAnimation<Value: LoomAnimatable> {
 
     public func value(at now: Double) -> Value? {
         if hasEnded(at: now) { return fillsAfter ? values.last : nil }
+        if let live { return now < begin ? nil : live(now) }
         guard let first = values.first else { return nil }
         if now < begin { return fillsBefore ? first : nil }
         guard duration > 0 else { return nil }

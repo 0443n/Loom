@@ -399,6 +399,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         weak var view: LoomHostView?
         let levels: [Double]
     }
+    private var keyframeStarts = LoomKeyframeStarts()
+    private var followsKeyframes = false
     var controlTimelines: [ObjectIdentifier: LoomControlTimeline] = [:]
     var controlTimelineStop: (() -> Void)?
     public var allowsHitTest: ((CGPoint) -> Bool)?
@@ -1143,6 +1145,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         released[ObjectIdentifier(element)] = Released(element: element, view: host.hostView)
         mounted.removeAll { $0 === element }
         host.hostView?.viewport = nil
+        host.hostView?.stopFollowing()
         return host.hostView
     }
 
@@ -1159,10 +1162,11 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         guard committed, surface.session.lastUpdate > 0, slots != nil || hostedLayers != nil else { return }
         mountedHierarchy = hierarchy
         let hasLayers = hostedLayers != nil, filter = hostedLayerFilter, hasSlots = slots != nil
+        let hasKeyframes = hasSlots && runtime.document.uses(.keyframes)
         var live = mounted
         var count = 0
         let kinds = hasSlots ? nativeKinds : []
-        var layers: [Element] = [], layered: Set<ObjectIdentifier>?
+        var layers: [Element] = [], layered: Set<ObjectIdentifier>?, keyframed: [Element] = []
         layers.reserveCapacity(mountedLayers.count)
         func takesLayer(_ element: Element) -> Bool { layered?.contains(ObjectIdentifier(element)) ?? (hasLayers && filter?(element) ?? true) }
         func take(_ element: Element) {
@@ -1173,6 +1177,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         }
         func visit(_ element: Element) {
             guard !element.style.hidden else { return }
+            if hasKeyframes, element.style.hasKeyframes { keyframed.append(element) }
             if element.kind == .media {
                 if takesLayer(element) { layers.append(element) } else if hasSlots { take(element) }
             } else if kinds.contains(element.kind) {
@@ -1191,6 +1196,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         }
         if count < live.count { live.removeLast(live.count - count) }
         if let slots { playSlots(live, in: slots) }
+        keyframeStarts.keep(keyframed, samples: trust != .untrusted)
+        followKeyframes()
         stackHostedViews()
         if hasLayers { syncHostedPlayback() } else { syncNativePlayback() }
     }
@@ -1284,6 +1291,22 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         }
     }
 
+    private func followKeyframes() {
+        guard let slots else { return }
+        let now = LoomHostMotion.now()
+        if isShown { keyframeStarts.begin(at: now, within: .of(trust)) }
+        let follows = !reducesControlMotion && keyframeStarts.isPlaying(at: now)
+        guard follows || followsKeyframes else { return }
+        followsKeyframes = follows
+        for element in mounted {
+            guard let control = slots.control(of: element), let view = nativeView(for: element) else { continue }
+            let inStrips = slots.clipsToScrollViewport(element), isOwn = view.superview === self
+            let followed = follows && isOwn ? LoomFollowedKeyframes(of: element, in: keyframeStarts, at: now, moves: control.followsAncestorMotion, fades: control.followsAncestorOpacity, poses: LoomStillPoses.self,
+                                                           clips: { $0.kind == .scroll || HostedClipPlan.clip(of: $0, viewports: inStrips) != nil }) : nil
+            if let followed, let layer = view.layer { followed.play(on: layer) } else { view.stopFollowing() }
+        }
+    }
+
     func stackHostedViews() {
         if nativesFollowPaintOrder { stackHostedViews(of: runtime.root, in: self) }
         for route in presentationRoutes.values {
@@ -1319,6 +1342,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     func resetOpacity(of view: LoomHostView) {
+        view.stopFollowing()
         guard followedOpacity.removeValue(forKey: ObjectIdentifier(view))?.view === view else { return }
         view.alphaValue = 1
     }
@@ -1356,6 +1380,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             clipSlot(element)
         }
         moveHostedLayers()
+        followKeyframes()
         if hostedLayers != nil { syncHostedPlayback() } else { syncNativePlayback() }
     }
 
@@ -1485,7 +1510,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         syncThemeSources()
-        if window != nil { updateIfPending() } else {
+        if window != nil {
+            updateIfPending()
+            followKeyframes()
+        } else {
             endPaging()
             closeWindowOverlays()
             releaseOutsideGlass(animated: false)

@@ -78,6 +78,8 @@ public struct LoomKeyframeClock {
         total = k.repeatCount == .infinity ? .infinity : cycle * Double(max(1, k.repeatCount))
     }
 
+    package var end: Double { start - offset + total }
+
     public func elapsed(at now: Double) -> Double { now - start + offset }
 
     public func progress(at now: Double) -> Double? {
