@@ -67,44 +67,46 @@ public struct LoomDeveloperCommand {
             let usage = Self.usage(program)
             return Result(ok: true, message: usage, payload: ["usage": usage])
         }
+        let tail = Array(input.dropFirst())
+        if let outcome = try LoomPortableCommandLine.runShared(
+            command,
+            arguments: tail,
+            host: .current,
+            command: program,
+            currentDirectory: currentDirectory,
+            theme: { LoomDeveloperTools.themeVocabulary(root: $0.root, profile: $0.profile) },
+            contractHost: LoomContractTests.makeHost
+        ) {
+            return Result(ok: outcome.ok, message: outcome.message, payload: outcome.payload)
+        }
         let optionsByCommand: [String: Set<String>] = [
-            "task": ["--tokens", "--element", "--variants"], "contract-test": [], "previews": [], "ast": ["--output", "--profile", "--library"], "record": ["--step", "--scenario", "--width", "--element", "--anonymize"], "graph": ["--limit", "--offset"], "budget": ["--scenario", "--profile", "--library"], "bench": ["--runs", "--fixture", "--snapshots", "--output", "--library", "--profile", "--trust"], "validate": ["--inset", "--scenario", "--width", "--profile", "--library"], "query": ["--tokens", "--scenario", "--width", "--profile", "--library"], "diff": ["--points", "--color"], "new": [], "check": ["--library", "--profile", "--trust"], "test": ["--filter", "--scenario", "--library", "--profile", "--trust"],
-            "shot": ["--scenario", "--all", "--library", "--profile", "--trust"], "tree": ["--element", "--question", "--tokens", "--width", "--scenario", "--library", "--profile", "--trust"], "profile": ["--scenario", "--library", "--profile", "--trust", "--top"],
-            "run": ["--scenario", "--journal", "--library", "--profile", "--trust"], "find": [], "docs": []
+            "task": ["--tokens", "--element", "--variants"],
+            "previews": [],
+            "record": ["--step", "--scenario", "--width", "--element", "--anonymize"],
+            "budget": ["--scenario", "--profile", "--prelude", "--library"],
+            "bench": ["--runs", "--fixture", "--snapshots", "--output", "--library", "--profile", "--prelude", "--trust"],
+            "validate": ["--inset", "--scenario", "--width", "--profile", "--prelude", "--library"],
+            "query": ["--tokens", "--scenario", "--width", "--profile", "--prelude", "--library"],
+            "test": ["--filter", "--scenario", "--library", "--profile", "--prelude", "--trust"],
+            "shot": ["--scenario", "--all", "--library", "--profile", "--prelude", "--trust"],
+            "tree": ["--element", "--question", "--tokens", "--width", "--scenario", "--library", "--profile", "--prelude", "--trust"],
+            "profile": ["--scenario", "--library", "--profile", "--prelude", "--trust", "--top"],
+            "run": ["--scenario", "--journal", "--library", "--profile", "--prelude", "--trust"],
         ]
         guard let allowed = optionsByCommand[command] else { throw LoomToolError("unknown command \(command). Run \(program) help.") }
-        var positionals: [String] = []
-        var values: [String: String] = [:]
-        var libraryPaths: [String] = []
-        var dark = false
-        var rightToLeft = false
-        var args = input.dropFirst()
-        while let arg = args.popFirst() {
-            if arg == "--dark", command == "shot" { dark = true; continue }
-            if arg == "--rtl", command == "shot" { rightToLeft = true; continue }
-            if arg == "--repo" || allowed.contains(arg) {
-                guard values[arg] == nil, let value = args.popFirst(), !value.hasPrefix("--") else {
-                    throw LoomToolError("\(arg) requires one value")
-                }
-                if arg == "--library" {
-                    libraryPaths.append(value)
-                } else {
-                    values[arg] = value
-                }
-            } else if arg.hasPrefix("-") {
-                throw LoomToolError("unknown option \(arg) for \(program) \(command)")
-            } else {
-                positionals.append(arg)
-            }
-        }
-        let root = values["--repo"].map(local) ?? repository()
-        let libraries = try libraryPaths.map { try LoomLibraryManifest.load(local($0)) }
-        let profile = try values["--profile"].map { try LoomHostProfileFile.load(local($0)).with(tooling: LoomHostProfile.current.tooling) } ?? .current
-        let trust = try values["--trust"].map { name in
-            guard let trust = LoomTrust.allCases.first(where: { $0.name == name }) else { throw LoomToolError("--trust takes untrusted, user or app") }
-            return trust
-        } ?? .app
-        lazy var tools = LoomDeveloperTools(root: root, libraries: libraries, profile: profile, trust: trust)
+        let parsed = try LoomPortableCommandLine.parseSubcommand(
+            command,
+            arguments: tail,
+            allowed: allowed.union(["--repo"]),
+            flags: command == "shot" ? ["--dark", "--rtl"] : [],
+            command: program
+        )
+        let env = try LoomPortableCommandLine.resolveEnvironment(parsed, host: .current, currentDirectory: currentDirectory)
+        let positionals = parsed.positionals
+        let values = parsed.values
+        let dark = parsed.flags.contains("--dark")
+        let rightToLeft = parsed.flags.contains("--rtl")
+        lazy var tools = LoomDeveloperTools(root: env.root, libraries: env.libraries, profile: env.profile, trust: env.trust)
         let scenario = values["--scenario"]
         func number(_ name: String) throws -> Double? {
             try values[name].map { value in
@@ -125,22 +127,9 @@ public struct LoomDeveloperCommand {
             guard count.contains(positionals.count) else { throw LoomToolError("wrong number of arguments for \(program) \(command). Run \(program) help.") }
         }
         func screen(_ value: String) throws -> URL {
-            let path = local(value)
-            if FileManager.default.fileExists(atPath: path.path) { return path }
-            if let root, let file = LoomDirectoryHost.repositoryScreens(root: root)[value] { return file }
-            throw LoomToolError("screen or path not found: \(value)")
+            try LoomPortableCheck.resolveScreen(value, root: env.root, currentDirectory: currentDirectory)
         }
         switch command {
-        case "new":
-            try require(1...2)
-            let paths = try LoomScaffold.create(kind: positionals[0], path: positionals.count == 2 ? positionals[1] : nil, in: currentDirectory)
-            let folder = paths[0].deletingLastPathComponent()
-            let shown = folder.standardizedFileURL.path == currentDirectory.path ? paths.map(\.lastPathComponent) : paths.map(\.path)
-            return result("Created \(shown.joined(separator: ", "))", ["files": paths.map(\.path)])
-        case "check":
-            try require(0...1)
-            let path = try positionals.first.map(screen)
-            return try runCheck(path, root: root, tools: tools)
         case "test":
             try require(1...1)
             let report = try tools.test(screen(positionals[0]), filter: values["--filter"], scenario: scenario)
@@ -155,11 +144,6 @@ public struct LoomDeveloperCommand {
             let output = local(positionals[1])
             let report = try tools.shotSummary(screen(positionals[0]), scenario: scenario, dark: dark, rightToLeft: rightToLeft, to: output)
             return result("Rendered \(output.path) (\(report.width)×\(report.height), scenario \(report.scenario), theme \(report.theme))", report.dictionary)
-        case "contract-test":
-            try require(0...1)
-            let selected = profile.previewContracts.filter { positionals.isEmpty || $0.key == positionals.first }
-            let report = try LoomContractTests.run(selected, prelude: profile.prelude ?? "", reference: profile.referencePrelude?())
-            return result(String(decoding: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), as: UTF8.self), report, ok: report["passed"] as? Bool == true)
         case "previews":
             try require(3...3)
             let key = positionals[0]
@@ -168,7 +152,7 @@ public struct LoomDeveloperCommand {
             let output = local(positionals[2])
             guard output.pathExtension == "png" else { throw LoomToolError("Use a PNG destination") }
             let report = try tools.previews(component == nil ? screen(key) : nil, component: component, variants: variants, output: output)
-            return result(String(decoding: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), as: UTF8.self), report)
+            return result(LoomPortableCommandLine.jsonString(report), report)
         case "task":
             try require(3...3)
             guard let attempts = Int(positionals[2]), let tokens = Int(values["--tokens"] ?? "4000") else { throw LoomToolError("Expected numeric budgets") }
@@ -187,34 +171,20 @@ public struct LoomDeveloperCommand {
             var night = LoomScenario()
             night.theme = "dark"
             let themes = [("light", context.theme), ("dark", tools.context(for: night).theme)]
-            let host = LoomDirectoryHost(bundled: { [id: file] }, overrides: scratch, renderDirectory: scratch, prelude: profile.prelude,
+            let host = LoomDirectoryHost(bundled: { [id: file] }, overrides: scratch, renderDirectory: scratch, prelude: env.profile.prelude,
                                          context: { context }, themes: { themes }, grantsAppAccess: true)
             let report = LoomAgentTools(host: host).call("loom_task", args)
             let success = ["satisfied", "success"].contains(report["stop"] as? String ?? "")
-            return result(String(decoding: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), as: UTF8.self), report, ok: success)
-        case "ast":
-            try require(2...2)
-            let file = try screen(positionals[0])
-            let edits = try JSONDecoder().decode([[String: String]].self, from: Data(positionals[1].utf8))
-            let edited = try LoomPortableAST.edit(file: file, edits: edits, output: values["--output"].map(local)) {
-                try tools.compile($0, source: $1)
-            }
-            return result(edited.diff, ["diff": edited.diff, "source": edited.source])
+            return result(LoomPortableCommandLine.jsonString(report), report, ok: success)
         case "record":
             try require(1...1)
             guard let anonymize = Bool(values["--anonymize"] ?? "false") else { throw LoomToolError("--anonymize takes true or false") }
             let report = try tools.record(screen(positionals[0]), scenario: scenario, width: number("--width"), step: integer("--step") ?? -1, element: values["--element"], anonymize: anonymize)
-            return result(String(decoding: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), as: UTF8.self), report)
-        case "graph":
-            try require(1...1)
-            guard let limit = Int(values["--limit"] ?? "80") else { throw LoomToolError("--limit takes an integer") }
-            guard let offset = Int(values["--offset"] ?? "0") else { throw LoomToolError("--offset takes an integer") }
-            let graph = try tools.graph(positionals[0], limit: limit, offset: offset)
-            return result(String(decoding: try JSONSerialization.data(withJSONObject: graph, options: [.sortedKeys]), as: UTF8.self), graph)
+            return result(LoomPortableCommandLine.jsonString(report), report)
         case "budget":
             try require(1...1)
             let report = try tools.budget(screen(positionals[0]), scenario: scenario)
-            return result(String(decoding: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), as: UTF8.self), report, ok: report["passed"] as? Bool == true)
+            return result(LoomPortableCommandLine.jsonString(report), report, ok: report["passed"] as? Bool == true)
         case "bench":
             guard !positionals.isEmpty, let runs = Int(values["--runs"] ?? "5"), runs > 0 else { throw LoomToolError("bench takes screens or folders and a positive --runs") }
             let screens = try positionals.flatMap { name -> [(file: URL, scenario: String?)] in
@@ -234,25 +204,17 @@ public struct LoomDeveloperCommand {
         case "validate":
             try require(1...1)
             let issues = try tools.validateLayout(screen(positionals[0]), scenario: scenario, width: number("--width"), inset: number("--inset") ?? 0)
-            return result(String(decoding: try JSONSerialization.data(withJSONObject: issues, options: [.sortedKeys]), as: UTF8.self), ["findings": issues])
+            return result(LoomPortableCommandLine.jsonString(issues), ["findings": issues])
         case "query":
             try require(2...2)
             let rows = try tools.tree(screen(positionals[0]), scenario: scenario, width: number("--width"), analysis: true)
             let payload = try LoomElementIndex(rows).query(positionals[1], tokens: integer("--tokens") ?? 2000)
-            return result(String(decoding: try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]), as: UTF8.self), payload)
-        case "diff":
-            try require(2...2)
-            guard let points = Double(values["--points"] ?? "0"), points.isFinite, points >= 0 else {
-                throw LoomToolError("--points takes a finite nonnegative number")
-            }
-            guard let color = Int(values["--color"] ?? "0"), color >= 0 else { throw LoomToolError("--color takes a nonnegative integer") }
-            let changes = try LoomPortableDiff.compare(before: local(positionals[0]), after: local(positionals[1]), points: points, color: color)
-            return result(String(decoding: try JSONSerialization.data(withJSONObject: changes, options: [.sortedKeys]), as: UTF8.self), ["changes": changes])
+            return result(LoomPortableCommandLine.jsonString(payload), payload)
         case "tree":
             try require(1...1)
             let elements = try tools.tree(screen(positionals[0]), scenario: scenario, element: values["--element"], question: values["--question"], tokens: integer("--tokens"), width: number("--width"))
             if values["--question"] != nil {
-                return result(String(decoding: try JSONSerialization.data(withJSONObject: elements, options: [.sortedKeys]), as: UTF8.self), ["elements": elements])
+                return result(LoomPortableCommandLine.jsonString(elements), ["elements": elements])
             }
             return result(LoomDeveloperTools.describeTree(elements), ["elements": elements])
         case "profile":
@@ -271,20 +233,6 @@ public struct LoomDeveloperCommand {
             let errors = journal.entries.filter { $0.kind == "error" }.map { entry in entry.value?.asString ?? entry.name }
             let message = (["Recorded \(journal.entries.count) entries in \(output.path)"] + errors.prefix(8)).joined(separator: "\n")
             return result(message, ["journal": output.path, "entries": journal.entries.count, "errors": errors])
-        case "find":
-            guard !positionals.isEmpty, let root else { throw LoomToolError("\(program) find requires visible text and a repository") }
-            return try runFind(positionals.joined(separator: " "), at: root, tools: tools)
-        case "docs":
-            let cliText = root.flatMap(cliDocs)
-            let topics = LoomDocs.topics + (cliText == nil ? [] : ["cli"])
-            guard !positionals.isEmpty else { return result(topics.joined(separator: "\n"), ["topics": topics]) }
-            let topic = positionals.joined(separator: " ")
-            if LoomDocs.repositoryRoot == nil, let root { LoomDocs.repositoryRoot = root }
-            let whole = LoomDocs.text(topic) ?? (topic == "prelude" ? LoomAgentTools.noPreludeText : nil)
-            let found = whole.map { LoomDocs.bounded(topic, $0) } ?? LoomDocs.lookup(topic)
-            let text = topic == "cli" ? cliText : found
-            guard let text else { throw LoomToolError("unknown docs topic \(topic). Available: \(topics.joined(separator: ", "))") }
-            return result(text, ["topic": topic, "text": text])
         default:
             throw LoomToolError("unknown command \(command)")
         }
@@ -299,33 +247,6 @@ public struct LoomDeveloperCommand {
 
     private func local(_ path: String) -> URL {
         URL(fileURLWithPath: path, relativeTo: currentDirectory).standardizedFileURL
-    }
-
-    private func cliDocs(in root: URL) -> String? {
-        for path in LoomHostProfile.current.tooling.cliGuidePaths {
-            if let text = try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) {
-                return text
-            }
-        }
-        return nil
-    }
-
-    private func repository() -> URL? {
-        LoomHostProfile.current.tooling.repositoryRoot(from: currentDirectory)
-    }
-
-    private func runCheck(_ path: URL?, root: URL?, tools: LoomDeveloperTools) throws -> Result {
-        let report = try LoomPortableCheck.check(
-            path: path,
-            root: root,
-            currentDirectory: currentDirectory,
-            profile: tools.profile,
-            registry: tools.registry,
-            trust: tools.trust,
-            strings: tools.strings,
-            theme: tools.themeVocabulary
-        )
-        return Result(ok: report.ok, message: report.message, payload: report.payload)
     }
 
     private func runShotAll(_ file: URL, folder: URL, rightToLeft: Bool, tools: LoomDeveloperTools) throws -> Result {
@@ -358,13 +279,5 @@ public struct LoomDeveloperCommand {
         return Result(ok: true,
                       message: "Rendered \(written.count) shots into \(folder.path):\n" + written.map { "  " + ($0 as NSString).lastPathComponent }.joined(separator: "\n"),
                       payload: ["png": written])
-    }
-
-    private func runFind(_ query: String, at root: URL, tools: LoomDeveloperTools) throws -> Result {
-        let matches = try LoomPortableFind.find(query, at: root, strings: tools.strings, hostSources: tools.profile.tooling.hostSourceDirectories)
-        let lines = matches.map(\.formattedText)
-        return Result(ok: !matches.isEmpty,
-                      message: lines.isEmpty ? "No localization matches" : lines.joined(separator: "\n"),
-                      payload: ["matches": matches.map(\.dictionary)])
     }
 }

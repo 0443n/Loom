@@ -73,6 +73,11 @@ public final class LoomDeveloperTools {
         themes.isEmpty && profile.name == LoomHostProfile.engine.name ? Self.standaloneTheme : nil
     }
 
+    static func themeVocabulary(root: URL?, profile: LoomHostProfile) -> LoomThemeVocabulary? {
+        let themes = root.flatMap { root in profile.tooling.themeDirectory.map { LoomTheme.importThemes(from: root.appendingPathComponent($0)) } } ?? []
+        return themes.isEmpty && profile.name == LoomHostProfile.engine.name ? Self.standaloneTheme : nil
+    }
+
     func compileFixtureScreen(_ file: URL, source text: String? = nil, registry: LoomLibraries) throws -> Document {
         try LoomTestReport.compileFixture(file, source: text) { try compile(file, source: $0, registry: registry) }
     }

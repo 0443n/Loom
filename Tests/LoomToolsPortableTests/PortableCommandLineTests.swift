@@ -576,4 +576,64 @@ final class PortableCommandLineTests: XCTestCase {
         XCTAssertEqual(customGuide.exitCode, 0, customGuide.stderr)
         XCTAssertTrue(customGuide.stdout.contains("Always show the currency."))
     }
+
+    func testDocsCliGuideAndLibraryManifestWorkInPortableCLI() throws {
+        let repo = try makeDirectory()
+        let guide = repo.appendingPathComponent("docs/tools")
+        try FileManager.default.createDirectory(at: guide, withIntermediateDirectories: true)
+        try "# Shared CLI Guide\n".write(to: guide.appendingPathComponent("cli.md"), atomically: true, encoding: .utf8)
+
+        let list = LoomPortableCommandLine.run(["loomc", "docs", "--repo", repo.path], currentDirectory: repo)
+        XCTAssertEqual(list.exitCode, 0, list.stderr)
+        XCTAssertTrue(list.stdout.contains("cli"), list.stdout)
+
+        let listJSON = try json(["docs", "--repo", repo.path, "--json"], exitCode: 0, in: repo)
+        XCTAssertEqual((listJSON["topics"] as? [String])?.contains("cli"), true)
+
+        let cliPlain = LoomPortableCommandLine.run(["loomc", "docs", "cli", "--repo", repo.path], currentDirectory: repo)
+        XCTAssertEqual(cliPlain.exitCode, 0, cliPlain.stderr)
+        XCTAssertEqual(cliPlain.stdout, "# Shared CLI Guide\n")
+
+        let cliJSON = try json(["docs", "cli", "--repo", repo.path, "--json"], exitCode: 0, in: repo)
+        XCTAssertEqual(cliJSON["topic"] as? String, "cli")
+        XCTAssertEqual(cliJSON["text"] as? String, "# Shared CLI Guide\n")
+
+        let manifest = """
+        {"name":"cart","summary":"Cart actions.","functions":[
+          {"name":"cart.checkout","parameters":[],"optional":0,"kind":"action","access":"public","summary":"Checks out."}
+        ]}
+        """
+        try manifest.write(to: repo.appendingPathComponent("cart.json"), atomically: true, encoding: .utf8)
+        var pages = ""
+        for part in 1...8 where !pages.contains("cart.checkout") {
+            let args = part == 1 ? ["loomc", "docs", "libraries", "--library", "cart.json"] : ["loomc", "docs", "libraries", "\(part)", "--library", "cart.json"]
+            let page = LoomPortableCommandLine.run(args, currentDirectory: repo)
+            if page.exitCode == 0 { pages += page.stdout }
+        }
+        XCTAssertTrue(pages.contains("cart.checkout"))
+
+        var registryBuilds = 0
+        let lazyHost = LoomHostProfile(name: "Lazy", prelude: { nil }, libraries: {
+            registryBuilds += 1
+            return .standard
+        })
+        XCTAssertEqual(LoomPortableCommandLine.run(["loomc", "docs", "--repo", repo.path], host: lazyHost, currentDirectory: repo).exitCode, 0)
+        XCTAssertEqual(registryBuilds, 0)
+    }
+
+    func testParseSubcommandHandlesFlagsRepeatableAndValidation() throws {
+        let parsed = try LoomPortableCommandLine.parseSubcommand(
+            "shot",
+            arguments: ["card.loom", "--dark", "--library", "a.json", "--library", "b.json", "--rtl", "out.png", "--json"],
+            allowed: ["--library", "--scenario"],
+            flags: ["--dark", "--rtl"],
+            command: "loomc"
+        )
+        XCTAssertTrue(parsed.wantsJSON)
+        XCTAssertEqual(parsed.positionals, ["card.loom", "out.png"])
+        XCTAssertEqual(parsed.libraries, ["a.json", "b.json"])
+        XCTAssertEqual(parsed.flags, ["--dark", "--rtl"])
+        XCTAssertThrowsError(try LoomPortableCommandLine.parseSubcommand("shot", arguments: ["--scenario", "a", "--scenario", "b"], allowed: ["--scenario"], command: "loomc"))
+        XCTAssertThrowsError(try LoomPortableCommandLine.parseSubcommand("shot", arguments: ["--bogus"], allowed: ["--scenario"], command: "loomc"))
+    }
 }

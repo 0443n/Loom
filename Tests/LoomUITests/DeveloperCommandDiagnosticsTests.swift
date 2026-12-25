@@ -398,4 +398,63 @@ final class DeveloperCommandDiagnosticsTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("missing/deeper/orders.loom").path))
         XCTAssertTrue(cli.run(["new", "screen", "plain"]).message.hasPrefix("Created plain.loom, plain.test.loom"))
     }
+
+    func testDeveloperCommandSharesPreludeContractsAndProfileDocsWithPortableCLI() throws {
+        let folder = try workspace()
+        try write("prelude.loom", "component Chip(title) { Text(title).id(\"chip\") }\n", to: folder)
+        try write("card.loom", "VStack { Chip(title: \"Ready\").id(\"card\") }\n", to: folder)
+        let cli = LoomDeveloperCommand(currentDirectory: folder)
+
+        XCTAssertFalse(cli.run(["check", "card.loom"]).ok)
+        let checked = cli.run(["check", "card.loom", "--prelude", "prelude.loom"])
+        XCTAssertTrue(checked.ok, checked.message)
+
+        let edited = cli.run(["ast", "card.loom", #"[{"op":"addModifier","element":"card","value":"padding(6)"}]"#, "--prelude", "prelude.loom"])
+        XCTAssertTrue(edited.ok, edited.message)
+        XCTAssertTrue((edited.payload["source"] as? String)?.contains(".padding(6)") == true)
+
+        let screens = folder.appendingPathComponent("packages/App/Sources/App/Loom")
+        try FileManager.default.createDirectory(at: screens, withIntermediateDirectories: true)
+        try write("home.loom", "VStack { Chip(title: \"Home\") }\n", to: screens)
+        let graph = cli.run(["graph", "Chip", "--repo", folder.path, "--prelude", "prelude.loom"])
+        XCTAssertTrue(graph.ok, graph.message)
+        XCTAssertEqual((graph.payload["users"] as? [[String: Any]])?.compactMap { $0["screen"] as? String }, ["home"])
+
+        let catalog = #"""
+        {"Action":{"family":"test","version":1,"summary":"","parameters":["h = 32"],"sample":"","variants":["h: 48"],
+         "ids":["press"],"roles":["button"],"events":{"open":[0]},"sizes":{"press":{"height":"h"}}}}
+        """#
+        let skin = #"component Action(h = 32) { Text("Open").frame(height: h).id("press").accessibility(role: "button").onTap { emit("open") } }"#
+        try write("contracts.json", catalog, to: folder)
+        try write("skin.loom", skin, to: folder)
+        let passed = cli.run(["contract-test", "Action", "--contracts", "contracts.json", "--prelude", "skin.loom"])
+        XCTAssertTrue(passed.ok, passed.message)
+        XCTAssertEqual(passed.payload["checked"] as? Int, 1)
+        let unknown = cli.run(["contract-test", "Missing", "--contracts", "contracts.json", "--prelude", "skin.loom"])
+        XCTAssertFalse(unknown.ok)
+        XCTAssertTrue(unknown.message.contains("Unknown component Missing"), unknown.message)
+
+        let profile = LoomHostProfile(
+            name: "ChipHost",
+            prelude: { "component Chip(title) { Text(title).id(\"chip\") }\n" },
+            preludeDocs: { "# Chip prelude\n\nUse `Chip(title)` for labels.\n" },
+            libraries: { .standard }
+        )
+        let profileDir = folder.appendingPathComponent("chip-profile")
+        try LoomHostProfileFile.write(profile, to: profileDir)
+        let docsPrelude = cli.run(["docs", "prelude", "--profile", profileDir.path, "--json"])
+        XCTAssertTrue(docsPrelude.ok, docsPrelude.message)
+        XCTAssertTrue((docsPrelude.payload["text"] as? String)?.contains("Chip(title)") == true)
+        var referenceText = ""
+        for part in 1...8 where !referenceText.contains("Chip(") {
+            let args = part == 1 ? ["docs", "reference", "--prelude", "prelude.loom", "--json"] : ["docs", "reference", "\(part)", "--prelude", "prelude.loom", "--json"]
+            let page = cli.run(args)
+            if page.ok, let text = page.payload["text"] as? String { referenceText += text }
+        }
+        XCTAssertTrue(referenceText.contains("Chip("))
+
+        let badNew = cli.run(["new"])
+        XCTAssertFalse(badNew.ok)
+        XCTAssertTrue(badNew.message.contains("wrong number of arguments"), badNew.message)
+    }
 }

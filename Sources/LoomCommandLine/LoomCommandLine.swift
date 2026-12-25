@@ -137,19 +137,16 @@ public struct LoomCommandLine {
         switch args[1] {
         case "docs":
             _ = applyPreludeOptions()
-            LoomDocs.repositoryRoot = repositoryRoot()
             let directoryHost = makeHost()
-            let words = docsWords
-            let topic = words.isEmpty ? nil : words.joined(separator: " ")
-            let result = LoomAgentTools(host: directoryHost).call("loom_docs", topic.map { ["topic": $0] } ?? [:])
-            if let text = result["text"] as? String {
-                print(text)
-            } else if let error = result["error"] as? String {
-                FileHandle.standardError.write(Data((error + "\n").utf8))
-            } else {
-                print("topics: \(LoomDocs.topics.joined(separator: ", "))")
-            }
-            exit(result["ok"] as? Bool == true ? 0 : 1)
+            let topic = docsWords.isEmpty ? nil : docsWords.joined(separator: " ")
+            LoomPortableCommandLine.exitWith(LoomPortableCommandLine.lookupDocs(
+                topic: topic,
+                profile: host.profile,
+                repositoryRoot: repositoryRoot(),
+                components: directoryHost.components(),
+                vocabulary: directoryHost.vocabulary,
+                libraries: directoryHost.libraries
+            ))
         case "tools":
             print(LoomAgentTools.schemas)
             exit(0)
@@ -167,10 +164,7 @@ public struct LoomCommandLine {
                 FileHandle.standardError.write(usage.data(using: .utf8)!)
                 exit(2)
             }
-            let result = LoomPortableCommandLine.exportProfile(to: args[2], profile: host.profile)
-            if !result.stderr.isEmpty { FileHandle.standardError.write(Data(result.stderr.utf8)) }
-            if !result.stdout.isEmpty { FileHandle.standardOutput.write(Data(result.stdout.utf8)) }
-            exit(result.exitCode)
+            LoomPortableCommandLine.exitWith(LoomPortableCommandLine.exportProfile(to: args[2], profile: host.profile))
         case "fuzz":
             let executable = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
             let result = LoomFuzzCommand.runFuzz(
@@ -196,9 +190,6 @@ public struct LoomCommandLine {
 
         let usesPrelude = applyPreludeOptions()
         let theme = repositoryRoot() == nil && host.profile.name == LoomHostProfile.engine.name ? LoomDeveloperTools.standaloneTheme : nil
-        let result = LoomPortableCommandLine.compileDocument(args: args, profile: host.profile, usesPrelude: usesPrelude, theme: theme)
-        if !result.stderr.isEmpty { FileHandle.standardError.write(Data(result.stderr.utf8)) }
-        if !result.stdout.isEmpty { FileHandle.standardOutput.write(Data(result.stdout.utf8)) }
-        exit(result.exitCode)
+        LoomPortableCommandLine.exitWith(LoomPortableCommandLine.compileDocument(args: args, profile: host.profile, usesPrelude: usesPrelude, theme: theme))
     }
 }
