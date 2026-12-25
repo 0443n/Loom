@@ -4329,7 +4329,7 @@ final class DesktopStageTests: XCTestCase {
         let stops: [(name: String, stop: () -> Void)] = [
             ("trackpad", { self.stage.screen.scroll(middle, dx: 0, dy: -30, precise: true) }),
             ("wheel", { self.stage.screen.scroll(middle, dx: 0, dy: 1, precise: false) }),
-            ("key", { self.stage.screen.key("pagedown", modifiers: 0) }),
+            ("key", { self.stage.screen.key("down", modifiers: 0) }),
             ("scroll bar", { self.stage.screen.down(edge, button: 0, clicks: 1, modifiers: 0); self.stage.screen.up(edge, button: 0, clicks: 1, modifiers: 0) })
         ]
         for (name, stop) in stops {
