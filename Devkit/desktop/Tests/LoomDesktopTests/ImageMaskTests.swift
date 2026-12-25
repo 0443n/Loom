@@ -1,5 +1,6 @@
 @testable import LoomDesktop
 @testable import LoomRenderer
+import LoomCompiler
 import LoomCore
 import XCTest
 #if LOOM_PORTABLE
@@ -89,6 +90,31 @@ final class ImageMaskTests: XCTestCase {
                     XCTAssertTrue(solid.rgb(x, 55) == reference)
                     let pixel = grouped.rgb(x, 55)
                     XCTAssertTrue(abs(pixel.r - reference.r) <= 1 && abs(pixel.g - reference.g) <= 1 && abs(pixel.b - reference.b) <= 1)
+                }
+            }
+        }
+    }
+
+    func testThePartsOfASlicedPictureMeetWithoutALine() throws {
+        var theme = LoomTheme.light
+        let bitmap = try XCTUnwrap(LoomPixelImage.made(width: 20, height: 20, bytesPerRow: 80, pixels: [UInt8](repeating: 255, count: 1600)))
+        theme.images = { $0 == "theme:Plain" ? bitmap : nil }
+        let images = try Images(icons: nil, media: nil), type = Typesetter(palette: try Palette(file: nil, name: "Day"), images: images), size = CGSize(width: 60, height: 60)
+        images.wear(theme)
+        func filled(_ view: String, _ scale: Double) throws -> Int {
+            let session = LoomLayoutSession(document: try LoomCompiler.compile("ZStack { \(view) }.fillWidth().fillHeight()"), measurer: type), root = session.layout(in: size)
+            let painter = Painter(type: type, images: images, document: session.runtime.document)
+            let sheet = PictureSheet().draw(size, scale: scale, with: painter) { painter.draw(root, painter.look(root), $0, Area(CGRect(origin: .zero, size: size))) }
+            guard case let .drawn(_, _, texels) = sheet else { return 0 }
+            return texels.filter { $0 == SIMD4(repeating: 255) }.count
+        }
+        let fill = "Rect().fill(\"#ffffff\").frame(width: 40, height: 40)"
+        for (start, end) in [("Image(\"theme:Plain\").tint(\"#ffffff\").contentMode(\"", "\").frame(width: 40, height: 40)"), (fill + ".mask(image: \"theme:Plain\", slice: \"", "\")"), ("ZStack { \(fill) }.mask(image: \"theme:Plain\", slice: \"", "\")")] {
+            for scale in [1, 1.25, 1.5, 1.75, 2] {
+                for place in ["", ".offset(x: 0.2, y: 0.2)"] {
+                    let whole = try filled(start + "stretch" + end + place, scale)
+                    XCTAssertGreaterThan(whole, 1500)
+                    XCTAssertEqual(try filled(start + "slice 3 4 2 5" + end + place, scale), whole, "\(start) \(scale) \(place)")
                 }
             }
         }

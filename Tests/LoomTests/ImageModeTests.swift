@@ -46,6 +46,34 @@ final class ImageModeTests: XCTestCase {
         XCTAssertEqual(parts[4].picture.height, 20 * 34 / 14, accuracy: 1e-9)
     }
 
+    func testOrdinaryImagesNeverAskForPixelAlignment() {
+        let frame = CGRect(x: 0.25, y: 0.5, width: 41, height: 23), size = CGSize(width: 20, height: 10)
+        for mode in [LoomImagePlacement.fit, .fill, .stretch, .center] {
+            let parts = mode.parts(of: size, in: frame) { point in
+                XCTFail("Unexpected adjustment for \(mode)")
+                return point
+            }
+            XCTAssertEqual(parts.map(\.target), [frame])
+            XCTAssertEqual(parts.map(\.picture), [mode.rect(of: size, in: frame)])
+        }
+    }
+
+    func testOnlyTheInnerEdgesOfASlicedPictureAreSnapped() {
+        let frame = CGRect(x: 0.25, y: 0.25, width: 50, height: 50)
+        func targets(_ insets: Insets) -> [CGRect] {
+            LoomImagePlacement.slice(insets).parts(of: CGSize(width: 20, height: 20), in: frame) { CGPoint(x: $0.x.rounded(), y: $0.y.rounded()) }.map(\.target)
+        }
+        XCTAssertEqual(targets(Insets(top: 3, bottom: 3)), [CGRect(x: 0.25, y: 0.25, width: 50, height: 2.75), CGRect(x: 0.25, y: 3, width: 50, height: 44), CGRect(x: 0.25, y: 47, width: 50, height: 3.25)])
+        XCTAssertEqual(targets(Insets(leading: 3, trailing: 3)), [CGRect(x: 0.25, y: 0.25, width: 2.75, height: 50), CGRect(x: 3, y: 0.25, width: 44, height: 50), CGRect(x: 47, y: 0.25, width: 3.25, height: 50)])
+    }
+
+    func testAThinCornerStaysInsideAFrameBetweenPixels() {
+        let frame = CGRect(x: 0.4, y: 0.4, width: 30.2, height: 30.2)
+        let parts = LoomImagePlacement.slice(Insets(top: 0.05, leading: 0.05, bottom: 0.05, trailing: 0.05)).parts(of: CGSize(width: 20, height: 20), in: frame) { CGPoint(x: $0.x.rounded(), y: $0.y.rounded()) }
+        XCTAssertFalse(parts.isEmpty)
+        for part in parts { XCTAssertTrue(frame.contains(part.target), "\(part.target)") }
+    }
+
     func testPartsWithoutRoomAreLeftOut() {
         func targets(_ insets: Insets, _ size: CGSize, _ frame: CGRect) -> [CGRect] { LoomImagePlacement.nine(insets).parts(of: size, in: frame).map(\.target) }
         let wide = CGRect(x: 0, y: 0, width: 12, height: 8), size = CGSize(width: 6, height: 8)

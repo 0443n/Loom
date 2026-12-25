@@ -56,12 +56,14 @@ public enum LoomImagePlacement: Equatable {
         return LoomContentsOverflow.placed(size, gravity: self == .fit ? .aspect : self == .center ? .center : .fill, in: frame)
     }
 
-    public func parts(of size: CGSize, in frame: CGRect) -> [(target: CGRect, picture: CGRect)] {
+    public func parts(of size: CGSize, in frame: CGRect, snapped: (CGPoint) -> CGPoint = { $0 }) -> [(target: CGRect, picture: CGRect)] {
         guard size.width > 0, size.height > 0, let insets else { return [(frame, rect(of: size, in: frame))] }
         let left = min(insets.leading, size.width), right = min(insets.trailing, size.width - left)
         let top = min(insets.top, size.height), bottom = min(insets.bottom, size.height - top)
         let sx = [0, left, size.width - right, size.width], sy = [0, top, size.height - bottom, size.height]
-        let dx = [frame.minX, frame.minX + left, frame.maxX - right, frame.maxX], dy = [frame.minY, frame.minY + top, frame.maxY - bottom, frame.maxY]
+        let near = snapped(CGPoint(x: frame.minX + left, y: frame.minY + top)), far = snapped(CGPoint(x: frame.maxX - right, y: frame.maxY - bottom))
+        let dx = [frame.minX, left > 0 ? max(frame.minX, near.x) : frame.minX, right > 0 ? min(frame.maxX, far.x) : frame.maxX, frame.maxX]
+        let dy = [frame.minY, top > 0 ? max(frame.minY, near.y) : frame.minY, bottom > 0 ? min(frame.maxY, far.y) : frame.maxY, frame.maxY]
         var parts: [(target: CGRect, picture: CGRect)] = []
         for row in 0..<3 {
             for column in 0..<3 {

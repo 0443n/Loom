@@ -91,6 +91,12 @@ extension Canvas {
         return [area.left, area.top, area.right, area.bottom].allSatisfy { abs($0 * scale - ($0 * scale).rounded()) < 0.01 }
     }
 
+    func snapped(_ point: CGPoint) -> CGPoint {
+        guard t.isStraight, let back = t.inverse else { return point }
+        let spot = t.apply(Double(point.x), Double(point.y)), (x, y) = back.apply((spot.x * scale).rounded() / scale, (spot.y * scale).rounded() / scale)
+        return CGPoint(x: x, y: y)
+    }
+
     var descended: Canvas {
         guard isBetween else { return self }
         var canvas = self
