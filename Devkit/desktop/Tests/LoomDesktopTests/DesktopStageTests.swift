@@ -1010,6 +1010,203 @@ final class DesktopStageTests: XCTestCase {
         }
     }
 
+    private func fieldView(_ source: String, keys: [String] = []) throws -> LoomView {
+        prepareDesktopText()
+        let libraries = LoomLibraries.standard.merged(with: LoomLibraries())
+        libraries.declare(LoomLibrary(name: "ui", summary: "", functions: [LoomFunction("pass", [], kind: .action, access: .app, summary: "")]))
+        libraries.implementAction("ui.pass") { _, call in (call.origin as? LoomView)?.passEvent() }
+        let document = try LoomCompiler.compile("import ui\n" + source, libraries: libraries)
+        let view = LoomView(document: document, context: context(libraries), frame: CGRect(origin: .zero, size: size), trust: .app)
+        try show(view)
+        XCTAssertTrue(view.focusField(id: "field"))
+        settle()
+        XCTAssertTrue(stage.screen.editing)
+        for key in keys {
+            let code = try XCTUnwrap(LoomKeyNames.code(of: key))
+            let name = key == "tab" ? key : try XCTUnwrap(LoomKeyNames.navigation(code))
+            LoomView.windowBridge.setKeyHandler(window, view, code, .modal, nil) { [weak view] event in
+                guard let view else { return .rejected }
+                if view.fieldKey(name, send: name == "return") { return .invoked }
+                return view.handleTaking("key", [.string(name), LoomView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)]) ? .invoked : .rejected
+            }
+        }
+        return view
+    }
+
+    private func pressFieldKey(_ name: String, _ modifiers: UInt32 = 0) throws {
+        key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: name))), modifiers)
+    }
+
+    func testWindowKeysReachTheScreenWithAFocusedField() throws {
+        let keys = ["down", "up", "tab", "enter", "pageup", "pagedown", "home", "end", "left", "right"]
+        let view = try fieldView("""
+        state query = ""
+        on key(name, modifiers, repeated) { emit("got", name, repeated) }
+        TextField(text: $query).id("field").frame(width: 200, height: 40).onTap { emit("submit") }
+        """, keys: keys)
+        var heard: [String] = []
+        view.onEmit = { name, args in heard.append((args.first?.text ?? name) + (args.last == .bool(true) ? "*" : "")) }
+        stage.screen.type("ab")
+        for key in keys { try pressFieldKey(key) }
+        view.routesKeys = false
+        draw()
+        try pressFieldKey("down", 32)
+        XCTAssertEqual(heard, ["down", "up", "tab", "return", "pageUp", "pageDown", "home", "end", "left", "right", "down*"])
+        XCTAssertEqual(view.focusedFieldId, "field")
+        XCTAssertEqual(view.runtime.value(of: "query"), .string("ab"))
+    }
+
+    func testWindowKeysPassedByBothHandlersEditOnlyOnce() throws {
+        let view = try fieldView("""
+        state query = ""
+        on fieldKey(name, id, send) { emit("field", name); if name != "up" { ui.pass() } }
+        on key(name) { emit("got", name); if name != "down" { ui.pass() } }
+        VStack {
+            TextField(text: $query).id("field").frame(width: 200, height: 40).onTap { emit("submit") }
+            TextField("Next").id("next").frame(width: 200, height: 40)
+        }
+        """, keys: ["up", "down", "backspace", "enter", "tab"])
+        var heard: [String] = []
+        view.onEmit = { name, args in heard.append(([name] + args.map(\.text)).joined(separator: " ")) }
+        stage.screen.type("ab")
+        for key in ["up", "down", "backspace", "enter", "tab"] { try pressFieldKey(key) }
+        XCTAssertEqual(heard, ["field up", "field down", "got down", "field delete", "got delete", "field return", "got return", "submit", "field tab", "got tab"])
+        XCTAssertEqual(view.runtime.value(of: "query"), .string("a"))
+        XCTAssertEqual(view.focusedFieldId, "next")
+    }
+
+    private func composingSearch() throws -> LoomView {
+        let view = try fieldView("""
+        state query = ""
+        on key(name, modifiers, repeated) { emit("got", name, repeated) }
+        SearchField("Find", text: $query).id("field").frame(width: 200, height: 40)
+        """, keys: ["down"])
+        let screen = try XCTUnwrap(view.surface as? Screen)
+        let field = try XCTUnwrap(screen.painter.field)
+        screen.edit(1, session: field.session, range: nil, text: "に", selected: nil)
+        XCTAssertNotNil(field.edit.marked)
+        return view
+    }
+
+    func testHeldDownStaysWithTheFieldAfterComposition() throws {
+        let view = try composingSearch()
+        var heard: [String] = []
+        view.onEmit = { name, _ in heard.append(name) }
+        try pressFieldKey("down")
+        for _ in 0 ..< 3 { try pressFieldKey("down", 32) }
+        keyUp("down")
+        XCTAssertEqual(heard, [])
+        XCTAssertEqual(view.focusedFieldId, "field")
+    }
+
+    func testDownReachesTheScreenAgainAfterRelease() throws {
+        let view = try composingSearch()
+        var heard: [[Value]] = []
+        view.onEmit = { _, args in heard.append(args) }
+        try pressFieldKey("down")
+        keyUp("down")
+        try pressFieldKey("down")
+        try pressFieldKey("down", 32)
+        keyUp("down")
+        XCTAssertEqual(heard, [[.string("down"), .bool(false)], [.string("down"), .bool(true)]])
+    }
+
+    func testWindowKeysLeaveMarkedTextAndMenusToTheField() throws {
+        let view = try fieldView("""
+        on key(name) { emit("got", name) }
+        TextField("Name").id("field").frame(width: 200, height: 40)
+        """, keys: ["down", "enter"])
+        var heard: [String] = []
+        view.onEmit = { name, args in heard.append(args.first?.text ?? name) }
+        let screen = try XCTUnwrap(view.surface as? Screen)
+        let field = try XCTUnwrap(screen.painter.field)
+        screen.edit(1, session: field.session, range: nil, text: "に", selected: nil)
+        XCTAssertNotNil(field.edit.marked)
+        try pressFieldKey("down")
+        XCTAssertEqual(heard, [])
+        screen.edit(2, session: field.session, range: nil, text: "", selected: nil)
+        let rect = view.rect(of: try XCTUnwrap(view.element(id: "field")))
+        for kind: UInt32 in 1...2 { mouse(kind, Float(rect.midX), Float(rect.midY), 1, 1, 0) }
+        XCTAssertTrue(stage.screen.showsMenu)
+        try pressFieldKey("down")
+        XCTAssertEqual(heard, [])
+        try pressFieldKey("escape")
+        XCTAssertFalse(stage.screen.showsMenu)
+        try pressFieldKey("enter")
+        XCTAssertEqual(heard, ["return"])
+    }
+
+    func testWindowKeysWithoutAHandlerStayInTheFocusedView() throws {
+        let view = try fieldView("""
+        state text = ""
+        state code = "12"
+        on key(name) { emit("got", name) }
+        VStack {
+            TextField(text: $text).lineLimit(4).id("field").frame(width: 200, height: 100).onTap { emit("submit") }
+            CodeField(count: 4, code: $code).id("code")
+        }
+        """)
+        var heard: [String] = []
+        view.onEmit = { name, _ in heard.append(name) }
+        let screen = try XCTUnwrap(view.surface as? Screen)
+        let field = try XCTUnwrap(screen.painter.field)
+        for shortcuts in [false, true] {
+            view.routesShortcutKeys = shortcuts
+            draw()
+            XCTAssertTrue(screen.routesKeys)
+            stage.screen.type("abc")
+            for key in ["home", "right", "delete", "end", "left", "backspace"] { try pressFieldKey(key) }
+            XCTAssertEqual(field.edit.text, "c")
+            try pressFieldKey("end")
+            try pressFieldKey("enter", 1)
+            stage.screen.type("d")
+            try pressFieldKey("up")
+            XCTAssertEqual(field.edit.caret, 1)
+            try pressFieldKey("down")
+            XCTAssertEqual(field.edit.caret, 3)
+            try pressFieldKey("enter")
+            try pressFieldKey("a", 18)
+            try pressFieldKey("backspace")
+        }
+        XCTAssertEqual(heard, ["submit", "submit"])
+        let pane = Pane(frame: CGRect(x: 0, y: 400, width: 100, height: 50))
+        window.root.addSubview(pane)
+        settle()
+        try pressFieldKey("tab")
+        XCTAssertTrue(pane.steps.isEmpty)
+        XCTAssertEqual(view.focusedFieldId, "code")
+        let beep = Screen.beep
+        defer { Screen.beep = beep }
+        var beeps = 0
+        Screen.beep = { beeps += 1 }
+        try pressFieldKey("up")
+        try pressFieldKey("down")
+        XCTAssertEqual(beeps, 2)
+        XCTAssertEqual(view.runtime.value(of: "code"), .string("12"))
+        XCTAssertEqual(heard, ["submit", "submit"])
+    }
+
+    func testWindowKeysDeclinedByTheAppReachTheFieldHandler() throws {
+        let view = try fieldView("""
+        on fieldKey(name, id) { emit("field", name, id) }
+        on key(name) { emit("got", name) }
+        TextField("Name").id("field").frame(width: 200, height: 40)
+        """)
+        var heard: [String] = []
+        view.onEmit = { name, args in heard.append(([name] + args.map(\.text)).joined(separator: " ")) }
+        LoomView.windowBridge.setKeyHandler(window, view, 125, .modal, nil) { _ in
+            heard.append("window")
+            return .rejected
+        }
+        for shortcuts in [false, true] {
+            view.routesShortcutKeys = shortcuts
+            draw()
+            try pressFieldKey("down")
+            try pressFieldKey("l", 18)
+        }
+        XCTAssertEqual(heard, ["window", "field down field", "window", "field down field", "field l field"])
+    }
+
     func testEveryKeyReachesTheHandlersOfTheWindowWithItsModifiers() throws {
         _ = try startList()
         var seen: [String] = []

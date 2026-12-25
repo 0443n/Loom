@@ -3760,18 +3760,16 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return handles("key") && offers("key", [.string(name), Self.modifiers(modifiers), .bool(modifiers & 32 != 0)])
     }
 
-    private func documentTakes(_ name: String, typedInto e: Element, modifiers: UInt32) -> Bool? {
-        guard name != "space", let key = name == "tab" ? name : Self.documented[name], documentID(e, "fieldKey") != nil else { return nil }
+    private func documentTakes(_ name: String, typedInto e: Element, modifiers: UInt32, window: (() -> Bool)?) -> Bool? {
+        if let window {
+            let outer = passed
+            defer { passed = outer }
+            passed = false
+            if window() { return true }
+            if passed { return false }
+        }
+        guard let key = Self.fieldKey(name), documentID(e, "fieldKey") != nil else { return nil }
         return offersKey(key, in: e, send: name == "enter" && (modifiers & 5 == 0 || modifiers & 16 != 0), modifiers: modifiers)
-    }
-
-    private var keyboardChild: Screen? {
-        guard painter.field == nil, painter.timeEntry == nil, focused == nil else { return nil }
-        return keyScreen?() ?? nested.values.first(where: \.holdsKeyboard) ?? hoveredChild
-    }
-
-    public var keepsShortcuts: Bool {
-        showsMenu || painter.field?.edit.marked != nil || nested.values.contains(where: \.keepsShortcuts)
     }
 
     public func takesShortcut(_ name: String, modifiers: UInt32) -> Bool {
@@ -3861,7 +3859,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return routesKeys && runtime.handle("key", [.string(name), Self.modifiers(modifiers), .bool(modifiers & 32 != 0)]) && !passed
     }
 
-    public func key(_ name: String, modifiers: UInt32) {
+    public func key(_ name: String, modifiers: UInt32, window: (() -> Bool)? = nil) {
         hideTooltips()
         if let menu = painter.hostMenu {
             if name == "space" { menu.type(" ") } else { menu.press(LoomMenuKeyPress(key: Self.documented[name], modifiers: Self.flags(modifiers), isRepeat: modifiers & 32 != 0)) }
@@ -3885,11 +3883,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if case .leave = entry.key(name, back: extending, busy: entry.element.map(isBusy) == true) { focus(nil) }
             return
         }
-        if let child = keyboardChild { return child.key(name, modifiers: modifiers) }
+        if let child = keyboardChild { return child.key(name, modifiers: modifiers, window: window) }
         func addsLine(_ e: Element?) -> Bool { name == "enter" && modifiers & 5 != 0 && !command && e.map(LoomFieldStep.takesLines) == true }
-        if !addsLine(painter.field?.element), let field = painter.field, let e = field.element, field.edit.marked == nil, let key = FieldTexts.key(e), pressed?(key.name, name, field.edit.selection) == true { return }
-        if let field = painter.field, let e = field.element, field.edit.marked == nil, let taken = documentTakes(name, typedInto: e, modifiers: modifiers) {
-            guard !taken, settleField(field) else { return }
+        if let field = painter.field, let e = field.element, !field.keepsKey(name, modifiers: modifiers) {
+            if !addsLine(e), let key = FieldTexts.key(e), pressed?(key.name, name, field.edit.selection) == true { return }
+            if let taken = documentTakes(name, typedInto: e, modifiers: modifiers, window: window) {
+                guard !taken, settleField(field) else { return }
+            }
         }
         if name == "tab", painter.field?.element?.kind != .codeField { return tab(back: extending) }
         if operate(name) { return }

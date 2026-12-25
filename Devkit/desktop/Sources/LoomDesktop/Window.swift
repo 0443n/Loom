@@ -200,6 +200,9 @@ func key(_ kind: UInt32, _ code: UInt32, _ modifiers: UInt32) {
             if let screen = Desktop.screen, screen.keepsShortcuts { return screen.key(name, modifiers: modifiers) }
             if Desktop.documents?.takesEscape(modifiers) == true { return }
         }
+        if let stage = Desktop.stage, stage.asksFocusedViewFirst, let screen = Desktop.screen, screen === stage.screen, screen.editing, name != "escape", Screen.fieldKey(name) != nil {
+            return screen.key(name, modifiers: modifiers) { stage.takesKey(name, modifiers: modifiers) }
+        }
         if modifiers & 14 != 0 || isTyping || name == "escape", Desktop.stage?.takesKey(name, modifiers: modifiers) == true { return }
         if Int(code) >= Screen.editKeys.count { return }
         if Desktop.screen?.editing != true {
@@ -227,6 +230,7 @@ func typeText(_ kind: UInt32, session: UInt32, range: Range<Int>? = nil, text: S
 }
 
 func keyUp(_ name: String) {
+    Desktop.screen?.releaseFieldKey(name)
     if Desktop.stage?.offersKeyUp(name.count == 1 ? name.lowercased() : name) != true { Desktop.screen?.keyUp(name) }
 }
 

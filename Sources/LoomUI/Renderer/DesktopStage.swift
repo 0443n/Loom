@@ -1329,6 +1329,7 @@ public final class DesktopStage: LoomWindowSystem {
     func follow(active: Bool) {
         defer { isActive = active }
         if active, let presenter = LoomPresentedWindow.presenter, !isActive || !presenter.hasKeyWindow { presenter.becameKey(window) }
+        if !active, isActive { screen.fieldWithKeyboard?.markedKeys.removeAll() }
         if active, !isActive { (window.focusTarget as? PlacedPane)?.takeFocus(step: 0) }
     }
 
@@ -1742,7 +1743,7 @@ public final class DesktopStage: LoomWindowSystem {
 
     public func takesKey(_ name: String, modifiers: UInt32) -> Bool {
         guard !screen.showsMenu else { return false }
-        if name == "tab", modifiers & 14 == 0, !isTyping, entersPane(back: modifiers & 1 != 0) { return true }
+        if name == "tab", modifiers & 14 == 0, !isTyping, !screen.editing, entersPane(back: modifiers & 1 != 0) { return true }
         guard let event = offeredKey ?? key(.keyDown, name, modifiers: modifiers) else { return false }
         if !holdsText { window.applyResponder(for: event) }
         return window.send(event)
@@ -2052,6 +2053,24 @@ public final class DesktopStage: LoomWindowSystem {
 }
 
 extension Screen {
+    public static func fieldKey(_ name: String) -> String? {
+        if name == "tab" { return name }
+        return name == "space" ? nil : documented[name]
+    }
+
+    var keyboardChild: Screen? {
+        guard painter.field == nil, painter.timeEntry == nil, focused == nil else { return nil }
+        return keyScreen?() ?? nested.values.first(where: \.holdsKeyboard) ?? hoveredChild
+    }
+
+    public var keepsShortcuts: Bool {
+        showsMenu || painter.field?.edit.marked != nil || nested.values.contains(where: \.keepsShortcuts)
+    }
+
+    var fieldWithKeyboard: Field? { painter.field ?? keyboardChild?.fieldWithKeyboard }
+
+    public func releaseFieldKey(_ name: String) { fieldWithKeyboard?.markedKeys.remove(name) }
+
     func releaseKeyboard() {
         unfocus()
         for child in nestedScreens { child.releaseKeyboard() }
