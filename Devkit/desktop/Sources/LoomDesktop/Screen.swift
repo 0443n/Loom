@@ -15,26 +15,44 @@ import LoomSpelling
 #endif
 
 final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
-    struct Fixture {
-        let document: Document
-        let scenario: Scenario
-        let registry: LoomLibraries
-        let libraries: (LoomLibraries) -> LoomLibraries
-        let prepare: (LoomRuntime) -> Void
-        var diagnostics: LoomDiagnostics? = nil
-        var profiler: LoomProfiler? = nil
+    struct Probe {
+        var libraries: (LoomLibraries) -> LoomLibraries = { $0 }
+        var prepare: (LoomRuntime) -> Void = { _ in }
+        var diagnostics: LoomDiagnostics?
+        var profiler: LoomProfiler?
     }
 
-    private var fixture: Fixture?
+    struct Parts {
+        let document: Document
+        let title: String
+        let size: CGSize
+        let theme: Palette
+        let images: Images
+        let environment: Environment
+        let libraries: LoomLibraries
+        let clock: Clock
+        var trust = LoomTrust.app
+        var state: [String: Value] = [:]
+        var updates: [String: Value] = [:]
+        var rightToLeft = false
+        var background: String?
+        var chosenTheme: (() throws -> Palette)?
+        var nativeControls: Set<NodeKind> = []
+        var isFixture = false
+        var probe: Probe?
+        var models: LoomModelAssetSource?
+        var origin: AnyObject?
+    }
+
+    let origin: AnyObject?
+    let models: LoomModelAssetSource?
+    private let probe: Probe?
     private(set) var openedSession: LoomLayoutSession?
     var session: LoomLayoutSession { openedSession ?? open() }
     let scrollActions = ScrollActions()
     let overlayEffects = OverlayEffects()
     private lazy var focusedFieldSlot = document.slot(named: "$focusedField")
     let document: Document
-    let options: Options?
-    let cache: Cache?
-    private let scenario: Scenario?
     private var state: [String: Value]
     private let libraries: LoomLibraries
     private let opensRightToLeft: Bool
@@ -42,7 +60,6 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     let trust: LoomTrust
     var maximumElements = LoomRuntimeLimits.elements
     let clock: Clock
-    private let mock: Mock
     let environment: Environment
     let type: Typesetter
     let images: Images
@@ -53,7 +70,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var stepping: Element?
     weak var hoveredSegments: Element?
     private var theme: Palette { didSet { themeIdentity = theme.identity } }
-    private lazy var themeIdentity = theme.identity
+    private(set) lazy var themeIdentity = theme.identity
     var keepsTheme = false
     private var chosenTheme: (() throws -> Palette)?
     private(set) var wearsOpenerTheme = false
@@ -92,7 +109,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private(set) var pressedAt = CGPoint.zero
     private(set) var menuPoint = CGPoint.zero
     private(set) var menuButton: CGRect?
-    static var isWindowActive: () -> Bool = loom_host_active
+    static var isWindowActive: () -> Bool = { RenderWindows.current.isActive }
     #if LOOM_PORTABLE
     static var speller: LoomSpellingChecker?
     #endif
@@ -257,161 +274,34 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var arranged: ((CGSize, Double, Double) -> Void)?
     var title: String
     let initialSize: CGSize
-    private(set) var fixtureSteps: [Options.Step] = []
 
     var runtime: LoomRuntime { session.runtime }
 
-    fileprivate struct Compiled {
-        let path, source, prelude, host: String
-        let libraries: LoomLibraries
-        let modules: [(String, String?, LoomModuleSource)]
-        let resources: [(String, String?)]
-        let files: Set<String>
-        let document: Document
-    }
-
-    final class Cache {
-        fileprivate var last: Compiled?
-        var files: Set<String> = []
-
-        init(_ other: Cache? = nil) { (last, files) = (other?.last, other?.files ?? []) }
-    }
-
-    static func load(_ options: Options, prelude: Prelude, cache: Cache?) throws -> Document {
-        guard let url = options.screen else { throw Failure(Options.usage) }
-        let path = LoomScreenBuild.sourceFile(url).path
-        do {
-            return try compile(url, prelude: prelude, cache: cache)
-        } catch let error as CompileError {
-            throw Failure("\(error.file ?? path):\(error.line):\(error.column): \(error.message)")
-        } catch {
-            throw Failure("\(path): \(error.localizedDescription)")
-        }
-    }
-
-    static func compile(_ url: URL, prelude: Prelude, source text: String? = nil, registry: LoomLibraries? = nil, cache: Cache? = nil) throws -> Document {
-        let source = try text ?? String(contentsOf: url, encoding: .utf8)
-        let file = LoomScreenBuild.sourceFile(url)
-        let folder = file.deletingLastPathComponent()
-        let libraries = registry ?? prelude.libraries
-        let svg = LoomSVG.fileResolver(base: folder)
-        let root = LoomScreenBuild.moduleRoot(from: folder)
-        let files = LoomScreenBuild.moduleFiles(root: root)
-        if let hit = cache?.last, hit.path.utf8.elementsEqual(file.path.utf8),
-           hit.source.utf8.elementsEqual(source.utf8), hit.prelude.utf8.elementsEqual(prelude.text.utf8),
-           hit.libraries === libraries, hit.host.utf8.elementsEqual(LoomHostModules.source.utf8),
-           hit.modules.allSatisfy({ path, importer, old in
-               guard let now = try? files(path, importer) else { return false }
-               return old.id.utf8.elementsEqual(now.id.utf8) && old.text.utf8.elementsEqual(now.text.utf8)
-           }), hit.resources.allSatisfy({ name, old in
-               let now = svg(name)
-               if let old, let now { return old.utf8.elementsEqual(now.utf8) }
-               return old == nil && now == nil
-           }) {
-            cache?.files = hit.files
-            return hit.document
-        }
-        var modules: [(String, String?, LoomModuleSource)] = []
-        var resources: [(String, String?)] = []
-        var read: Set<String> = []
-        defer { cache?.files = read }
-        let document = try LoomCompiler.compile(source, prelude: prelude.source.prepared.get(), libraries: libraries,
-                                                 resources: { name in
-            let value = svg(name)
-            read.insert(folder.appendingPathComponent(name).path)
-            resources.append((name, value))
-            return value
-        }, modules: { path, importer in
-            read.insert(LoomScreenBuild.moduleFile(path, importedBy: importer, root: root).path)
-            let value = try files(path, importer)
-            modules.append((path, importer, value))
-            return value
-        }, sourceID: file.path)
-        cache?.last = Compiled(path: file.path, source: source, prelude: prelude.text, host: LoomHostModules.source,
-                               libraries: libraries, modules: modules, resources: resources, files: read,
-                               document: document)
-        return document
-    }
-
-    init(_ options: Options, state extra: [String: Value] = [:], host: ScreenLibraries? = nil, fixture: Fixture? = nil, cache: Cache? = nil) throws {
-        guard let screenURL = options.screen else { throw Failure(Options.usage) }
-        self.options = options
-        trust = .app
-        let cache = cache ?? (options.watch ? Cache() : nil)
-        self.cache = cache
-        let prelude = try Prelude.cached(options.prelude, refresh: cache != nil)
-        self.fixture = fixture
-        let scenario = try fixture?.scenario ?? Scenario(options.mock, name: options.scenario)
-        self.scenario = options.watch ? scenario : nil
-        chosenTheme = { try Self.palette(options, mockTheme: scenario.theme) }
-        theme = try Self.palette(options, mockTheme: scenario.theme)
-        images = try Images(icons: options.icons, media: options.media)
-        environment = try Environment(options.strings)
-        for (key, value) in scenario.strings { environment.strings[key] = value.text }
-        var document = try fixture?.document ?? Self.load(options, prelude: prelude, cache: cache), registry = fixture?.registry ?? prelude.libraries
-        #if LOOM_PORTABLE
-        if fixture == nil, let folder = options.overrides {
-            let served = UserScreens.serve(screenURL.deletingPathExtension().lastPathComponent, bundled: document, from: screenURL, prelude: prelude, in: folder)
-            (document, registry) = (served.document, served.libraries)
-        }
-        #endif
-        self.document = document
-        clock = Clock()
+    init(_ parts: Parts) {
+        let images = parts.images, document = parts.document
+        (self.document, title, state, updates, libraries) = (document, parts.title, parts.state, parts.updates, parts.libraries)
+        (size, initialSize, opensRightToLeft, trust) = (parts.size, parts.size, parts.rightToLeft, parts.trust)
+        (origin, models, probe) = (parts.origin, parts.models, parts.probe)
+        (theme, chosenTheme, self.images, environment, clock) = (parts.theme, parts.chosenTheme, images, parts.environment, parts.clock)
+        shade = parts.background ?? document.meta["background"]?.asString
         tooltips = Tooltips(clock)
-        mock = Mock(scenario.libraries, clock: clock)
         type = Typesetter(palette: theme, images: images)
         painter = Painter(type: type, images: images, clock: clock, document: document)
         environment.type = type
-        let images = images
         environment.sizes = { images.size($0) }
         environment.symbols = { images.drawsSymbol($0) }
-        images.prepare(document.constantImageNames)
-        state = scenario.state.merging(extra) { $1 }
-        registry = clock.install(in: registry, for: document)
-        libraries = fixture == nil ? (host ?? mock).libraries(registry, for: document) : registry
-        opensRightToLeft = scenario.rightToLeft
-        updates = options.isFixture ? [:] : scenario.update
-        shade = options.background ?? document.meta["background"]?.asString
-        title = options.title ?? (document.title.isEmpty ? screenURL.deletingPathExtension().lastPathComponent : document.title)
-        initialSize = options.size ?? Self.size(scenario, document, isFixture: options.isFixture)
-        size = initialSize
-        painter.nativeControls = prelude.nativeControls
-        painter.isFixture = options.isFixture
-        fixtureSteps = options.isFixture ? try scenario.steps() : []
+        painter.nativeControls = parts.nativeControls
+        painter.isFixture = parts.isFixture
         painter.changingNodes = document.contentTransitionNodes
         painter.swappingNodes = document.containerTransitionNodes
         dress(nil)
     }
 
-    init(document: Document, title: String, size: CGSize, state: [String: Value], rightToLeft: Bool = false, palette: Palette? = nil, images shared: Images? = nil, libraries: LoomLibraries = .standard, trust: LoomTrust = .app, fallback: LoomEnvironment? = nil) throws {
-        (options, cache, scenario) = (nil, nil, nil)
-        self.trust = trust
-        theme = try palette ?? Palette(file: nil, name: "Day")
-        let images = try shared ?? Images(icons: nil, media: nil)
-        self.images = images
-        environment = try Environment(nil)
-        environment.sizes = { images.size($0) }
-        environment.symbols = { images.drawsSymbol($0) }
+    convenience init(document: Document, title: String, size: CGSize, state: [String: Value], rightToLeft: Bool = false, palette: Palette? = nil, images: Images? = nil, libraries: LoomLibraries = .standard, trust: LoomTrust = .app, fallback: LoomEnvironment? = nil) throws {
+        let clock = Clock(), environment = try Environment(nil)
         environment.fallback = fallback
-        clock = Clock()
-        tooltips = Tooltips(clock)
-        mock = Mock([:], clock: clock)
-        type = Typesetter(palette: theme, images: images)
-        painter = Painter(type: type, images: images, clock: clock, document: document)
-        environment.type = type
-        shade = document.meta["background"]?.asString
-        (self.document, self.title, self.state, self.libraries, opensRightToLeft, updates) = (document, title, state, clock.install(in: libraries, for: document), rightToLeft, [:])
-        (self.size, initialSize) = (size, size)
-        painter.changingNodes = document.contentTransitionNodes
-        painter.swappingNodes = document.containerTransitionNodes
-        dress(nil)
-    }
-
-    private static func size(_ scenario: Scenario, _ document: Document, isFixture: Bool) -> CGSize {
-        func side(_ name: String, _ chosen: Double?, _ usual: Double) -> Double {
-            chosen ?? (isFixture ? document.meta[name]?.asDouble.flatMap { (1...2048).contains($0) ? $0 : nil } : nil) ?? usual
-        }
-        return CGSize(width: side("width", scenario.width, isFixture ? 400 : 420), height: side("height", scenario.height, 700))
+        self.init(Parts(document: document, title: title, size: size, theme: try palette ?? Palette(file: nil, name: "Day"), images: try images ?? Images(icons: nil, media: nil), environment: environment,
+                        libraries: clock.install(in: libraries, for: document), clock: clock, trust: trust, state: state, rightToLeft: rightToLeft))
     }
 
     func change(_ animation: Double, _ body: (LoomRuntime) -> Void) {
@@ -431,11 +321,6 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func count(_ slot: String) -> Int { runtime.value(of: slot)?.asList?.count ?? 0 }
 
-    private static func palette(_ options: Options, mockTheme: String?) throws -> Palette {
-        if SystemTheme.isDark, let dark = try? Palette(file: options.theme, name: options.resolvedTheme(mockTheme: mockTheme, systemIsDark: true)) { return dark }
-        return try Palette(file: options.theme, name: options.resolvedTheme(mockTheme: mockTheme))
-    }
-
     func followSystemTheme() {
         guard let palette = try? chosenTheme?(), palette.isDark != theme.isDark else { return }
         wear(palette)
@@ -453,17 +338,13 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let edited = try? chosenTheme?() { wear(edited) }
     }
 
-    func shows(_ other: Screen) -> Bool {
-        document == other.document && themeIdentity == other.themeIdentity && environment.strings == other.environment.strings && scenario == other.scenario
-    }
-
-    func continues(_ old: Screen) {
-        let edited = scenario?.edits(since: old.scenario ?? Scenario()) ?? [], carried = Carried(old)
+    func resume(_ carried: Carried, except edited: Set<String>) {
         state.merge(carried.slots.filter { !edited.contains($0.key) }) { $1 }
         state["$focusedField"] = nil
         updates = updates.filter { edited.contains($0.key) }
         self.carried = carried
     }
+
     #endif
 
     func repaint(dark: Bool) {
@@ -527,15 +408,15 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let scenes { installed = scenes.install(in: installed) }
         #endif
         func makeSession() -> LoomLayoutSession {
-            LoomLayoutSession(document: document, state: SystemDisplay.settings.seeded(state, for: document), measurer: type, environment: environment, libraries: fixture?.libraries(installed) ?? installed, trust: trust, maximumElements: maximumElements, visibleRowsOnly: true,
+            LoomLayoutSession(document: document, state: SystemDisplay.settings.seeded(state, for: document), measurer: type, environment: environment, libraries: probe?.libraries(installed) ?? installed, trust: trust, maximumElements: maximumElements, visibleRowsOnly: true,
                               imageSizes: { images.size($0) })
         }
-        let made = fixture?.diagnostics.map { $0.withRecording(makeSession) } ?? makeSession()
+        let made = probe?.diagnostics.map { $0.withRecording(makeSession) } ?? makeSession()
         made.engine.rightToLeft = rightToLeft
         made.engine.holdsHiddenPages = made.runtime.hasPagers && !made.runtime.hasGeometryBindings
-        made.runtime.profiler = fixture?.profiler
+        made.runtime.profiler = probe?.profiler
         made.runtime.actionTimerClock = { [weak self] in self?.timer($0, $1, $2) }
-        fixture?.prepare(made.runtime)
+        probe?.prepare(made.runtime)
         made.runtime.delegate = self
         made.flushed = { [weak self, weak made, transitions = painter.transitions] in
             transitions.flushed($0, animation: $1)
@@ -571,7 +452,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return { [weak clock] in clock?.frames.remove(id) }
     }
 
-    func loomRuntimeWillScheduleActions(_ runtime: LoomRuntime) { Desktop.followTimers(of: self) }
+    func loomRuntimeWillScheduleActions(_ runtime: LoomRuntime) { LeftTimers.follow(self) }
 
     func frame(_ size: CGSize, scale: Double, time: Double, on canvas: Canvas = Canvas()) {
         placement = Affine()
@@ -825,13 +706,13 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if cursorChecks.isDue(at: pointer, time: time, drawsAgainSoon: drawsAgainSoon) {
                 let kind = cursor(at: pointer)
                 shownCursor = kind
-                loom_cursor(kind)
+                RenderWindows.current.show(cursor: kind)
             }
         }
         publish()
         var speaking: Double?
         if parent == nil {
-            loom_host_shield(showsGuarded)
+            RenderWindows.current.shield(showsGuarded)
             speaking = describe(at: time)
         }
         #if LOOM_PORTABLE
@@ -849,8 +730,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #endif
         drawnDue = clock.next
         let due = [drawnDue, rootScreen === self ? flights?.next : nil].compactMap { $0 }.min().map { max(0, $0 - time) }
-        if let next = [painter.wake, due, hinting, speaking, swiping || scrolling || !slides.isEmpty || elasticEdge?.isHeld == false ? 1.0 / 60 : nil].compactMap({ $0 }).min() { loom_host_wake(next) }
-        if let paced = painter.paced { loom_host_pace(paced) }
+        if let next = [painter.wake, due, hinting, speaking, swiping || scrolling || !slides.isEmpty || elasticEdge?.isHeld == false ? 1.0 / 60 : nil].compactMap({ $0 }).min() { RenderWindows.current.wake(after: next) }
+        if let paced = painter.paced { RenderWindows.current.pace(paced) }
     }
 
     var pinsLag: Bool { painter.rowPins?.lags == true || nested.values.contains(where: \.pinsLag) }
@@ -858,8 +739,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var shownDocuments: [String: Screen] { nested.merging(nestedBefore) { now, _ in now } }
     var hosting: (parent: Screen, element: Element)? { parent.flatMap { parent in hostElement.map { (parent, $0) } } }
 
+    var showsMenu: Bool { painter.hostMenu != nil || painter.menu != nil || openMenu != nil }
+
     var isInWindow: Bool {
-        shown && (Desktop.screen === self || parent.map { parent in parent.isInWindow && parent.shownDocuments.values.contains { $0 === self } } == true)
+        shown && (RenderWindows.current.screen === self || parent.map { parent in parent.isInWindow && parent.shownDocuments.values.contains { $0 === self } } == true)
     }
 
     func isDrawn(with window: Screen) -> Bool { frameRoot === window && frameNumber == window.frameNumber }
@@ -1166,7 +1049,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             p = x.parent
         }
         if runtime.handle("link", [.string(link)]) { return }
-        if let opened { opened(link) } else { loom_host_open_url(link) }
+        if let opened { opened(link) } else { RenderWindows.current.open(link: link) }
     }
 
     private func cursor(at p: CGPoint) -> UInt32 {
@@ -1401,7 +1284,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if let menu = painter.hostMenu {
             menu.move(p)
-            loom_cursor(0)
+            RenderWindows.current.show(cursor: 0)
             return loom_host_redraw()
         }
         painter.bar.isFrozen = held
@@ -2046,7 +1929,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if e.style.tapOnPress, painter.pressed === e { activate(e, local, p, modifiers) }
     }
 
-    var reducesMotion: Bool { fixture != nil || runtime.value(of: "env.reduceMotion")?.isTruthy == true || LoomStandardLibrary.reduceMotion }
+    var reducesMotion: Bool { probe != nil || runtime.value(of: "env.reduceMotion")?.isTruthy == true || LoomStandardLibrary.reduceMotion }
 
     func up(_ p: CGPoint, button: UInt32, clicks: Int, modifiers: UInt32) {
         let actionOnPress = pressedTextAction
@@ -2697,7 +2580,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         case .redo: key("z", modifiers: 1)
         case .cut: key("x", modifiers: 0)
         case .copy, .copyLink: key("c", modifiers: 0)
-        case .paste: loom_host_paste()
+        case .paste: RenderWindows.current.paste()
         case .delete: key("delete", modifiers: 0)
         case .selectAll: key("a", modifiers: 0)
         case .guess, .noGuesses, .ignoreSpelling, .learnSpelling: break
@@ -3672,15 +3555,14 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func publish() {
-        if parent == nil, painter.field == nil, painter.timeEntry == nil, Desktop.stage?.publishText(on: self) == true { return }
-        if let entry = painter.timeEntry { return loom_host_field(entry.session, "", true, 0, 0, .max, .max, 0, 0, 0, 0) }
+        if parent == nil, painter.field == nil, painter.timeEntry == nil, RenderWindows.current.stage?.publishText(on: self) == true { return }
+        if let entry = painter.timeEntry { return RenderWindows.current.publish(RenderedField(session: entry.session, isSecret: true)) }
         if painter.field == nil, parent != nil || nested.values.contains(where: \.editing) { return }
         let e = painter.field?.element, edit = painter.field?.edit, secure = painter.field?.ownsInput == false || (e.map { Field.secret($0) || Field.takesKeys($0) } ?? false)
-        let marked = edit?.marked, none = UInt32.max
+        let marked = edit?.marked
         let caret = painter.field.flatMap { self.caret($0.session, $0.edit.selection) } ?? CGRect.zero
-        loom_host_field(painter.field?.session ?? 0, secure ? "" : edit?.text ?? "", secure, UInt32(edit?.anchor ?? 0), UInt32(edit?.caret ?? 0),
-                        marked.map { UInt32($0.lowerBound) } ?? none, marked.map { UInt32($0.upperBound) } ?? none,
-                        Float(caret.minX), Float(caret.minY), Float(caret.width), Float(caret.height))
+        RenderWindows.current.publish(RenderedField(session: painter.field?.session ?? 0, text: secure ? "" : edit?.text ?? "", isSecret: secure, anchor: UInt32(edit?.anchor ?? 0), caret: UInt32(edit?.caret ?? 0),
+                                                    marked: marked.map { UInt32($0.lowerBound)..<UInt32($0.upperBound) }, frame: caret))
         guard let field = painter.field, let edit else { return }
         guard Log.verbose else { return }
         let line = "field \(field.session) \(secure ? "secure" : edit.text.debugDescription) selection \(edit.anchor)..\(edit.caret) marked \(marked.map { "\($0.lowerBound)..\($0.upperBound)" } ?? "none") undo \(edit.undoDepth) caret \(caret.minX) \(caret.minY) \(caret.width) \(caret.height)"
@@ -3878,13 +3760,13 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     static var beep: () -> Void = {}
     static var copy: (String) -> Bool = { text in
-        loom_host_copy(text)
+        RenderWindows.current.copy(text)
         return true
     }
 
     #if os(Linux)
-    static var offerSelection: ((String) -> Void)? = { loom_host_select($0) }
-    static var pasteSelection: (() -> Void)? = { loom_host_paste_selection() }
+    static var offerSelection: ((String) -> Void)? = { RenderWindows.current.offerSelection($0) }
+    static var pasteSelection: (() -> Void)? = { RenderWindows.current.pasteSelection() }
     #else
     static var offerSelection: ((String) -> Void)?
     static var pasteSelection: (() -> Void)?
@@ -3931,7 +3813,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func meta(_ key: String) -> Value? { openingMeta[key] ?? document.meta[key] }
 
-    var playsFixture: Bool { fixture != nil || painter.isFixture }
+    var playsFixture: Bool { probe != nil || painter.isFixture }
 
     func localized(_ key: String) -> String { environment.localized(key) }
 

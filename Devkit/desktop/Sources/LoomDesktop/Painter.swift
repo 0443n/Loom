@@ -56,7 +56,7 @@ final class Painter {
             dustClock.move(to: time, runs: active)
         }
     }
-    var isActive: () -> Bool = { loom_host_active() }
+    var isActive: () -> Bool = { RenderWindows.current.isActive }
     private var active = false
     private var dustClock = PausableTime()
     private var turnedSparks = TurnedSparks()
@@ -189,7 +189,7 @@ final class Painter {
     let stateContent: Bool
     var fades = PressFades()
     var poses: [String: Pose] = [:]
-    var departures: [Card] = []
+    var departures: [LeavingCard] = []
     var drift = CGPoint.zero
     var hostMenu: HostPanel?
     var segmentStrips: [ObjectIdentifier: SegmentStrip] = [:]
@@ -436,8 +436,8 @@ final class Painter {
         (wake, paced, holdsRaised, holdsContent, replays) = (nil, nil, holdingRaised, false, false)
         defer {
             if !isBetweenFrames {
-                if let wake { loom_host_wake(wake) }
-                if let paced { loom_host_pace(paced) }
+                if let wake { RenderWindows.current.wake(after: wake) }
+                if let paced { RenderWindows.current.pace(paced) }
             }
             (wake, paced, holdsRaised, holdsContent, replays, isGuarded, heldClips) = outer
         }

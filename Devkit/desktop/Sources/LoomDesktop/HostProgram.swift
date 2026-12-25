@@ -31,6 +31,14 @@ extension Desktop {
     }
 }
 
+extension DesktopStage {
+    func show() {
+        Desktop.stage = self
+        Desktop.begin(with: Desktop.Layer(document: screen, card: nil))
+        Desktop.back = { [weak self] in self?.takesKey("escape", modifiers: 0) ?? false }
+    }
+}
+
 public final class LoomHostProgram {
     public static let arguments: Set<String> = ["--size", "--min-size", "--place", "--scale", "--verbose", "--glass", "--shot", "--element", "--tree", "--click", "--tap", "--menu", "--hover", "--scroll", "--type", "--key",
                                                 "--key-down", "--key-up", "--preedit", "--commit", "--drag", "--drop", "--select", "--swipe", "--pinch", "--wait", "--mouse-down", "--mouse-drag", "--mouse-up"]
