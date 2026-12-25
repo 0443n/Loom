@@ -146,12 +146,13 @@ final class RowReplayTests: XCTestCase {
         let plain = "Rect().frame(width: 24, height: 24)", still = try shelf(plain, steps: 6).replayed, scrolled = try shelf(plain, steps: 6, scrolls: true).replayed
         XCTAssertGreaterThan(still, 0)
         XCTAssertGreaterThan(scrolled, 0)
-        for (icon, copiesWhileScrolling) in [("leaf", false), ("nothing", true), ("avatar:Ann Lee", true)] {
+        let singlePicturesCopyPaths = loom_glass_supported()
+        for (icon, copiesAtRest, copiesWhileScrolling) in [("leaf", singlePicturesCopyPaths, false), ("nothing", true, true), ("avatar:Ann Lee", true, true)] {
             let picture = "Image(\"\(icon)\").color(\"accent\").frame(width: 24, height: 24)"
             for scrolls in [false, true] {
                 let painted = try shelf(picture, steps: 6, scrolls: scrolls, reuses: false), copied = try shelf(picture, steps: 6, scrolls: scrolls)
                 XCTAssertEqual(painted.replayed, 0)
-                XCTAssertEqual(copied.replayed, !scrolls ? still : copiesWhileScrolling ? scrolled : 0, "\(icon), scrolls: \(scrolls)")
+                XCTAssertEqual(copied.replayed, scrolls ? (copiesWhileScrolling ? scrolled : 0) : (copiesAtRest ? still : 0), "\(icon), scrolls: \(scrolls)")
                 XCTAssertEqual(copied.picture, painted.picture, "\(icon), scrolls: \(scrolls)")
             }
         }
@@ -283,6 +284,31 @@ final class RowReplayTests: XCTestCase {
     private let arrivingCard = """
     if open >= 0 { Rect().fill("accent").frame(width: 120, height: 90).matchedGeometry("card\\(open)").animation("linear", duration: 0.2).margin(leading: 100, top: 150) }
     """
+
+    func testAViewThatMovesOutOfARowPastTheWindow() throws {
+        let source = """
+        state rows = []
+        state open = false
+        ZStack(alignment: .topLeading) {
+            ScrollView {
+                VStack(spacing: 4) {
+                    for row in rows key row {
+                        HStack(spacing: 6) {
+                            Rect().fill("accent").frame(width: 20, height: 20)
+                            if row == 20 && !open { Rect().fill("red").frame(width: 30, height: 20).matchedGeometry("card") }
+                        }.padding(4).fillWidth().background("surface")
+                    }
+                }
+            }.fillWidth().fillHeight()
+            if open { Rect().fill("red").frame(width: 60, height: 40).margin(leading: 100, top: 60).matchedGeometry("card").animation("linear", duration: 0.3) }
+        }.fillWidth().fillHeight()
+        """
+        for duration in [0, 0.3] {
+            func act(_ step: Int, _ screen: Screen) { if step == 3 { screen.change(duration) { $0.set("open", .bool(true)) } } }
+            try compare(of: source, [3, 4, 5, 8, 12, 16, 24], act)
+            XCTAssertNotEqual(try play(of: source, 12, reuses: true, act).picture, try play(of: source, 24, reuses: true, act).picture)
+        }
+    }
 
     func testRowsReplayWhileAnotherFades() throws {
         func act(_ step: Int, _ screen: Screen) {
