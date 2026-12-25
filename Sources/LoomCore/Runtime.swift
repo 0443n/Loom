@@ -74,6 +74,7 @@ final class ScrollState {
     var listBase: CGFloat = 0
     var choice: Int = 0
     var displayOrder: [Int]? = nil
+    var displayOrderKeys: [Value]? = nil
     var revealed: String? = nil
     var revealedWidth: CGFloat = 0
     var revealFromX: CGFloat = .nan
@@ -143,6 +144,7 @@ final class ScrollState {
         listBase = 0
         choice = 0
         displayOrder = nil
+        displayOrderKeys = nil
         revealed = nil
         revealedWidth = 0
         revealFromX = .nan
@@ -574,8 +576,13 @@ public final class Element {
         set {
             if newValue == nil && scroll == nil { return }
             scrollState.displayOrder = newValue
+            if newValue == nil { scroll?.displayOrderKeys = nil }
             scroll?.revealRowLookup = nil
         }
+    }
+    fileprivate var displayOrderKeys: [Value]? {
+        get { scroll?.displayOrderKeys ?? nil }
+        set { scrollState.displayOrderKeys = newValue }
     }
     var revealed: (id: String?, width: CGFloat) {
         get { (scroll?.revealed, scroll?.revealedWidth ?? 0) }
@@ -2665,7 +2672,7 @@ public final class LoomRuntime {
                 dynamic.append(PropPlan(key: p.key, binding: false, source: x))
                 let ex = exprs[Int(x)]
                 usesLocals = usesLocals || ex.usesLocals
-                if p.key != .rowHeight, let selector = ex.selector, ex.deps.isOnly(selector.slot) {
+                if p.key != .rowHeight, p.key != .key, let selector = ex.selector, ex.deps.isOnly(selector.slot) {
                     selectors.append(selector)
                 } else {
                     deps.formUnion(ex.deps)
@@ -5617,6 +5624,9 @@ public final class LoomRuntime {
         e.displayOrder = order.elementsEqual(0..<count) ? nil : order
         guard !e.isLazy, e.children.count == count else {
             let items = rawItems(e, node: node)
+            if e.displayOrder != nil, e.displayOrderKeys == nil, rowKeyReadsOuterValues(e.node, node) {
+                e.displayOrderKeys = rowKeyAwaitsUpdate(node) ? [] : rowKeys(e, node: node, items: items)
+            }
             recordListReconciliation(e, items: items)
             reconcile(e, node: node, changed: SlotSet(), localsChanged: false, updatedItems: itemsInDisplayOrder(e, items))
             recomputeUp(e)
@@ -5625,11 +5635,13 @@ public final class LoomRuntime {
         var rows = e.children
         rows.insert(rows.remove(at: from), at: to)
         e.children = rows
+        let keysFollow = rowKeyNeedsEval(node) && !rowKeyAwaitsUpdate(node)
         for k in min(from, to)...max(from, to) {
             let row = rows[k]
             let last = row.scope.count - 1
             guard last >= 0, row.scope[last] != .int(k) else { continue }
             row.scope.set(last, .int(k))
+            if keysFollow, last > 0 { row.key = rowKey(node, scope: row.scope, item: row.scope[last - 1]) }
             for c in row.children {
                 update(c, changed: SlotSet(), localsChanged: true)
             }
@@ -6607,6 +6619,17 @@ public final class LoomRuntime {
             refreshRowHeights(e, node: node, changed: changed, localsChanged: localsChanged)
             recomputeUp(e)
             if let old = previousItems, old.count >= LazyEdit.discardMinimum { LazyEdit.discard(old) }
+            return
+        case .forEach where own && rowKeysChanged(e, changed: changed, localsChanged: localsChanged):
+            if e.isLazyGrid { e.captureGridAnchor(editing: true) }
+            let node = nodes[Int(e.node)]
+            resetDisplayOrder(e, node: node)
+            let savedLocal = localPatchLocal
+            localPatchLocal = -1
+            reconcile(e, node: node, changed: changed, localsChanged: localsChanged)
+            localPatchLocal = savedLocal
+            refreshRowHeights(e, node: node, changed: changed, localsChanged: localsChanged)
+            recomputeUp(e)
             return
         case .forEach where e.isLazy:
             let node = nodes[Int(e.node)]
@@ -8431,6 +8454,7 @@ public final class LoomRuntime {
     }
 
     private var indexReaders: [Int32: Bool] = [:]
+    private var outerKeyReaders: [Int32: Bool] = [:]
     private var indexActionReaders: [Int32: Bool] = [:]
 
     private func rowsActionsReadIndex(_ id: Int32, _ node: Node) -> Bool {
@@ -8528,12 +8552,64 @@ public final class LoomRuntime {
         return r
     }
 
+    private func rowKeysChanged(_ e: Element, changed: SlotSet, localsChanged: Bool) -> Bool {
+        let node = nodes[Int(e.node)]
+        guard case let .expr(key)? = node.prop(.key), !e.children.isEmpty || e.displayOrderKeys != nil else { return false }
+        guard (refreshing && rowKeyCanChange(e.node, node, key)) || affected(key, changed) || (localsChanged && rowKeyReadsOuterLocal(e.node, node, key) && localAffected(key)) else { return false }
+        if let keys = e.displayOrderKeys { return rowKeys(e, node: node, items: rawItems(e, node: node)) != keys }
+        var locals = rowLocals(e, node: node, item: .null, index: 0)
+        let itemSlot = locals.count - 2
+        return e.children.contains { row in
+            guard row.kind == .group, row.scope !== e.scope, row.scope.count == locals.count else { return false }
+            locals[itemSlot] = row.scope[itemSlot]
+            locals[itemSlot + 1] = row.scope[itemSlot + 1]
+            return rowKey(node, locals: locals, item: locals[itemSlot]) != row.key
+        }
+    }
+
+    private func rowKeyCanChange(_ id: Int32, _ node: Node, _ key: Int32) -> Bool {
+        rowKeyReadsOuterValues(id, node) || exprs[Int(key)].code.contains {
+            switch $0 {
+            case .call, .host, .apply, .each: return true
+            default: return false
+            }
+        }
+    }
+
+    private func rowKeyReadsOuterValues(_ id: Int32, _ node: Node) -> Bool {
+        guard case let .expr(key)? = node.prop(.key) else { return false }
+        return !exprs[Int(key)].deps.isEmpty || rowKeyReadsOuterLocal(id, node, key)
+    }
+
+    private func rowKeyAwaitsUpdate(_ node: Node) -> Bool {
+        guard case let .expr(key)? = node.prop(.key) else { return false }
+        return exprs[Int(key)].deps.intersects(changedSlots)
+    }
+
+    private func rowKeyReadsOuterLocal(_ id: Int32, _ node: Node, _ key: Int32) -> Bool {
+        guard node.locals > 0 else { return false }
+        if let known = outerKeyReaders[id] { return known }
+        let reads = (0..<Int32(node.locals)).contains { expressionReadsLocal(key, index: $0) }
+        outerKeyReaders[id] = reads
+        return reads
+    }
+
     private func rowKeyNeedsEval(_ node: Node) -> Bool {
         guard let p = node.prop(.key) else { return false }
         guard case let .expr(x) = p else { return false }
         let ex = exprs[Int(x)]
         let index = Int32(Int(node.locals) + 1)
         return !ex.deps.isEmpty || ex.calls || ex.code.contains { if case let .local(l) = $0 { return l == index } else { return false } }
+    }
+
+    private func removeUnmatched(_ rows: RowKeyQueues<Element>, keys: ArraySlice<Value>) -> RowKeyQueues<Element> {
+        var rest = rows
+        var kept = RowKeyQueues<Element>(capacity: keys.count)
+        for key in keys {
+            if let index = rest.popFirst(key) { kept.append(key, rest.payloads[index]) }
+        }
+        rest.forEachRemaining(remove)
+        return kept
     }
 
     private func reconcile(_ e: Element, node: Node, changed: SlotSet, localsChanged: Bool,
@@ -8551,6 +8627,7 @@ public final class LoomRuntime {
         var structural = items.count != current.count
         var waiting = RowKeyQueues<Element>(capacity: 0)
         var inOrder = true
+        var laterKeys: ArraySlice<Value> = []
         var locals = rowLocals(e, node: node, item: .null, index: 0)
         let itemSlot = locals.count - 2
         var outer = OuterLocalChanges(locals.prefix(itemSlot))
@@ -8558,7 +8635,7 @@ public final class LoomRuntime {
         for (i, item) in items.enumerated() {
             locals[itemSlot] = item
             locals[itemSlot + 1] = .int(i)
-            let key = rowKey(node, locals: locals, item: item)
+            let key = laterKeys.popFirst() ?? rowKey(node, locals: locals, item: item)
             var match: Element? = nil
             if inOrder {
                 if i < current.count && current[i].key == key {
@@ -8587,7 +8664,15 @@ public final class LoomRuntime {
                 if stats.evaluations != before { stats.rowUpdates += 1 }
                 recomputeSubtree(row)
                 if !inOrder { next.append(row) }
-            } else if canAddElement() {
+                continue
+            }
+            if trust < .app, laterKeys.isEmpty, !waiting.isEmpty, liveElements > maximumElements / 2 {
+                laterKeys = items[(i + 1)...].enumerated().map { offset, item in
+                    rowKey(node, locals: rowLocals(e, node: node, item: item, index: i + 1 + offset), item: item)
+                }[...]
+                waiting = removeUnmatched(waiting, keys: laterKeys)
+            }
+            if canAddElement() {
                 structural = true
                 next.append(makeRow(e, node: node, item: item, index: i))
             }
