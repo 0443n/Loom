@@ -3,12 +3,6 @@ import LoomCore
 import LoomCoreAnimation
 
 extension LoomView {
-    public static var isReplacingAppearance: Bool { LoomAppearance.isChanging }
-
-    public static func afterAppearanceChange(_ action: @escaping () -> Void) { LoomAppearance.afterChange(action) }
-
-    public static func replaceAppearance(_ changes: () -> Void) { LoomAppearance.change(changes) }
-
     public static func beginFrameBatching() { LoomFrameCommit.beginFrames() }
 
     public static func endFrameBatching() { LoomFrameCommit.endFrames() }

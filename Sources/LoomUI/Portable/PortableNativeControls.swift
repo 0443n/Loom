@@ -13,9 +13,9 @@ extension LoomView {
         return control
     }
 
-    func nativeChanged(_ element: Element, _ value: Value) {
-        LoomNativeControlChange.apply(value, to: element, in: runtime) { tapPointArguments($0, nil) }
-        if LoomNativeControlChange.flushes(element) { updateIfPending() }
+    func flushingNativeChange(_ body: () -> Void) {
+        body()
+        updateIfPending()
     }
 
     private func attach(_ input: LoomNativeTextInput, to element: Element) {
@@ -46,9 +46,7 @@ extension LoomView {
         publishFocusedField()
     }
 
-    private func publishFocusedField() {
-        FocusPlan.publish(focusedInput, after: publishedFocusedField, in: runtime) { publishedFocusedField = $0 }
-    }
+    var focusedInputElement: Element? { focusedInput }
 
     func inputTarget(of element: Element) -> LoomFocusTarget { slots?.focusTarget(of: element) ?? focusTarget(of: element) }
 

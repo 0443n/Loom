@@ -56,10 +56,6 @@ public extension LoomView {
 
 public protocol LoomFocusProvider: LoomNativeTextInput, LoomFocusTargetProvider {}
 
-extension LoomSpinnerBinding {
-    public static var presentToast: ((LoomHostWindow, Bool, @escaping () -> Void) -> (() -> Void)?)?
-}
-
 extension LoomRasterSpace {
     static func of(_ window: LoomHostWindow?) -> CGColorSpace {
         guard let window else { return sRGB }

@@ -280,7 +280,6 @@ extension LoomView {
         layerScrollMotion.tick(interval)
     }
 
-    public static var glideActive: Bool { LoomTraceClock.glideActive }
     public static var glideAnimationKey: String { LoomLayerScrolling.glideKey }
 
     public func glidePath(of e: Element) -> LoomGlidePath? {

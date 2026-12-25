@@ -3,7 +3,7 @@ import Foundation
 import LoomCore
 import LoomNavigation
 
-public final class LoomSurfaceGradientSpaces {
+public final class LoomSurfaceGradientSpaces: LoomGradientSpaceStore {
     private final class Slot: LoomGradientSpaceLayer {
         weak var element: Element?
         var laid: CGRect?
@@ -76,18 +76,8 @@ public final class LoomSurfaceGradientSpaces {
     }
 }
 
-public extension LoomView {
-    func setGradientSpace(_ name: String, offset: CGFloat, color: @escaping (CGFloat) -> LoomColor) {
-        gradientSpaces.set(name, offset: offset, color: color)
-        LoomHostMotion.requestFrame(in: window)
-    }
-
-    func setGradientSpaceOffset(_ name: String, _ offset: CGFloat) {
-        if gradientSpaces.move(name, offset: offset) { LoomHostMotion.requestFrame(in: window) }
-    }
-
-    func removeGradientSpace(_ name: String) {
-        if gradientSpaces.remove(name) { LoomHostMotion.requestFrame(in: window) }
-    }
+extension LoomView {
+    var gradientSpaceStore: LoomGradientSpaceStore { gradientSpaces }
+    func gradientSpaceDidChange(_ name: String) { LoomHostMotion.requestFrame(in: window) }
 }
 #endif

@@ -20,10 +20,6 @@ public extension LoomModalMorph {
     }
 }
 
-extension LoomSpinnerBinding {
-    public static var presentToast: ((LoomHostWindow, Bool, @escaping () -> Void) -> (() -> Void)?)?
-}
-
 public extension LoomView {
     static func releaseActivePointerLock() { releasePointerLocks() }
 
@@ -50,9 +46,6 @@ public extension LoomView {
         return handleTaking("paste", [.string(id), .string(element(id: id)?.style.secretField.isEmpty == false ? "" : text)])
     }
 
-    static var busyLoadingText: String { get { LoomBusyTexts.loading } set { LoomBusyTexts.loading = newValue } }
-    static var busyDoneText: String { get { LoomBusyTexts.done } set { LoomBusyTexts.done = newValue } }
-    static var isReplacingAppearance: Bool { LoomAppearance.isChanging }
     func announceLayoutChange(focusingFirst: Bool = false) { postLayoutChange() }
     func adoptBacking(of window: LoomViewWindow?) {}
 
@@ -142,9 +135,5 @@ extension LoomView: LoomPendingRevealHost {
             return element(id: id)
         }
     }
-}
-
-enum LoomBusyTexts {
-    static var loading = "Loading", done = "Done"
 }
 #endif

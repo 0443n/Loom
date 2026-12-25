@@ -95,7 +95,6 @@ public extension LoomView {
         return scrollIndex.first(in: runtime)
     }
 
-    func overscroll(of element: Element) -> CGFloat { element.overscrollY }
     func animatedScrollOffset(of element: Element) -> CGFloat? {
         scrolling.index(of: element) != nil || isGliding(element) ? element.scrollOffset.y : nil
     }
@@ -158,13 +157,7 @@ public extension LoomView {
         }
     }
 
-    @discardableResult
-    func scroll(id: String, toOffset y: CGFloat, animated: Bool, duration: Double = 0.35, timing: LoomTiming? = nil, completion: ((Bool) -> Void)? = nil) -> Bool {
-        updateIfPending()
-        guard let element = element(id: id), element.kind == .scroll else { return false }
-        scroll(element, toOffset: y, animated: animated, duration: duration, timing: timing, completion: completion)
-        return true
-    }
+    internal func prepareScrollLookup() { updateIfPending() }
 
     func scrollFlight(of element: Element) -> (from: CGFloat, remaining: Double)? {
         guard let index = scrolling.index(of: element) else { return nil }
@@ -178,8 +171,6 @@ public extension LoomView {
         guard let index = scrolling.index(of: element), scrolling.moves[index].shown == element.scrollOffset.y else { return element.scrollOffset.y }
         return scrolling.moves[index].to
     }
-
-    func scroll(_ element: Element, by dy: CGFloat) { scrollByUser(element, by: dy) }
 
     func scrollByUser(_ element: Element, by dy: CGFloat) {
         cancelPendingMinimalReveal()

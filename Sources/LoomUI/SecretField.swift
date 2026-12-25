@@ -40,13 +40,6 @@ extension LoomView {
         }
     }
 
-    public func secretField(_ name: String) -> LoomSecretField {
-        if let field = secretFields[name] { return field }
-        let field = LoomSecretField()
-        bindSecretField(name, field)
-        return field
-    }
-
     func attachSecretField(_ e: Element, _ control: LoomNativeControl) {
         let name = e.style.secretField
         guard !name.isEmpty, let input = control as? LoomSecretInput else { return }

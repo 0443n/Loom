@@ -18,24 +18,14 @@ public extension LoomView {
     func snapshot(id: String) -> LoomPixelImage? { element(id: id).flatMap { surface.picture(of: $0, scale: max(1, window?.backingScaleFactor ?? 1)) } }
     func setPointerCursor(_ name: ((CGPoint) -> String?)?) { surface.pointerCursor = name }
     func isLifted(_ element: Element) -> Bool { surface.isLifted(element) || unprojectedFrame(of: element) != nil }
-    func renderedImage(ofElement id: String, scale: CGFloat) -> (image: LoomPixelImage, frame: CGRect)? {
-        updateIfPending()
-        guard let frame = element(id: id).map({ rect(of: $0) }), let image = renderedImage(of: frame, scale: scale) else { return nil }
-        return (image, frame)
-    }
 
     func textAction(at point: CGPoint) -> (id: String, payload: Value, frame: CGRect, cursor: String)? {
         surface.textAction(at: point).map { hit in (hit.id, hit.payload, hit.frame, hit.cursor) }
     }
+}
 
-    func bindLazyRowResources(to list: Element, prepare: @escaping (LoomLazyRowLifetime, Value) -> Void, retire: @escaping (LoomLazyRowLifetime) -> Void) -> Bool {
-        !retiringRuntime && trust == .app && runtime.bindLazyRowResources(to: list, prepare: prepare, retire: retire)
-    }
-
-    func autoscroll(_ element: Element, with event: LoomInputEvent) {
-        let y = convert(event.locationInWindow, from: nil).y, frame = rect(of: element)
-        let distance = y < frame.minY ? y - frame.minY : max(0, y - frame.maxY)
-        if element.maxScrollOffset > 0, distance != 0 { scrollByUser(element, by: distance) }
-    }
+extension LoomView {
+    func prepareRenderedImage() { updateIfPending() }
+    func didAutoscroll(_ element: Element) {}
 }
 #endif

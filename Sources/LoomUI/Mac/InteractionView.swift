@@ -11,10 +11,6 @@ final class LoomInteractionLayer: CALayer {
 }
 
 public extension LoomView {
-    func setInteractionHidden(_ hidden: Bool, id: String) {
-        if hidden { holdInteraction(true, id: id) } else { releaseInteraction(id: id) }
-    }
-
     func snapshot(id: String) -> CGImage? {
         guard let e = element(id: id) else { return nil }
         let own = e.renderObject as? CALayer
@@ -40,18 +36,8 @@ private extension CALayer {
 }
 
 extension LoomView: LoomInteractionHost {
-    var interactionRoot: Element { runtime.root }
-    var interactionBounds: CGRect { bounds }
-
-    func interactionElement(_ id: String) -> Element? { element(id: id) }
     func interactionFrame(_ element: Element) -> CGRect { rect(of: element) }
-    func interactionRadius(_ element: Element) -> CGFloat { (element.renderObject as? CALayer)?.cornerRadius ?? 0 }
-    func makeInteractionProxy(_ id: String) -> LoomInteractionView { LoomInteractionView(host: self, elementId: id) }
     func interactionDidChange() { invalidateRenderedText() }
-
-    func attachInteractionProxy(_ proxy: LoomInteractionView) {
-        if proxy.superview !== self { addSubview(proxy, positioned: .below, relativeTo: nil) }
-    }
 
     func concealElement(_ element: Element, _ hidden: Bool) {
         guard let layer = element.renderObject as? CALayer, layer.isHidden != hidden else { return }

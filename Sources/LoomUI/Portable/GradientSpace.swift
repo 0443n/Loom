@@ -8,6 +8,14 @@ protocol LoomGradientSpaceLayer: AnyObject {
     func showGradientColors(_ colors: [Color]?)
 }
 
+protocol LoomGradientSpaceStore: AnyObject {
+    func set(_ name: String, offset: CGFloat, color: @escaping (CGFloat) -> LoomColor)
+    func move(_ name: String, offset: CGFloat) -> Bool
+    func remove(_ name: String) -> Bool
+}
+
+extension LoomGradientSpaces: LoomGradientSpaceStore where Layer.Color == LoomColor {}
+
 final class LoomGradientSpaces<Layer: LoomGradientSpaceLayer> {
     private struct Space {
         var offset: CGFloat

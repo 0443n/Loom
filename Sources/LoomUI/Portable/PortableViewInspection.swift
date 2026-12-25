@@ -154,8 +154,6 @@ public extension LoomView {
         updateIfPending()
     }
 
-    func startSources() { runtime.activateSources() }
-
     func absoluteFrame(_ element: Element) -> CGRect { hosted.posedFrame(of: element) }
 
     func renderedFrame(_ element: Element) -> CGRect {
@@ -230,8 +228,6 @@ public extension LoomView {
         return surface.tokenRect(e, token: id)?.offsetBy(dx: origin.x, dy: origin.y)
     }
 
-    func interactionView(id: String) -> LoomHostView? { interactionView(id: id, capturesSnapshot: true) }
-
     func interactionView(id: String, capturesSnapshot: Bool) -> LoomHostView? {
         updateIfPending()
         if let proxy = interactionProxies[id], proxy.superview !== self {
@@ -284,10 +280,6 @@ public extension LoomView {
         }
     }
 
-    func firstTextInputResponder() -> LoomFocusTarget? {
-        LoomInputLookup.first(in: runtime.root) { inputTarget(of: $0) }
-    }
-
     internal func focusTarget(of element: Element) -> LoomViewInput {
         if let current = window?.focusTarget as? LoomViewInput, current.view === self, current.element === element { return current }
         return LoomViewInput(element, in: self)
@@ -295,24 +287,12 @@ public extension LoomView {
 }
 
 extension LoomView: LoomInteractionHost {
-    var interactionRoot: Element { runtime.root }
-    var interactionBounds: CGRect { bounds }
-    func interactionElement(_ id: String) -> Element? { element(id: id) }
     func interactionFrame(_ element: Element) -> CGRect { renderedFrame(element) }
-    func interactionRadius(_ element: Element) -> CGFloat { (element.renderObject as? SimpleLayer)?.cornerRadius ?? 0 }
     func interactionDidChange() {
         dropRenderedText()
         LoomHostMotion.requestFrame()
     }
     func concealElement(_ element: Element, _ hidden: Bool) { surface.conceal(element, hidden) }
-
-    func makeInteractionProxy(_ id: String) -> LoomInteractionView {
-        LoomInteractionView(host: self, elementId: id)
-    }
-
-    func attachInteractionProxy(_ proxy: LoomInteractionView) {
-        if proxy.superview !== self { addSubview(proxy, positioned: .below, relativeTo: nil) }
-    }
 }
 
 extension Element {

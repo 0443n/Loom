@@ -493,15 +493,8 @@ extension LoomView {
         return touched === e
     }
 
-    public func autoscroll(_ e: Element, with event: LoomInputEvent) {
-        guard e.rendered, e.maxScrollOffset > 0 else { return }
-        let p = convert(event.locationInWindow, from: nil)
-        let r = rect(of: e)
-        let dy = p.y < r.minY ? p.y - r.minY : p.y > r.maxY ? p.y - r.maxY : 0
-        guard dy != 0 else { return }
-        let before = e.scrollOffset.y
-        scrollByUser(e, by: dy)
-        if e.scrollOffset.y != before { (e.renderObject as? ScrollLayer)?.flashIndicator() }
+    func didAutoscroll(_ e: Element) {
+        (e.renderObject as? ScrollLayer)?.flashIndicator()
     }
 
     var handlesLiveScroll: Bool { runtime.hasHandler(Self.liveScrollHandler) }
@@ -509,9 +502,5 @@ extension LoomView {
     func notifyLiveScroll(_ e: Element, started: Bool, gesture: Bool = true) {
         if gesture { for (_, observer) in liveScrollObservers { observer(e, started) } }
         reportLiveScroll(e, started: started)
-    }
-
-    public func overscroll(of e: Element) -> CGFloat {
-        e.overscrollY
     }
 }

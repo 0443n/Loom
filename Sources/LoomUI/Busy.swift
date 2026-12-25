@@ -2,8 +2,6 @@ import Foundation
 import LoomCore
 
 extension LoomView {
-    public static var busyLoadingText = "Loading"
-    public static var busyDoneText = "Done"
     public static var busyAnnouncementDelay: Double = 0.25
 
     func isBusy(_ e: Element) -> Bool { runtime.hasBusy && e.isInBusySubtree }

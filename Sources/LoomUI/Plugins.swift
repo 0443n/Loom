@@ -1,14 +1,6 @@
 import LoomCore
 
 extension LoomView {
-    public func element(withId id: String) -> Element? {
-        var found: Element?
-        runtime.root.forEachDescendant { e in
-            if found == nil, e.style.id == id { found = e }
-        }
-        return found
-    }
-
     public var contentLayer: LoomPluginLayer { content }
 
     func attachPlugins() {

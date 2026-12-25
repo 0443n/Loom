@@ -18,7 +18,6 @@ public struct LoomRenderCounters: Equatable {
 
 extension LoomView: LoomHitWalkHost {}
 extension LoomView: LoomScaledDocument {}
-extension LoomView: LoomSecretFieldHost {}
 
 public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, LoomHorizontalScrollConsumer {
     private var storedRuntime: LoomRuntime
@@ -220,7 +219,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             update(force: true)
         }
     }
-    public var userActions: UInt64 { runtime.userActions }
     var storedOnScroll: ((Element) -> Void)?
     public var onScroll: ((Element) -> Void)? {
         get { storedOnScroll }
@@ -336,14 +334,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     var scrollInsets: (top: CGFloat, bottom: CGFloat)?
     var footerInset: CGFloat = 0 {
-        didSet {
-            if footerInset != oldValue, committed, applyScrollInsets(reset: oldValue > 0) { update(force: true) }
-        }
-    }
-
-    public func setScrollInsets(top: CGFloat, bottom: CGFloat) {
-        scrollInsets = (top, bottom)
-        if committed, applyScrollInsets() { update(force: true) }
+        didSet { footerInsetDidChange(from: oldValue) }
     }
 
     private var scheduled = false
@@ -464,10 +455,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var longPress: DispatchWorkItem?
     public internal(set) weak var activeElement: Element?
     public private(set) var activationEvent: NSEvent?
-    public static var buttonPointer = false
-    public static var buttonFeedback = false
-    public static var buttonHoverFallback = true
-    public static var allowsPressScaling = true
     var busyAnnouncement = LoomBusyAnnouncement()
     public var busyAnnouncer: ((String) -> Void)?
 
@@ -481,7 +468,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var baseLiveTheme: LoomTheme?
     #endif
 
-    private var presentationUpdate: LoomPresentationUpdate<LoomTheme>?
+    var presentationUpdate: LoomPresentationUpdate<LoomTheme>?
     private var scrollOffsetsToPreserve: Set<ObjectIdentifier> = []
 
     public var preservesTextSelectionOnThemeChange = false
@@ -491,15 +478,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         set { setTheme(newValue) }
     }
 
-    public func performPresentationUpdate(_ changes: () -> Void) {
-        guard presentationUpdate == nil else {
-            changes()
-            return
-        }
-        presentationUpdate = LoomPresentationUpdate()
-        changes()
-        guard let pending = presentationUpdate else { return }
-        presentationUpdate = nil
+    func finishPresentationUpdate(_ pending: LoomPresentationUpdate<LoomTheme>) {
         let fullRenders = themeStats.full
         if let request = pending.request {
             setTheme(request.theme, force: request.force, rebuilds: request.rebuilds, defersHidden: true)
@@ -606,6 +585,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     private var appliedTheme: LoomTheme
     let themeListeners = LoomThemeListeners()
+    var themeScale: CGFloat { renderer.scale }
+    func willObserveTheme() {}
     private var themeSchedule = LoomThemeSchedule<LoomTheme>()
     private var tokenBase: LoomTheme?
     private var tokens: LoomDocumentTokenState
@@ -856,16 +837,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    public func invalidateMedia(_ matching: (String) -> Bool) {
-        var found = false
-        runtime.root.forEachDescendant { e in
-            guard e.kind == .media, matching(e.style.image) else { return }
-            e.invalidateLayout()
-            found = true
-        }
-        if found, committed { update(force: true) }
-    }
-
     @objc private func mediaDataChanged(_ notification: Notification) {
         guard let id = notification.userInfo?[LoomMediaData.changedIDKey] as? String else { return }
         for (key, e) in renderer.controls where e.kind == .media {
@@ -964,36 +935,23 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return true
     }
 
-    func nativeChanged(_ e: Element, _ value: Value) {
-        if LoomNativeControlChange.flushes(e) {
-            flushingNow { applyNative(e, value) }
-        } else {
-            applyNative(e, value)
-        }
-    }
+    func flushingNativeChange(_ body: () -> Void) { flushingNow(body) }
+    var focusedInputElement: Element? { FocusPlan.input(isInWindow: isInWindow, responding: respondingInputElement, focused: focused) }
+    var nativeKinds: Set<NodeKind> { renderer.nativeKinds }
 
-    private func applyNative(_ e: Element, _ value: Value) {
-        LoomNativeControlChange.apply(value, to: e, in: runtime) { tapPointArguments($0, nil) }
-    }
-
-    @discardableResult
-    public func handle(_ name: String, _ arguments: [Value] = [], directInput: Bool = false) -> Bool {
+    func performHandling<R>(_ body: () -> R) -> R {
         handling += 1
-        let handled = runtime.handle(name, arguments, directInput: directInput)
-        handling -= 1
-        if handled { updateNow() }
-        return handled
+        defer { handling -= 1 }
+        return body()
     }
 
     package func handleTick(_ elapsed: Double) {
-        handling += 1
-        let handled = runtime.handle("tick", [.double((elapsed * 10000).rounded() / 10000)])
-        handling -= 1
-        if handled { updateIfPending() }
+        if performHandling({ runtime.handle("tick", [.double((elapsed * 10000).rounded() / 10000)]) }) { updateIfPending() }
     }
 
     private var retiringLazyRuntime = false
-    private let rowRetirement = LoomLazyRowRetirement<(context: LoomUIContext, document: Document?, binder: ((LoomView) -> Void)?)>()
+    var isRetiringRuntime: Bool { retiringLazyRuntime }
+    let rowRetirement = LoomLazyRowRetirement<(context: LoomUIContext, document: Document?, binder: ((LoomView) -> Void)?)>()
     private var requiresMainThreadHostText = false
 
     private func finishLazyRowRemovals(_ removed: [Element]) -> Bool {
@@ -1001,7 +959,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let runtime = runtime
         rowRetirement.retire(removed, from: runtime)
         syncLazyRowHostTextPolicy()
-        rowRetirement.resume { update(context: $0.context, document: $0.document, bindLazyRowResources: $0.binder) }
+        resumeRetiredRowUpdate()
         return self.runtime === runtime
     }
 
@@ -1017,14 +975,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         !requiresMainThreadHostText || (key.host == nil && LoomHostText.id(key.spans) == nil)
     }
 
-    @discardableResult
-    public func bindLazyRowResources(to list: Element, prepare: @escaping (LoomLazyRowLifetime, Value) -> Void,
-                                     retire: @escaping (LoomLazyRowLifetime) -> Void) -> Bool {
-        guard !retiringLazyRuntime, trust == .app,
-              runtime.bindLazyRowResources(to: list, prepare: prepare, retire: retire) else { return false }
-        syncLazyRowHostTextPolicy()
-        return true
-    }
+    func didBindLazyRowResources() { syncLazyRowHostTextPolicy() }
 
     public func reload(context: LoomUIContext, document: Document, bindLazyRowResources: ((LoomView) -> Void)? = nil) {
         guard runtime.document != document else {
@@ -1042,17 +993,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
            NSMaxRange(selection) <= editor.string.utf16.count { editor.selectedRange = selection }
     }
 
-    public func update(context: LoomUIContext, document: Document? = nil) {
-        update(context: context, document: document, bindLazyRowResources: nil)
+    func refreshContext(_ context: LoomUIContext, documentWasExplicit: Bool) {
+        if documentWasExplicit { runtime.endTimers() }
+        refresh(context: context)
     }
 
-    public func update(context: LoomUIContext, document: Document?, bindLazyRowResources: ((LoomView) -> Void)?) {
-        guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime, !rowRetirement.holds((context, document, bindLazyRowResources)) else { return }
-        if document == nil || document == runtime.document {
-            if document != nil { runtime.endTimers() }
-            refresh(context: context)
-            return
-        }
+    func replaceDocument(_ document: Document, context: LoomUIContext, bindLazyRowResources: ((LoomView) -> Void)?) {
         cancelReorder(revert: false)
         let state = LoomReloadState.slots(of: runtime)
         recycleNatives()
@@ -1072,7 +1018,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             renderer.detach(retired.root)
         }
         focus(nil)
-        if let document, document != runtime.document { pendingReveal = nil }
+        pendingReveal = nil
         adoptTextActions(context)
         installNativeKinds(context)
         renderer.glassFactory = context.makeGlass
@@ -1081,8 +1027,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         previewNative = context.makeNativeControl != nil ? context.previewNativeControl : nil
         textSystem.measureNativeControl = context.makeNativeControl != nil ? context.measureNativeControl : nil
         retired.cancelPendingAwaits()
-        if let document { LoomVectorRender.carryPreparation(from: retired.document.vectors, to: document.vectors) }
-        runtime = LoomRuntime(document: document ?? retired.document, environment: ContextEnvironment(context), initialState: LoomAccessibilityDisplay.seeded(state, for: document ?? retired.document), lazy: context.virtualizesLists, libraries: context.libraries, trust: trust, maximumElements: context.maximumElements, profiler: context.profiler ?? retired.profiler, imageSizes: { [weak textSystem] name in textSystem?.naturalImageSize(name) })
+        LoomVectorRender.carryPreparation(from: retired.document.vectors, to: document.vectors)
+        runtime = LoomRuntime(document: document, environment: ContextEnvironment(context), initialState: LoomAccessibilityDisplay.seeded(state, for: document), lazy: context.virtualizesLists, libraries: context.libraries, trust: trust, maximumElements: context.maximumElements, profiler: context.profiler ?? retired.profiler, imageSizes: { [weak textSystem] name in textSystem?.naturalImageSize(name) })
         (runtime.environment as? ContextEnvironment)?.textSystem = textSystem
         hitTestDepthContainerID = runtime.document.meta["hitTestDepthContainer"]?.asString
         hitDepthOrder = LoomHitDepthOrder()
@@ -1104,10 +1050,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    public func install(libraries: LoomLibraries) {
-        runtime.libraries = libraries
-        updateNow()
-    }
+    func completedLibraries(_ libraries: LoomLibraries) -> LoomLibraries { libraries }
 
     private func installNativeKinds(_ context: LoomUIContext) {
         let hasMedia = media != nil || !childDocuments.isEmpty
@@ -1326,23 +1269,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    public func startSources() {
-        runtime.activateSources()
-    }
-
-    public func cancelPendingAwaits() {
-        runtime.cancelPendingAwaits()
-    }
-
-    public func publish(_ name: String, _ value: Value) {
-        if Thread.isMainThread {
-            runtime.set(name, value)
-        } else {
-            LoomView.runtimeLock.lock()
-            let current = publishedRuntime
-            LoomView.runtimeLock.unlock()
-            current.publish(name, value)
-        }
+    func publishTargetRuntime() -> LoomRuntime {
+        LoomView.runtimeLock.lock()
+        defer { LoomView.runtimeLock.unlock() }
+        return publishedRuntime
     }
 
     public override var isFlipped: Bool { true }
@@ -1379,29 +1309,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var onVisibleRectChange: ((CGRect) -> Void)? {
         didSet { observeVisibleRect() }
     }
-    private var visibleRects = LoomVisibleRectObservation()
+    var visibleRects = LoomVisibleRectObservation()
 
-    private func observeVisibleRect() {
-        let center = NotificationCenter.default
-        guard visibleRects.restart(attached: window != nil, hasCallback: onVisibleRectChange != nil) else { return }
-        let report: (Notification) -> Void = { [weak self] _ in self?.reportVisibleRect() }
-        visibleRects.observers.append(center.addObserver(forName: NSView.frameDidChangeNotification, object: self, queue: nil, using: report))
-        var ancestor = superview
-        while let view = ancestor {
-            visibleRects.observers.append(center.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: nil, using: report))
-            if let clip = view as? NSClipView {
-                clip.postsBoundsChangedNotifications = true
-                visibleRects.observers.append(center.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: nil, using: report))
-            }
-            ancestor = view.superview
-        }
-        reportVisibleRect()
-    }
+    var observesVisibleRect: Bool { onVisibleRectChange != nil }
+    func visibleRectDidChange() {}
 
-    private func reportVisibleRect() {
-        guard let callback = onVisibleRectChange, window != nil else { return }
-        let rect = visibleRect
-        if visibleRects.update(rect) { callback(rect) }
+    func observeVisibleRectAncestor(_ view: NSView, report: @escaping () -> Void) {
+        guard view !== self, let clip = view as? NSClipView else { return }
+        clip.postsBoundsChangedNotifications = true
+        visibleRects.observers.append(NotificationCenter.default.observe(NSView.boundsDidChangeNotification, of: clip, report))
     }
 
     private weak var glideDocument: LoomMediaDocumentView?
@@ -1628,10 +1544,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if isShown { loomRuntimeNeedsFlush(runtime) }
     }
 
-    public func loomRuntime(_ runtime: LoomRuntime, emitted name: String, args: [Value]) {
-        onEmit?(name, args)
-    }
-
     public func loomRuntimeWillScheduleActions(_ runtime: LoomRuntime) {
         let center = NotificationCenter.default
         let name = NSWindow.willCloseNotification
@@ -1744,6 +1656,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func updateNow() { update(force: !committed) }
 
+    func forceUpdate() { update(force: true) }
+
     package func updateIfPending() {
         guard runtime.hasPendingChanges || heldUpdate != nil || !committed else { return }
         updateNow()
@@ -1782,20 +1696,16 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         rowMotion = nil
     }
 
-    public func updateNow(quietAppears: Bool) {
-        guard quietAppears, committed else {
-            updateNow()
-            return
-        }
+    func performQuietAppears(_ body: () -> Void) {
+        guard committed else { return body() }
         let wasQuiet = renderer.quietAppears
         renderer.quietAppears = true
-        updateNow()
+        body()
         renderer.quietAppears = wasQuiet
     }
 
-    public func updateNow(preservingScrollOffsetOf scroll: Element) {
+    func preparePreservedScrollOffset(_ scroll: Element) {
         scrollOffsetsToPreserve.insert(ObjectIdentifier(scroll))
-        updateNow()
     }
 
     func updateForMinimalReveal() {
@@ -2887,13 +2797,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return false
     }
 
-    public func textInputResponder(id: String) -> NSResponder? {
-        guard !isPassivePreview else { return nil }
-        if scheduled { update(force: false) }
-        if let e = element(id: id), let responder = keyFieldResponder(e) ?? (nativeInput(for: e) ?? materializedInput(e))?.responder { return responder }
-        guard let e = textInputElement(id: id) else { return nil }
-        return materializedInput(e)?.responder ?? textField(for: e)
-    }
+    var skipsTextInputLookup: Bool { isPassivePreview }
+    func flushForTextInputLookup() { if scheduled { update(force: false) } }
+    func directTextInputResponder(for e: Element) -> NSResponder? { keyFieldResponder(e) ?? (nativeInput(for: e) ?? materializedInput(e))?.responder }
+    func fallbackTextInputResponder(for e: Element) -> NSResponder? { keyFieldResponder(e) ?? materializedInput(e)?.responder ?? textField(for: e) }
 
     public var focusedFieldId: String? {
         focusedFieldElement.flatMap { fieldId($0) }
@@ -2923,11 +2830,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private var focusedFieldIsSecret: Bool {
         focusedFieldElement.map { !$0.style.secretField.isEmpty } ?? false
-    }
-
-    public func firstTextInputResponder() -> NSResponder? {
-        guard !isPassivePreview, hasTextInput else { return nil }
-        return LoomInputLookup.first(in: runtime.root) { (e: Element) -> NSResponder? in keyFieldResponder(e) ?? materializedInput(e)?.responder ?? textField(for: e) }
     }
 
     static var beep: () -> Void = { NSSound.beep() }
@@ -3024,12 +2926,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public func nativeView(for e: Element) -> NSView? { natives[ObjectIdentifier(e)]?.view }
 
     @discardableResult
-    public func releaseNative(id: String) -> NSView? {
-        guard let e = element(id: id) else { return nil }
-        return releaseNative(for: e)
-    }
-
-    @discardableResult
     public func releaseNative(for e: Element) -> NSView? {
         releaseNativeControl(for: e)?.view
     }
@@ -3070,11 +2966,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func nativeControl(for e: Element) -> LoomNativeControl? { natives[ObjectIdentifier(e)] }
-
-    @discardableResult
-    public func releaseNativeControl(id: String) -> LoomNativeControl? {
-        element(id: id).flatMap { releaseNativeControl(for: $0) }
-    }
 
     @discardableResult
     public func adoptNative(_ control: LoomNativeControl, forElementId id: String) -> Bool {
@@ -3194,10 +3085,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if updated != previous && updated != textView.string { replaceEditedText(updated, in: control, editor: textView) }
         }
         return result
-    }
-
-    package func isInteractive(_ e: Element) -> Bool {
-        e.isInteractive(nativeKinds: renderer.nativeKinds)
     }
 
     package func hit(_ e: Element, _ p: CGPoint, _ match: (Element) -> Bool) -> (Element, CGPoint)? {
@@ -5429,10 +5316,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if e.moveStrip(by: dx) { applyScroll(e) }
     }
 
-    public func scroll(_ e: Element, by dy: CGFloat) {
-        scrollByUser(e, by: dy)
-    }
-
     func navigateScroll(_ e: Element, by dy: CGFloat, aligning: LoomMinimalRevealAlignment? = nil) {
         layerScroll?.resetGlide(e)
         let previousAlignment = minimalRevealAlignment
@@ -5737,28 +5620,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    @discardableResult
-    public func scroll(id: String, toOffset y: CGFloat, animated: Bool, duration: Double = 0.35, timing: LoomTiming? = nil, completion: ((Bool) -> Void)? = nil) -> Bool {
-        guard let scroll = scrollElement(id: id) else { return false }
-        self.scroll(scroll, toOffset: y, animated: animated, duration: duration, timing: timing, completion: completion)
-        return true
-    }
+    func prepareScrollLookup() {}
 
     public func firstScroll() -> Element? { scrollIndex.first(in: runtime) }
 
-    public private(set) var playbackActive = true
+    public internal(set) var playbackActive = true
 
-    public func setPlaybackActive(_ active: Bool) {
-        guard playbackActive != active else { return }
-        playbackActive = active
-        if !active { releasePointerLock() }
-        if active {
-            content.resumeAnimations()
-            runtime.activateSources()
-        } else {
-            content.pauseAnimations()
-            runtime.suspendSources()
-        }
+    func applyPlaybackActive(_ active: Bool) {
+        if active { content.resumeAnimations() } else { content.pauseAnimations() }
         frameClock?.refresh()
     }
 

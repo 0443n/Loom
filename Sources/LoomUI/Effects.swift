@@ -1065,22 +1065,9 @@ extension Renderer {
 }
 
 extension LoomView {
-    public func setGradientSpace(_ name: String, offset: CGFloat, color: @escaping (CGFloat) -> CGColor) {
-        renderer.gradientSpaces.set(name, offset: offset, color: color)
-        resampleGradientSpace(name)
-    }
+    var gradientSpaceStore: LoomGradientSpaceStore { renderer.gradientSpaces }
 
-    public func setGradientSpaceOffset(_ name: String, _ offset: CGFloat) {
-        guard renderer.gradientSpaces.move(name, offset: offset) else { return }
-        resampleGradientSpace(name)
-    }
-
-    public func removeGradientSpace(_ name: String) {
-        guard renderer.gradientSpaces.remove(name) else { return }
-        resampleGradientSpace(name)
-    }
-
-    private func resampleGradientSpace(_ name: String) {
+    func gradientSpaceDidChange(_ name: String) {
         guard renderer.gradientSpaces.hasBindings else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)

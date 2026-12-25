@@ -20,10 +20,6 @@ extension LoomView {
     static var mainScreenRate: Int { LoomPlatformScreens.main.map { LoomFrameClock.benchRate ?? $0.frameRate } ?? 60 }
 }
 
-public func delay(_ delay: Double, onQueue queue: DispatchQueue = .main, closure: @escaping () -> Void) {
-    queue.asyncAfter(deadline: .now() + delay, execute: closure)
-}
-
 public class WindowSaver: NSObject, NSCoding {
     public var rect: NSRect
     public let requiredName: String

@@ -47,12 +47,6 @@ extension LoomView {
 
 public extension LoomView {
     @discardableResult
-    func releaseNative(id: String) -> LoomPlatformView? { element(id: id).flatMap(releaseNative) }
-
-    @discardableResult
-    func releaseNativeControl(id: String) -> LoomNativeControl? { element(id: id).flatMap(releaseNativeControl) }
-
-    @discardableResult
     func releaseNativeControl(for element: Element) -> LoomNativeControl? {
         let control = slots?.control(of: element)
         return releaseNative(for: element) == nil ? nil : control

@@ -40,7 +40,6 @@ public extension LoomView {
         return surface.picture(of: artwork, in: artwork.frame.offsetBy(dx: artwork.style.offsetX, dy: artwork.style.offsetY), scale: scale)
     }
 
-    static var glideActive: Bool { LoomTraceClock.glideActive }
     static func glassPressTransform(size: CGSize, stretch: CGPoint) -> LoomTransform3D { LoomGlassTouchPlan.stretch(size: size, tracking: true, delta: stretch).transform }
 
     @discardableResult
@@ -239,9 +238,5 @@ public extension LoomColorSpace {
 public func performSublayerRemoval(_ layer: SimpleLayer, animated: Bool, duration: Double = 0.2) {
     guard animated else { return layer.removeFromSuperlayer() }
     layer.animateAlpha(from: CGFloat(layer.opacity), to: 0, duration: duration, removeOnCompletion: false) { [weak layer] _ in layer?.removeFromSuperlayer() }
-}
-
-public func delay(_ delay: Double, onQueue queue: DispatchQueue = .main, closure: @escaping () -> Void) {
-    queue.asyncAfter(deadline: .now() + delay, execute: closure)
 }
 #endif

@@ -358,10 +358,6 @@ extension LoomView {
 }
 
 public extension LoomView {
-    func interactionView(id: String) -> NSView? {
-        interactionView(id: id, capturesSnapshot: true)
-    }
-
     func interactionView(id: String, capturesSnapshot: Bool) -> NSView? {
         interactionProxy(id: id, capturesSnapshot: capturesSnapshot)
     }
