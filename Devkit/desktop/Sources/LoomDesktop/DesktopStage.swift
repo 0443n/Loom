@@ -2,7 +2,7 @@ import CLoomHost
 import Foundation
 import LoomCompiler
 import LoomCore
-#if os(Linux) || os(Windows)
+#if LOOM_PORTABLE
 import LoomGeometry
 import LoomNavigation
 @_spi(LoomDesktop) import LoomUI
@@ -28,8 +28,8 @@ private extension SwipeIcon {
 
 extension Ink {
     init?(_ color: LoomColor) {
-        guard let parts = color.components, parts.count == 4 else { return nil }
-        self.init(Double(parts[0]), Double(parts[1]), Double(parts[2]), Double(parts[3]))
+        guard let parts = LoomTheme.srgbComponents(color) else { return nil }
+        self.init(parts[0], parts[1], parts[2], parts[3])
     }
 
     var text: String { "#" + String(UInt64(packed) + 0x1_0000_0000, radix: 16).dropFirst() }
@@ -40,10 +40,7 @@ extension Images {
         isWatched = LoomImageNames.isWatched
         wear(icons: theme.icons, pictures: theme.images.map { images in
             { name in
-                guard let image = images(name) else { return nil }
-                let row = image.width * 4
-                let pixels = image.bytesPerRow == row && image.pixels.count == row * image.height ? image.pixels
-                    : (0..<image.height).flatMap { image.pixels[$0 * image.bytesPerRow..<$0 * image.bytesPerRow + row] }
+                guard let image = images(name), let pixels = LoomBitmap.packedRows(image) else { return nil }
                 return (pixels, image.width, Double(max(1, theme.imageScale ?? System.backingScale)))
             }
         })
@@ -57,9 +54,16 @@ struct PinchedView {
 private extension Face {
     func font(italic: Bool) -> LoomFont {
         let weights = ["thin", "light", "regular", "medium", "semibold", "bold", "heavy", "black"], isMonospaced = family == Palette.monospaced
-        var face = LoomFontFace(name: isMonospaced || family == Palette.system ? LoomFontFace.systemName : family, weight: LoomFontWeight(named: weights.last { Palette.weight($0) <= weight } ?? "ultraLight"))
+        let name = weights.last { Palette.weight($0) <= weight } ?? "ultraLight"
+        #if canImport(CoreText)
+        let font = (isMonospaced || family == Palette.system ? nil : LoomFont.named(family, size: CGFloat(size)))
+            ?? LoomTheme.light.font(FontSpec(size: CGFloat(size), weight: name, monospaced: isMonospaced ? true : nil, digits: tabular ? true : nil))
+        return italic ? font.italicized() : font
+        #else
+        var face = LoomFontFace(name: isMonospaced || family == Palette.system ? LoomFontFace.systemName : family, weight: LoomFontWeight(named: name))
         (face.isItalic, face.isMonospaced, face.hasFixedDigits, face.design) = (italic, isMonospaced, tabular, isMonospaced ? "monospaced" : "")
         return LoomFont(face: face, size: CGFloat(size))
+        #endif
     }
 }
 

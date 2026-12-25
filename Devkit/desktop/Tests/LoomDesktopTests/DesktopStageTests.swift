@@ -1,4 +1,4 @@
-#if os(Linux) || os(Windows)
+#if LOOM_PORTABLE
 @testable import LoomDesktop
 import CLoomHost
 import LoomAudio
@@ -345,7 +345,7 @@ final class DesktopStageTests: XCTestCase {
         let window = LoomViewWindow(size: CGSize(width: 200, height: 100))
         let view = LoomView(document: try LoomCompiler.compile("Rect().fill(\"#00ff00\").fillWidth().fillHeight()"), context: context(.standard), frame: CGRect(x: 20, y: 10, width: 160, height: 60), trust: .app)
         window.root.addSubview(view)
-        let stage = try DesktopStage(window, title: "Editor picture"), editor = LoomTypesetEditor(attributes: [.font: LoomFont.systemFont(ofSize: 20), .foregroundColor: LoomColor(red: 1, green: 0, blue: 0, alpha: 1)])
+        let stage = try DesktopStage(window, title: "Editor picture"), editor = LoomTypesetEditor(attributes: [.font: LoomFont.systemFont(ofSize: 20), .foregroundColor: LoomColor.loomSRGB(red: 1, green: 0, blue: 0, alpha: 1)])
         editor.textInset = CGSize(width: 40, height: 10)
         editor.attach(to: view)
         stage.screen.frame(window.root.frame.size, scale: 1, time: 0)
@@ -1336,7 +1336,7 @@ final class DesktopStageTests: XCTestCase {
         let parent = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 40, height: 40)), child = SimpleLayer(frame: CGRect(x: 30, y: 10, width: 20, height: 20))
         parent.masksToBounds = true
         parent.addSublayer(child)
-        child.contents = LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 128, count: 16))
+        child.contents = LoomPixelImage.made(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 128, count: 16))
         child.opacity = 0.5
         let view = LoomLayerView(parent)
         view.frame = CGRect(x: 100, y: 200, width: 40, height: 40)
@@ -1357,7 +1357,7 @@ final class DesktopStageTests: XCTestCase {
         let layer = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 40, height: 40)), mask = SimpleLayer(frame: CGRect(x: 10, y: 10, width: 20, height: 20))
         layer.backgroundColor = LoomColor(red: 1, green: 0, blue: 0, alpha: 1)
         layer.mask = mask
-        mask.contents = LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 255, count: 16))
+        mask.contents = LoomPixelImage.made(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 255, count: 16))
         try show(LoomLayerView(layer))
         let drawn = try XCTUnwrap(shown("picture").first)
         XCTAssertEqual(drawn["fill"], .string(""))
@@ -1368,7 +1368,7 @@ final class DesktopStageTests: XCTestCase {
 
     func testADocumentWithARaisedContentLayerIsDrawnOverItsSubviews() throws {
         let view = LoomView(document: try LoomCompiler.compile("Rect()"), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 80, height: 80), trust: .app), layer = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
-        layer.contents = LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 128, count: 16))
+        layer.contents = LoomPixelImage.made(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 128, count: 16))
         view.addSubview(LoomLayerView(layer))
         try show(view)
         func order() -> [Bool] { shown("id").filter { $0["hosts"] == .bool(true) || $0["picture"] != .string("") }.map { $0["hosts"] == .bool(true) } }
@@ -1511,7 +1511,7 @@ final class DesktopStageTests: XCTestCase {
         layer.backgroundColor = LoomColor(red: 1, green: 0, blue: 0, alpha: 1)
         layer.cornerRadius = 10
         layer.maskedCorners = [.layerMinXMaxYCorner]
-        layer.contents = LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 128, count: 16))
+        layer.contents = LoomPixelImage.made(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 128, count: 16))
         try show(LoomLayerView(layer))
         let drawn = try XCTUnwrap(shown("picture").first)
         XCTAssertEqual([drawn["radiusTL"], drawn["radiusTR"], drawn["radiusBR"], drawn["radiusBL"]], [.double(0), .double(0), .double(0), .double(10)])
@@ -1709,7 +1709,7 @@ final class DesktopStageTests: XCTestCase {
         }.frame(width: 200, height: 200, alignment: .topLeading)
         """
         let film = SimpleLayer(), page = LoomHostView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
-        film.backgroundColor = LoomColor(red: 0, green: 0, blue: 1, alpha: 0.5)
+        film.backgroundColor = LoomColor.loomSRGB(red: 0, green: 0, blue: 1, alpha: 0.5)
         page.backgroundColor = .white
         let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(x: 0, y: 0, width: 200, height: 200), layers: { $0.kind == .media ? Video(film) : nil }, trust: .app)
         page.addSubview(view)
@@ -1775,7 +1775,7 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(piece["turn"]?.asDouble), 90, accuracy: 0.001)
     }
 
-    private func picture(_ level: UInt8) -> LoomPixelImage? { LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: (0..<4).flatMap { _ in [0, 0, level, 255] }) }
+    private func picture(_ level: UInt8) -> LoomPixelImage? { LoomPixelImage.made(width: 2, height: 2, bytesPerRow: 8, pixels: (0..<4).flatMap { _ in [0, 0, level, 255] }) }
 
     func testThePictureOfAViewIsDrawnUnderItsSubviews() throws {
         let page = LoomHostView(frame: CGRect(x: 20, y: 30, width: 40, height: 20)), below = LoomHostView(frame: CGRect(x: 0, y: 0, width: 10, height: 10)), image = picture(200)
@@ -1875,7 +1875,7 @@ final class DesktopStageTests: XCTestCase {
         return points.map { let color = picture.rgb($0, $1); return [color.r, color.g, color.b] }
     }
 
-    private func halves(_ left: [UInt8], _ right: [UInt8]) -> LoomPixelImage? { LoomPixelImage(width: 2, height: 1, bytesPerRow: 8, pixels: left + right) }
+    private func halves(_ left: [UInt8], _ right: [UInt8]) -> LoomPixelImage? { LoomPixelImage.made(width: 2, height: 1, bytesPerRow: 8, pixels: left + right) }
 
     func testATurnedPictureAndAFadeReachTheScreen() throws {
         let red: [UInt8] = [0, 0, 255, 255], green: [UInt8] = [0, 255, 0, 255]
@@ -1931,7 +1931,7 @@ final class DesktopStageTests: XCTestCase {
         for degrees in [CGFloat(0), 30, -50, 90] {
             let shown = try colors([(40, 50), (60, 50), (50, 35), (50, 65), (40, 44), (60, 56)], [{
                 let container = LoomNativeContainerView(frame: $0.bounds), turned = LoomHostView(frame: CGRect(x: 15, y: 12, width: 30, height: 16)), half = LoomHostView(frame: CGRect(x: 0, y: 0, width: 15, height: 16))
-                (turned.backgroundColor, half.backgroundColor) = (LoomColor(red: 0, green: 1, blue: 0, alpha: 1), LoomColor(red: 1, green: 0, blue: 0, alpha: 1))
+                (turned.backgroundColor, half.backgroundColor) = (LoomColor.loomSRGB(red: 0, green: 1, blue: 0, alpha: 1), LoomColor.loomSRGB(red: 1, green: 0, blue: 0, alpha: 1))
                 turned.addSubview(half)
                 container.addSubview(turned)
                 (turned.frameCenterRotation, container.frameCenterRotation) = (degrees, degrees)
@@ -1943,7 +1943,7 @@ final class DesktopStageTests: XCTestCase {
     }
 
     func testANamedCornerTurnsWithItsView() throws {
-        let corners = [(31, 21), (68, 21), (68, 78), (31, 78)], names: [CACornerMask] = [.layerMinXMaxYCorner, .layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMaxXMaxYCorner]
+        let corners = [(31, 21), (68, 21), (68, 78), (31, 78)], names: [LoomPlatformCorners] = [.layerMinXMaxYCorner, .layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMaxXMaxYCorner]
         for (index, name) in names.enumerated() {
             let shown = try colors(corners + [(50, 50)], [{
                 $0.backgroundColor = .black
@@ -2008,7 +2008,7 @@ final class DesktopStageTests: XCTestCase {
         let color = try XCTUnwrap(colors([(50, 50)], [
             {
                 $0.layer?.contents = self.halves(white, white)
-                $0.layer?.contentsTint = LoomColor(red: 1, green: 0, blue: 0, alpha: 1)
+                $0.layer?.contentsTint = LoomColor.loomSRGB(red: 1, green: 0, blue: 0, alpha: 1)
             },
             {
                 $0.layer?.contents = self.halves(white, white)
@@ -2077,7 +2077,7 @@ final class DesktopStageTests: XCTestCase {
             let page = LoomHostView(frame: CGRect(x: 0, y: 0, width: 80, height: 60)), slot = LoomHostView(frame: .zero), video = LoomEffects.videoLayer()
             page.backgroundColor = .white
             slot.backgroundColor = LoomColor(red: 0, green: 0, blue: 1, alpha: 1)
-            video.contents = LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: (0..<4).flatMap { _ in [0, 255, 0, 255] as [UInt8] })
+            video.contents = LoomPixelImage.made(width: 2, height: 2, bytesPerRow: 8, pixels: (0..<4).flatMap { _ in [0, 255, 0, 255] as [UInt8] })
             let source = "HStack(spacing: 0) { Rect().fill(\"#ff0000\").frame(width: 20, height: 60) Media(\"view\").frame(width: 30, height: 60)\(protection) Media(\"layer\").frame(width: 30, height: 60)\(protection) }"
             let view = LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: page.bounds, media: { element, _ in element.style.image == "view" ? LoomViewSlot(slot) : nil },
                                 layers: { $0.style.image == "layer" ? Video(video) : nil }, trust: .app, rendersInitially: false)
@@ -2127,7 +2127,7 @@ final class DesktopStageTests: XCTestCase {
 
     private final class Sticker: LoomOverlayEffect, LoomNativeContentProvider {
         let nativeContent: LoomHostLayer = SimpleLayer()
-        init() { layer.contents = LoomPixelImage(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 255, count: 16)) }
+        init() { layer.contents = LoomPixelImage.made(width: 2, height: 2, bytesPerRow: 8, pixels: [UInt8](repeating: 255, count: 16)) }
         func play(finished: @escaping () -> Void) {}
     }
 
@@ -2176,7 +2176,7 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertNil(surface.images.host?("peer:1", size))
         XCTAssertNil(surface.images.host?("peer:1", size))
         XCTAssertEqual(pictures.asked, ["peer:1 20"])
-        pictures.deliver?(LoomPixelImage(width: 1, height: 1, bytesPerRow: 4, pixels: [1, 2, 3, 255]), false)
+        pictures.deliver?(LoomPixelImage.made(width: 1, height: 1, bytesPerRow: 4, pixels: [1, 2, 3, 255]), false)
         XCTAssertNotNil(surface.images.host?("peer:1", size))
         for _ in 0..<121 { stage.arrange(in: self.size, scale: 1, time: 0) }
         XCTAssertNil(surface.images.host?("peer:1", size))
@@ -2544,7 +2544,7 @@ final class DesktopStageTests: XCTestCase {
             XCTAssertTrue(raised == shown, string)
             let isColored = stride(from: 0, to: shown.count, by: 4).contains { shown[$0] != shown[$0 + 2] }
             XCTAssertTrue(!isColored || string.hasPrefix("Joy"), string)
-            XCTAssertEqual(LoomCoreTextBackend.line(string, font: font).runs.contains { LoomFont.attribute($0.attributes[.font])?.hasColorGlyphs == true }, isColored, string)
+            XCTAssertEqual(hasColorGlyphs(LoomCoreTextBackend.line(string, font: font)), isColored, string)
         }
     }
 
@@ -2994,7 +2994,7 @@ final class DesktopStageTests: XCTestCase {
         }
         try pressCopyKeys()
         XCTAssertEqual(rich.map(\.string), ["today"])
-        XCTAssertEqual((rich.first?.attribute(.font, at: 0, effectiveRange: nil) as? LoomFont)?.pointSize, 14)
+        XCTAssertEqual(LoomFont.attribute(rich.first?.attribute(.font, at: 0, effectiveRange: nil))?.pointSize, 14)
         press(today, button: 1)
         XCTAssertNotNil(screen.openMenu)
         screen.choose(.copy)
@@ -3003,7 +3003,7 @@ final class DesktopStageTests: XCTestCase {
         view.setTextSelection(body, NSRange(location: 5, length: 9))
         let mixed = try XCTUnwrap(view.selectedAttributedText)
         XCTAssertEqual(mixed.string, "the guide")
-        XCTAssertEqual([0, 4].map { (mixed.attribute(.font, at: $0, effectiveRange: nil) as? LoomFont)?.isBold }, [true, false])
+        XCTAssertEqual([0, 4].map { LoomFont.attribute(mixed.attribute(.font, at: $0, effectiveRange: nil))?.isBold }, [true, false])
         XCTAssertEqual([0, 4].map { mixed.attribute(.link, at: $0, effectiveRange: nil) != nil }, [false, true])
     }
 
@@ -3300,7 +3300,7 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(part.frame, view.rect(of: try XCTUnwrap(view.element(id: "part"))))
         XCTAssertEqual([part.image.width, part.image.height], [20, 40])
         XCTAssertEqual(pixel(part.image, 4), [0, 0, 255, 255])
-        for row in [20, 36] { XCTAssertEqual(pixel(part.image, row), [ground.blue, ground.green, ground.red, ground.alpha].map { UInt8(($0 * 255).rounded()) }) }
+        for row in [20, 36] { XCTAssertEqual(pixel(part.image, row), bytes(of: ground)) }
         let preview = LoomView(document: view.runtime.document, theme: view.theme, environment: view.runtime.environment, initialState: ["low": .int(15)], frame: view.bounds, trust: .app, startsSources: false, rendersInitially: false)
         preview.backgroundToken = "clear"
         let other = try XCTUnwrap(preview.renderedImage(ofElement: "part", scale: 2)?.image)
@@ -3323,7 +3323,7 @@ final class DesktopStageTests: XCTestCase {
         func first() -> [UInt8]? { view.renderedImage(of: view.bounds, scale: 1).map { Array($0.pixels.prefix(4)) } }
         XCTAssertEqual(first(), [255, 0, 0, 255])
         view.runtime.set("hides", .bool(true))
-        XCTAssertEqual(first(), [ground.blue, ground.green, ground.red, ground.alpha].map { UInt8(($0 * 255).rounded()) })
+        XCTAssertEqual(first(), bytes(of: ground))
         view.runtime.set("hides", .bool(false))
         view.runtime.set("protects", .bool(true))
         XCTAssertNil(first())
@@ -3597,7 +3597,7 @@ final class DesktopStageTests: XCTestCase {
             var theme = LoomTheme.light
             theme.imageScale = 2
             theme.images = { name in
-                name == "icon.test" ? LoomPixelImage(width: 4, height: 6, bytesPerRow: 20, pixels: (0..<6).flatMap { _ in [UInt8](repeating: level, count: 16) + [1, 2, 3, 4] }) : nil
+                name == "icon.test" ? LoomPixelImage.made(width: 4, height: 6, bytesPerRow: 20, pixels: (0..<6).flatMap { _ in [UInt8](repeating: level, count: 16) + [1, 2, 3, 4] }) : nil
             }
             return theme
         }
@@ -3623,7 +3623,7 @@ final class DesktopStageTests: XCTestCase {
         let icons = LoomIconSet(table: try LoomVectorTable(bytes: LoomVectorTable.encode([("both", vector), ("packed", vector)])))
         var theme = LoomTheme.light
         theme.icons = icons
-        theme.images = { $0 == "both" ? LoomPixelImage(width: 1, height: 1, bytesPerRow: 4, pixels: [0, 0, 255, 255]) : nil }
+        theme.images = { $0 == "both" ? LoomPixelImage.made(width: 1, height: 1, bytesPerRow: 4, pixels: [0, 0, 255, 255]) : nil }
         let images = try iconView(theme, "HStack { Image(\"packed\") }").screen.images
         guard case .bitmap? = images.art("both"), case .vector? = images.art("packed") else { return XCTFail("the order is wrong") }
         XCTAssertFalse(images.takesInk("both"))
@@ -3669,7 +3669,7 @@ final class DesktopStageTests: XCTestCase {
         theme.imageScale = 2
         theme.images = { name in
             let side = name == "icon.searchField" ? 24 : name == "icon.searchClear" ? 20 : 0
-            return side == 0 ? nil : LoomPixelImage(width: side, height: side, bytesPerRow: side * 4, pixels: [UInt8](repeating: 255, count: side * side * 4))
+            return side == 0 ? nil : LoomPixelImage.made(width: side, height: side, bytesPerRow: side * 4, pixels: [UInt8](repeating: 255, count: side * side * 4))
         }
         let pictures = try place(theme)
         XCTAssertEqual(glyphs.icon.size, CGSize(width: 20, height: 20))

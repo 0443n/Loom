@@ -420,6 +420,16 @@ void loom_host_attention(void);
 void loom_host_wake(double seconds);
 void loom_host_pace(double seconds);
 void loom_host_shield(bool wanted);
+#ifndef __ANDROID__
+typedef struct { const float *_Nonnull data; size_t length; } LoomAudioSamples;
+bool loom_audio_start(void (*_Nonnull fill)(uint32_t frames), void (*_Nonnull lost)(void));
+void loom_audio_pause(void);
+bool loom_audio_playing(void);
+void loom_audio_push(LoomAudioSamples samples);
+static inline void loom_audio_queue(const float *_Nonnull data, size_t length) {
+    if (length > 0) { loom_audio_push((LoomAudioSamples){data, length}); }
+}
+#endif
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
 typedef struct { uint8_t bytes[16]; } LoomLocalAddress;
 LoomLocalAddress loom_local_address(void);
@@ -433,14 +443,6 @@ uint32_t loom_camera_run(uint32_t id, uint32_t node, bool direct, bool (*_Nonnul
 bool loom_camera_read(LoomMaskBuffer pixels);
 static inline bool loom_camera_copy(uint8_t *_Nonnull data, size_t length) {
     return length > 0 && loom_camera_read((LoomMaskBuffer){data, length});
-}
-typedef struct { const float *_Nonnull data; size_t length; } LoomAudioSamples;
-bool loom_audio_start(void (*_Nonnull fill)(uint32_t frames), void (*_Nonnull lost)(void));
-void loom_audio_pause(void);
-bool loom_audio_playing(void);
-void loom_audio_push(LoomAudioSamples samples);
-static inline void loom_audio_queue(const float *_Nonnull data, size_t length) {
-    if (length > 0) { loom_audio_push((LoomAudioSamples){data, length}); }
 }
 typedef struct { const uint8_t *_Nonnull ptr; size_t len; } LoomSoundBytes;
 bool loom_sound_audible(void);

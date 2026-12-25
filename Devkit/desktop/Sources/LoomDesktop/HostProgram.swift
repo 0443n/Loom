@@ -1,4 +1,4 @@
-#if os(Linux) || os(Windows)
+#if LOOM_PORTABLE
 import CLoomHost
 import Foundation
 import LoomNavigation
@@ -32,7 +32,9 @@ public final class LoomHostProgram {
     public init(_ arguments: [String], size: CGSize) throws {
         if let unknown = arguments.first(where: { $0.hasPrefix("--") && !Self.arguments.contains($0) }) { throw Failure("unknown option \(unknown)") }
         options = try Options(arguments, opensScreen: false)
+        #if os(Linux) || os(Windows)
         ZoneData.install()
+        #endif
         self.size = options.size ?? size
         #if os(Windows)
         SystemTimeZone.use()
