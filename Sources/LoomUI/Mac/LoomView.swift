@@ -1010,7 +1010,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func nativeChanged(_ e: Element, _ value: Value) {
-        if e.kind == .searchField || e.kind == .keyEntry {
+        if LoomNativeControlChange.flushes(e) {
             flushingNow { applyNative(e, value) }
         } else {
             applyNative(e, value)
@@ -1018,50 +1018,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func applyNative(_ e: Element, _ value: Value) {
-        if !e.style.secretField.isEmpty {
-            performSecretEdit(e, value)
-            return
-        }
-        if e.kind == .tokenField, case let .record(fields) = value, let removed = fields["removed"] {
-            if let a = e.style.onRemove { runtime.perform(action: a, on: e, arguments: [removed]) }
-            return
-        }
-        if e.kind == .codeField, case let .record(fields) = value, let code = fields["code"] {
-            if e.style.binding != nil {
-                runtime.writeBinding(e, code, newValue: value)
-            } else if let a = e.style.onChange {
-                runtime.perform(action: a, on: e, arguments: [value])
-            }
-            return
-        }
-        if e.kind == .textField, case let .record(fields) = value, let text = fields["text"] {
-            if e.style.binding != nil {
-                runtime.writeBinding(e, text, newValue: value)
-            } else if let a = e.style.onChange {
-                runtime.perform(action: a, on: e, arguments: [value])
-            }
-            return
-        }
-        if e.style.binding != nil {
-            runtime.writeBinding(e, value)
-            return
-        }
-        if let a = e.style.onChange {
-            runtime.perform(action: a, on: e, arguments: [value])
-            return
-        }
-        if e.kind == .toggle || e.kind == .segments, let a = e.style.onTap {
-            runtime.perform(action: a, on: e, arguments: e.kind == .toggle ? tapPointArguments(e, nil) : [value])
-            return
-        }
-        var p = e.parent
-        while let x = p {
-            if let a = x.style.onTap {
-                runtime.perform(action: a, on: x, arguments: tapPointArguments(x, nil))
-                return
-            }
-            p = x.parent
-        }
+        LoomNativeControlChange.apply(value, to: e, in: runtime) { tapPointArguments($0, nil) }
     }
 
     @discardableResult
@@ -2773,13 +2730,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             (n as? LoomSearchFieldControl)?.onCommand = takesCommand
             input.onSubmit = { [weak self, weak e] text in
                 guard let self = self, let e = e else { return }
-                if !e.style.secretField.isEmpty {
-                    self.performSecretSubmit(e, text)
-                    return
-                }
-                guard let a = e.style.onTap else { return }
-                self.onFieldSubmit?(e)
-                self.runtime.perform(action: a, on: e, arguments: [.string(text)])
+                LoomNativeControlChange.submit(text, of: e, in: self.runtime, field: self.secretFields[e.style.secretField]) { self.onFieldSubmit?(e) }
             }
             attachSecretField(e, n)
         }

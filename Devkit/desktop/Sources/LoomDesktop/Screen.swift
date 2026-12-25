@@ -863,6 +863,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #if LOOM_PORTABLE
     private var hostRow: Element? { hostingView?.accessibilityRow }
     private var hostLeavesOut: (Element) -> Bool { hostingView?.leavesOutAccessibilityRow() ?? { _ in false } }
+    private func hostFocuses(_ e: Element) { hostingView?.focusHostedControl(e) }
     private func hostShows(_ e: Element) -> Bool { hostingView?.prepareAccessibilityRowAction(e) != false }
     private func hostKeepsFocus(at p: CGPoint) -> Bool { hostingView?.preservesPointerFocus?(p) == true }
     private static let fieldCommands: [String: LoomFieldCommand] = ["escape": .cancel, "backspace": .deleteBackward, "enter": .submit]
@@ -875,6 +876,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #else
     private var hostRow: Element? { nil }
     private var hostLeavesOut: (Element) -> Bool { { _ in false } }
+    private func hostFocuses(_ e: Element) {}
     private func hostShows(_ e: Element) -> Bool { true }
     private func hostKeepsFocus(at p: CGPoint) -> Bool { false }
     private func hostTakes(_ name: String) -> Bool { false }
@@ -2983,6 +2985,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func focus(_ e: Element?, notify: Bool = true) {
+        if let e, painter.isHosted(e) {
+            focus(nil)
+            return hostFocuses(e)
+        }
         if focused != nil {
             focused = nil
             loom_host_redraw()
@@ -4091,7 +4097,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let mark = isEmbedded ? hostMark(in: area?.intersection(shown) ?? shown) : nil
         if isAccessibilityHidden, let mark { return [mark] }
         var nodes = Access(screen: self, type: type, field: painter.field, timeEntry: painter.timeEntry, focus: current, texts: painter.texts, strings: environment.strings, readsSensitive: readsSensitive,
-                           hidesText: sequence(first: self, next: \.parent).contains(where: \.isSecret), leavesOut: hostLeavesOut, place: { self.stableLayer($0).then(self.placement) },
+                           hidesText: sequence(first: self, next: \.parent).contains(where: \.isSecret), leavesOut: { [painter, hostLeavesOut] in painter.isHosted($0) || hostLeavesOut($0) }, place: { self.stableLayer($0).then(self.placement) },
                            embedded: { $0.kind == .media ? self.nested[Painter.source($0)].flatMap { $0.isOutsideAccess && !$0.hidesHostedViews || $0.isWithheld(readsSensitive) ? nil : $0 } : nil }).nodes(runtime.root, in: area?.intersection(shown) ?? shown)
         for index in nodes.indices where nodes[index].screen === self && !nodes[index].frame.isEmpty && !takesAccess(CGPoint(x: nodes[index].frame.midX, y: nodes[index].frame.midY)) { nodes[index].frame = .zero }
         if let first = mark ?? hostNode(in: area?.intersection(shown) ?? shown) { nodes.insert(first, at: 0) }
