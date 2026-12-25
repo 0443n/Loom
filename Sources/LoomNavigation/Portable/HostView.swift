@@ -253,13 +253,16 @@ open class LoomHostView: NSObject, LoomFocusHost {
         guard view.superview !== self else { return }
         view.superview = self
         view.move(to: window)
+        if !view.isHidden, isHiddenOrHasHiddenAncestor { view.report(true) }
     }
 
     public func removeFromSuperview() {
         guard let superview else { return }
+        let appears = !isHidden && superview.isHiddenOrHasHiddenAncestor
         superview.subviews.removeAll { $0 === self }
         self.superview = nil
         move(to: nil)
+        if appears { report(false) }
         stopSliding()
         stopFading()
         LoomHostMotion.requestFrame()
