@@ -658,6 +658,11 @@ final class DesktopStageTests: XCTestCase {
         frame(Float(size.width), Float(size.height), 1, LoomHostClock.now)
     }
 
+    private func stopClock() {
+        let start = LoomHostClock.now
+        LoomHostMotion.now = { start + Desktop.ahead }
+    }
+
     private func settle() {
         for _ in 0..<4 {
             _ = RunLoop.main.run(mode: .default, before: .distantPast)
@@ -3116,6 +3121,7 @@ final class DesktopStageTests: XCTestCase {
     private func halves(_ left: [UInt8], _ right: [UInt8]) -> LoomPixelImage? { LoomPixelImage.made(width: 2, height: 1, bytesPerRow: 8, pixels: left + right) }
 
     func testATurnedPictureAndAFadeReachTheScreen() throws {
+        stopClock()
         let red: [UInt8] = [0, 0, 255, 255], green: [UInt8] = [0, 255, 0, 255]
         func turned(_ degrees: CGFloat) -> (LoomHostView) -> Void {
             {
@@ -3270,6 +3276,7 @@ final class DesktopStageTests: XCTestCase {
     }
 
     func testAFadeThatStartsAgainLeavesFromTheNewestPicture() throws {
+        stopClock()
         func fade(to color: [UInt8], _ seconds: Double) -> (LoomHostView) -> Void {
             {
                 $0.layer?.contents = self.halves(color, color)
@@ -3285,6 +3292,7 @@ final class DesktopStageTests: XCTestCase {
     }
 
     func testThePictureBeforeKeepsItsTintWhileItLeaves() throws {
+        stopClock()
         let white: [UInt8] = [255, 255, 255, 255]
         let color = try XCTUnwrap(colors([(50, 50)], [
             {
@@ -3302,6 +3310,7 @@ final class DesktopStageTests: XCTestCase {
     }
 
     func testALayerFadesAndARaisedDocumentKeepsItsPicture() throws {
+        stopClock()
         let layer = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 40, height: 40)), images = [picture(200), picture(100)]
         layer.contents = images[0]
         try show(LoomLayerView(layer))
