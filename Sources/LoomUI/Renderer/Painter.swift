@@ -2292,12 +2292,13 @@ public final class Painter {
             } else {
                 soft = false
             }
-            if sliced || soft { recordPicture(id) }
+            let shown = sliced || soft ? id : sampled(id, sampling, c, parts[0].picture)
             if sliced, size.width > 0 {
                 c.clipping(rect, radii) { c in parts.forEach { _ = c.image(id, $0.target, picture: $0.picture, Radii(), time: time, tint: tint) } }
-            } else if !soft, !c.image(recorded(sampled(id, sampling, c, parts[0].picture)), parts[0].target, picture: parts[0].picture, radii, time: time, tint: tint) {
+            } else if !soft, !c.image(shown, parts[0].target, picture: parts[0].picture, radii, time: time, tint: tint) {
                 placeholder(name, c, rect, radii)
             }
+            recordPicture(shown, tint: tint)
             if loom_image_duration(id) > 0, loom_image_frame_count(id) > 1 { pace(1.0 / 60) }
         case nil: if !images.awaits(name), !symbol() { placeholder(name, c, rect, radii, stays: images.isMissing(name)) }
         }
@@ -2417,9 +2418,9 @@ public final class Painter {
             return pending
         }
         let id = shown.id
-        recordPicture(id, hosted: (name, asked, mode), isHeld: held != nil)
         let size = shown.size
         if size.width > 0 { _ = c.image(id, rect, picture: (LoomImagePlacement(mode) ?? .fit).rect(of: size, in: rect), radii, time: time, tint: tint) }
+        recordPicture(id, tint: tint, hosted: (name, asked, mode), isHeld: held != nil)
         if let next = picture?.next { expect(next) }
         return true
     }

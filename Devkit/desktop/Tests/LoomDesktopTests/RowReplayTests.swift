@@ -168,6 +168,46 @@ final class RowReplayTests: XCTestCase {
         }
     }
 
+    private func load(_ screen: Screen) {
+        let limit = Date(timeIntervalSinceNow: 10)
+        while screen.images.handles.values.contains(where: { loom_image_state($0) == 0 }), limit.timeIntervalSinceNow > 0 { Thread.sleep(forTimeInterval: 0.005) }
+    }
+
+    func testRowsWithOnePictureInTwoColorsAreCopied() throws {
+        let one = "\"accent\"", two = "i % 2 == 0 ? \"accent\" : \"red\"", swapped = "(i % 2 == 0) == (count < 3) ? \"accent\" : \"red\"", blinks = "i == 1 && count % 2 == 0 ? \"green\" : \(two)"
+        for name in ["star.fill", "late", "hosted"] {
+            func shown(_ color: String, steps: Int, scrolls: Bool, reuses: Bool = true) throws -> (picture: Data, replayed: Int) {
+                try shelf("Image(\"\(name)\").color(\(color)).tint(\(color)).frame(width: 24, height: 24)", steps: steps, scrolls: scrolls, reuses: reuses) { screen, step in
+                    if step == 0 { self.load(screen) }
+                    if step == 0, name == "hosted" {
+                        let id = loom_image_create()
+                        XCTAssertTrue(loom_image_show(id, 1, 1, [255, 255, 255, 255], 4))
+                        screen.images.host = { asked, _ in asked == name ? HostPicture(id: id) : nil }
+                        screen.painter.rows = [:]
+                    }
+                    guard step == 7, reuses else { return }
+                    for picture in screen.painter.rows.values.filter({ $0.number == loom_replay_number() }).flatMap(\.pictures) where picture.id != 0 {
+                        XCTAssertNotEqual(picture.tint, 0, name)
+                        XCTAssertEqual(loom_image_keep(picture.id, picture.tint), picture.stamp, "\(name) \(color)")
+                    }
+                }
+            }
+            for scrolls in [false, true] {
+                XCTAssertNotEqual(try shown(two, steps: 8, scrolls: scrolls).picture, try shown(one, steps: 8, scrolls: scrolls).picture)
+                for color in [two, swapped, blinks] {
+                    for steps in [5, 8] {
+                        XCTAssertEqual(try shown(color, steps: steps, scrolls: scrolls).picture, try shown(color, steps: steps, scrolls: scrolls, reuses: false).picture, "\(name) \(color), scrolls: \(scrolls), step \(steps)")
+                    }
+                }
+                guard name != "late" else { continue }
+                let still = try shown(one, steps: 8, scrolls: scrolls).replayed
+                XCTAssertGreaterThan(still, 0)
+                XCTAssertEqual(try shown(two, steps: 8, scrolls: scrolls).replayed, still, name)
+                XCTAssertTrue((1..<still).contains(try shown(swapped, steps: 8, scrolls: scrolls).replayed), name)
+            }
+        }
+    }
+
     func testAnIconGivesWayToAPictureThatArrivesLate() throws {
         func shown(reuses: Bool, arrives: Bool) throws -> Data {
             var isLoading = true
@@ -178,8 +218,7 @@ final class RowReplayTests: XCTestCase {
                     screen.images.probe = { isLoading ? (0, .zero) : state($0) }
                 case 3: screen.change(0) { $0.set("late", .bool(true)) }
                 case 8 where arrives:
-                    let limit = Date(timeIntervalSinceNow: 10)
-                    while screen.images.handles.values.contains(where: { loom_image_state($0) == 0 }), limit.timeIntervalSinceNow > 0 { Thread.sleep(forTimeInterval: 0.005) }
+                    self.load(screen)
                     isLoading = false
                 default: break
                 }

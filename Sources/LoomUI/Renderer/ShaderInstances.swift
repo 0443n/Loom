@@ -8,7 +8,7 @@ struct InstanceImage: Hashable {
 
     init(_ id: UInt32) {
         self.id = id
-        stamp = loom_image_keep(id)
+        stamp = loom_image_keep(id, 0)
     }
 
     var area: Int? {

@@ -563,6 +563,13 @@ impl Stage {
         self.frame.items.push(Item { clip, shape, curve });
     }
 
+    fn long_path(&mut self, key: u64) -> Option<&mut CachedPath> {
+        if let Some(cached) = self.earlier_long_paths.remove(&key) {
+            self.long_paths.insert(key, CachedPath { stays: true, ..cached });
+        }
+        self.long_paths.get_mut(&key)
+    }
+
     fn sweep_long_paths(&mut self) {
         self.earlier_long_paths.clear();
         std::mem::swap(&mut self.long_paths, &mut self.earlier_long_paths);
@@ -1611,10 +1618,7 @@ pub fn loom_path_again(kept: u64, color: u32) -> bool {
         if s.layers.is_open() || s.draws_in_software() {
             return false;
         }
-        if let Some(cached) = s.earlier_long_paths.remove(&kept) {
-            s.long_paths.insert(kept, CachedPath { stays: true, ..cached });
-        }
-        let Some(cached) = s.long_paths.get_mut(&kept) else { return false };
+        let Some(cached) = s.long_path(kept) else { return false };
         let outline = cached.shown(Some(&clip));
         s.layers.record(s.keeps_steps(&outline.area), s.frame.items.len(), &outline.contours);
         let fill = s.fill(color);
