@@ -1414,6 +1414,21 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if visibleRects.update(rect) { callback(rect) }
     }
 
+    private weak var glideDocument: LoomMediaDocumentView?
+
+    public override var visibleRect: NSRect {
+        guard let document = glideDocument, let shown = document.glideRect, isDescendant(of: document) else { return super.visibleRect }
+        let rect = convert(shown, from: document).intersection(bounds)
+        return rect.isNull ? .zero : rect
+    }
+
+    package func show(_ fresh: [CGRect], glidingIn document: LoomMediaDocumentView) {
+        guard contextInk != nil || onVisibleRectChange != nil else { return }
+        glideDocument = document
+        if contextInk != nil { fresh.forEach { setNeedsDisplay(convert($0, from: document)) } }
+        reportVisibleRect()
+    }
+
     public var usesAppKitAccessibility = false
     public var companions: [ObjectIdentifier: AnyObject] = [:]
     public var hostAccessibilityChildren: ((() -> [Any]?) -> [Any]?)?
