@@ -59,6 +59,7 @@ final class LoomLayerKeyframes: LoomHostMotionPlayer {
     }
 
     func advance(to time: TimeInterval) -> Bool {
+        guard layer != nil || completion != nil else { return false }
         let next = sample()
         if next.pose != pose {
             pose = next.pose
