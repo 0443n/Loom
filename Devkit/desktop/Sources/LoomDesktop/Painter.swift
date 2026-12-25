@@ -101,7 +101,7 @@ final class Painter {
     var wallpaperPictures: [WallpaperMotion.PictureKey: WallpaperMotion.Picture] = [:]
     let portableFills: PortableFills
     var hovered: Element?
-    var focusRing: (() -> KeyboardFocus.Ring?)?
+    var focusRing: (() -> (frame: CGRect, radius: CGFloat)?)?
     var overlays: ((Canvas) -> Double?)?
     var flights: Flights?
     var flightsPaint: ((Canvas) -> Void)?
