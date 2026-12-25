@@ -585,8 +585,8 @@ extension Screen: LoomViewSurface {
             return sequence(first: view as LoomHostView, next: \.superview).dropFirst().lazy.compactMap { ($0 as? LoomView)?.surface as? Screen }.first { $0.parent === self.parent }
         }
         scrollPathPage = { [weak self] in self?.hostingView?.scrollPathPage?.surface as? Screen }
-        images.host = { [weak self] name, size in self?.hostingView.flatMap { DesktopStage.holding($0)?.picture(name, size, of: $0) } }
-        images.hostLoads = { [weak self] name, size in self?.hostingView.flatMap { DesktopStage.holding($0)?.loads(name, size, of: $0) } ?? false }
+        images.host = { [weak self] name, size in self.flatMap { screen in screen.hostingView.flatMap { DesktopStage.holding($0)?.picture(name, size, mode: screen.images.hostMode, of: $0) } } }
+        images.hostLoads = { [weak self] name, size, mode in self?.hostingView.flatMap { DesktopStage.holding($0)?.loads(name, size, mode: mode, of: $0) } ?? false }
         painter.mountEmoji = { [weak self] items, element, origin, ink in
             guard let view = self?.hostingView else { return nil }
             let emoji = view.mountEmoji(items, of: element, at: origin, tint: ink.map { LoomColor.loomSRGB(red: $0.r, green: $0.g, blue: $0.b, alpha: $0.a) })
@@ -799,6 +799,7 @@ public final class DesktopStage: LoomWindowSystem {
         let width: Int
         let height: Int
         let scale: Int
+        let mode: String
     }
 
     private final class Loaded {
@@ -1647,19 +1648,20 @@ public final class DesktopStage: LoomWindowSystem {
         return true
     }
 
-    func picture(_ name: String, _ size: CGSize, of view: LoomView) -> HostPicture? {
-        guard let entry = load(name, size, of: view), let shown = entry.picture ?? entry.lent else { return nil }
+    func picture(_ name: String, _ size: CGSize, mode: String, of view: LoomView) -> HostPicture? {
+        guard let entry = load(name, size, mode: mode, of: view), let shown = entry.picture ?? entry.lent else { return nil }
         var picture = HostPicture(id: shown.id, scale: Double(max(1, window.backingScaleFactor)))
         picture.isLent = entry.picture == nil
         return picture
     }
 
-    func loads(_ name: String, _ size: CGSize, of view: LoomView) -> Bool { load(name, size, of: view).map { $0.answered == nil } == true }
+    func loads(_ name: String, _ size: CGSize, mode: String, of view: LoomView) -> Bool { load(name, size, mode: mode, of: view).map { $0.answered == nil } == true }
 
-    private func load(_ name: String, _ size: CGSize, of view: LoomView) -> Loaded? {
+    private func load(_ name: String, _ size: CGSize, mode: String, of view: LoomView) -> Loaded? {
         guard let source = view.images, source.handles(name) else { return nil }
         let scale = window.backingScaleFactor
-        let asked = Asked(source: ObjectIdentifier(source), name: name, width: Int(size.width.rounded()), height: Int(size.height.rounded()), scale: Int((scale * 100).rounded()))
+        let options = source.appliesTransforms(name) ? LoomImageOptions(contentMode: mode) : LoomImageOptions()
+        let asked = Asked(source: ObjectIdentifier(source), name: name, width: Int(size.width.rounded()), height: Int(size.height.rounded()), scale: Int((scale * 100).rounded()), mode: options.contentMode)
         if let known = loaded[asked] {
             known.turn = turn
             return known
@@ -1673,7 +1675,7 @@ public final class DesktopStage: LoomWindowSystem {
         let entry = Loaded(source, identity: identity, number: requests, lent: lent?.value.picture)
         entry.turn = turn
         loaded[asked] = entry
-        entry.request = source.loadImage(name, size: size, scale: scale) { [weak entry] image, _ in
+        entry.request = source.loadImage(name, size: size, scale: scale, options: options) { [weak entry] image, _ in
             let show = {
                 guard let entry else { return }
                 entry.show(image)

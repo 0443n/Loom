@@ -402,13 +402,22 @@ public final class Images {
     }
 
     public var host: ((String, CGSize) -> HostPicture?)?
+    private(set) var hostMode = "fill"
     var hostHandles: (String) -> Bool = { _ in false }
     var hostIdentity: (String) -> String? = { _ in nil }
-    var hostLoads: (String, CGSize) -> Bool = { _, _ in false }
+    var hostLoads: (_ name: String, _ size: CGSize, _ mode: String) -> Bool = { _, _, _ in false }
     var isWatched: (String) -> Bool = { _ in false }
     var isDrawn: () -> Bool = { true }
     var asking: (_ name: String, _ isAsking: Bool) -> Void = { _, _ in }
     var hostSize: ((String) -> CGSize?)?
+
+    static func hostMode(_ mode: String) -> String { mode.isEmpty ? "fill" : mode }
+
+    func hosted(_ name: String, _ size: CGSize, mode: String) -> HostPicture? {
+        hostMode = Images.hostMode(mode)
+        defer { hostMode = "fill" }
+        return host?(name, size)
+    }
 
     func picture(_ name: String) -> UInt32? { lookup(name).map(open) }
 

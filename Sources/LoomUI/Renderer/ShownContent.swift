@@ -137,10 +137,11 @@ final class ShownContent {
         if !follows || fade?.isRunning(at: time) == false { fade = nil }
         guard next != face else { return false }
         if follows, let face, size.width > 0, size.height > 0, let sameContent = images.sameContent(face.name, next.name) {
-            let change = LoomSourceImageChange(crossfade: e.style.crossfadesHosted ? e.style.crossfade : nil, hasPicture: images.host?(face.name, size) != nil,
+            let mode = Images.hostMode(e.style.contentMode)
+            let change = LoomSourceImageChange(crossfade: e.style.crossfadesHosted ? e.style.crossfade : nil, hasPicture: images.hosted(face.name, size, mode: mode) != nil,
                                                sameContent: sameContent, sameName: face.name == next.name)
-            if !change.clearsWhilePending, images.hostLoads(next.name, size) { return false }
-            guard let transition = change.transition, images.host?(next.name, size) != nil else {
+            if !change.clearsWhilePending, images.hostLoads(next.name, size, mode) { return false }
+            guard let transition = change.transition, images.hosted(next.name, size, mode: mode) != nil else {
                 (self.face, fade) = (next, sameContent ? fade : nil)
                 return false
             }
