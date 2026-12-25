@@ -5,6 +5,7 @@ public struct LoomHostRules {
     public var rowKeep: CGFloat?
     public var buildsRowsAheadLater = false
     public var rigidRows = false
+    public var suppressesRowMotion = false
     public var fadesOffscreenMoves = false
     public var moveBackdrop: String?
     public var fractionalFrameIDs: Set<String> = []

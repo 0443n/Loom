@@ -1531,7 +1531,7 @@ final class Painter {
 
     func follow(_ session: LoomLayoutSession) {
         followed = session
-        animations.holdsStill = { [weak session] in session?.holdsRowContent($0) == true }
+        animations.holdsStill = { [weak session] in session?.holdsRowContent($0) == true || session?.holdsRowMotion($0) == true }
         session.runtime.willChange = { [weak self] in self?.record($0) }
         session.onAnimatedUpdate = { [weak self] update in
             guard let self else { return }
