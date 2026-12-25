@@ -1,5 +1,6 @@
 @testable import LoomDesktop
 import LoomCompiler
+import LoomUI
 import XCTest
 
 final class QuietPointerTests: XCTestCase {
@@ -55,6 +56,31 @@ final class QuietPointerTests: XCTestCase {
             screen.frame(size, scale: 1, time: 1)
             XCTAssertEqual(asks(screen, 100, 50), changes, modifier)
         }
+    }
+
+    private func cursor(_ source: String, _ x: Double = 20, _ y: Double = 20) throws -> UInt32 {
+        let screen = try open(half(source))
+        screen.move(CGPoint(x: x, y: y), held: false)
+        screen.frame(size, scale: 1, time: 1)
+        return (screen.shownCursor ?? nil) ?? CursorName.kind("")
+    }
+
+    func testAButtonShowsTheHandOnlyWhenTheAppAsksForIt() throws {
+        let old = LoomView.buttonPointer
+        defer { LoomView.buttonPointer = old }
+        let row = "Rect().frame(width: 200, height: 100).onTap { emit(\"tap\") }", hand = CursorName.kind("pointingHand"), arrow = CursorName.kind("")
+        LoomView.buttonPointer = false
+        XCTAssertEqual(try cursor(row), arrow)
+        XCTAssertEqual(try cursor("\(row).cursor(\"pointer\")"), hand)
+        LoomView.buttonPointer = true
+        XCTAssertEqual(try cursor(row), hand)
+        XCTAssertEqual(try cursor(row, 20, 150), arrow)
+        XCTAssertEqual(try cursor("Button { Text(\"Title\") }.frame(width: 200, height: 100).onTap {}"), hand)
+        XCTAssertEqual(try cursor("\(row).disabled(true)"), arrow)
+        XCTAssertEqual(try cursor("\(row).accessibility(\"Row\", role: \"none\")"), arrow)
+        XCTAssertEqual(try cursor("\(row).cursor(\"crosshair\")"), CursorName.kind("crosshair"))
+        XCTAssertEqual(try cursor("ZStack { Rect().frame(width: 200, height: 100).cursor(\"crosshair\"); \(row) }"), hand)
+        XCTAssertEqual(try cursor("ZStack { \(row); Rect().frame(width: 200, height: 100).cursor(\"crosshair\") }"), CursorName.kind("crosshair"))
     }
 
     func testAViewThatFollowsThePointerAsksForEveryMove() throws {

@@ -1037,13 +1037,14 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let drag = painter.textDrag, drag.isActive { return drag.cursor }
         var firstText: (Element, CGPoint)?
         var firstTextOrInteractive: (Element, CGPoint)?
-        var name = ""
+        var name = "", overButton = false
         let field = uncoveredHit(p) { e, local in
             if Field.takes(e), Field.opens(e), e.kind != .codeField { return true }
             if firstText == nil, takesText(e) { firstText = (e, local) }
             if firstTextOrInteractive == nil, takesText(e) || Self.interactive(e) { firstTextOrInteractive = (e, local) }
-            if name.isEmpty { name = e.style.cursor }
-            if name.isEmpty, e.kind == .chartPreview, !e.style.disabled { name = ChartPreview.of(e).state.cursor(at: local, in: ChartPreview.area(e.frame.size)) ?? "" }
+            if name.isEmpty, !overButton { name = e.style.cursor }
+            if name.isEmpty, !overButton, e.kind == .chartPreview, !e.style.disabled { name = ChartPreview.of(e).state.cursor(at: local, in: ChartPreview.area(e.frame.size)) ?? "" }
+            if name.isEmpty, LoomView.buttonPointer, !e.style.disabled, e.kind == .button || e.style.onTap != nil, e.style.accessibilityRole != "none" { overButton = true }
             return false
         }
         if let (e, local) = field, clears(e, at: local) || token(e, at: local) != nil { return 0 }
@@ -1054,7 +1055,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let pointerCursor { return pointerCursor(p).map(CursorName.kind) }
         if let (e, local) = firstText, link(e, at: local) != nil { return 1 }
         if let (e, local) = firstText, name.isEmpty, e.style.selectable, type.selectable(e).covers(local) { return 2 }
-        return name.isEmpty ? nil : CursorName.kind(name)
+        return name.isEmpty ? overButton ? CursorName.kind("pointingHand") : nil : CursorName.kind(name)
     }
 
     private func hoverUnavailable(_ target: Element) -> Bool {
