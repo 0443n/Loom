@@ -163,6 +163,7 @@ extension Screen: LoomViewSurface {
     }
 
     var hostingView: LoomView? { host as? LoomView }
+    var pressedHost: PressedHost? { hostingView.flatMap { $0.scalesHostLayerOnPress ? $0 : nil } }
 
     private(set) static var askers: [String: [ObjectIdentifier: () -> Screen?]] = [:]
 
@@ -523,6 +524,8 @@ extension Screen: LoomViewSurface {
         spoilersChanged = { [weak self] in self?.hostingView?.spoilersDidChange() }
     }
 }
+
+extension LoomView: PressedHost {}
 
 private final class FlightDeck: LoomFlightHost {
     private let screen: Screen
@@ -1263,6 +1266,7 @@ final class DesktopStage: LoomWindowSystem {
     func perform(in _: LoomViewWindow, _ work: () -> Void) { if let host { host.perform(work) } else { work() } }
     func visibleScreenFrame(of _: LoomViewWindow) -> CGRect? { nil }
     func isFullScreen(_: LoomViewWindow) -> Bool? { host?.isFullScreen }
+    func hasSheetOrMenu(_: LoomViewWindow) -> Bool { screen.top.showsMenu }
 
     func titleChanged(of window: LoomViewWindow) {
         screen.title = window.title

@@ -362,6 +362,7 @@ final class PortableLayerAnimationsTests: XCTestCase {
         func setCaptureExclusion(_: CGRect?, of _: LoomViewWindow) -> Bool { false }
         func isFullScreen(_: LoomViewWindow) -> Bool? { nil }
         func titleChanged(of _: LoomViewWindow) {}
+        func hasSheetOrMenu(_: LoomViewWindow) -> Bool { false }
         func perform(in window: LoomViewWindow, _ work: () -> Void) {
             performed.append(ObjectIdentifier(window))
             work()
