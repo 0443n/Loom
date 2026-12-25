@@ -49,7 +49,7 @@ public final class Painter {
     let headers: LoomHeaderPins
     let transitions: Transitions
     public var palette: Palette { type.palette }
-    var scale: CGFloat = 1
+    public var scale: CGFloat = 1
     var time = 0.0 {
         didSet {
             active = isActive()

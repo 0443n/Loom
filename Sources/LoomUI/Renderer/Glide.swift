@@ -177,7 +177,7 @@ extension Screen {
         pageSwipes.isEmpty && !scrollRouter.isLocked(at: clock.now) && declinesWheel?(p, wheel) == true
     }
 
-    func endGlide() {
+    public func endGlide() {
         guard let owner = glideOwner else { return }
         glideOwner = nil
         if owner.kind == .screen { owner.screen?.endGlide() }
@@ -269,8 +269,15 @@ extension Screen {
         }
         guard e.kind == .hscroll || ScrollBar.scrolls(e) else { return false }
         let vertical = e.kind != .hscroll, wheel = !vertical && !e.style.stripWheel && dy != 0, delta = vertical || wheel ? dy : dx
-        let limit = vertical ? e.maxScrollOffset : e.contentSize.width - e.frame.width
-        let step = GlideOwner.step(Double(vertical ? e.scrollOffset.y : e.scrollOffset.x), Double(limit), by: delta)
+        func reach() -> (offset: Double, moves: Bool) {
+            let limit = vertical ? e.maxScrollOffset : e.contentSize.width - e.frame.width
+            return GlideOwner.step(Double(vertical ? e.scrollOffset.y : e.scrollOffset.x), Double(limit), by: delta)
+        }
+        var step = reach()
+        if !step.moves, runtime.hasPendingChanges {
+            layoutChanges()
+            step = reach()
+        }
         scrollLive(ScrollStep(targetID: "", axis: vertical ? .vertical : .horizontal, newOffset: step.offset, consumed: 0), on: e, precise: true)
         if vertical, !step.moves {
             endLiveScroll()
