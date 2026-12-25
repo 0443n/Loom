@@ -180,6 +180,25 @@ final class RowReplayTests: XCTestCase {
         XCTAssertEqual(try shown(reuses: true, arrives: true), painted)
     }
 
+    private let deep = ".rotation3D(30, axis: \"y\", perspective: 300)"
+
+    func testAnIconTurnedWithDepthIsPaintedInEveryFrame() throws {
+        let icon = "Image(\"leaf\").color(\"accent\").frame(width: 24, height: 24)"
+        for scrolls in [false, true] {
+            let painted = try shelf(icon + deep, steps: 6, scrolls: scrolls, reuses: false), shown = try shelf(icon + deep, steps: 6, scrolls: scrolls)
+            XCTAssertEqual(shown.replayed, 0)
+            XCTAssertEqual(shown.picture, painted.picture, "scrolls: \(scrolls)")
+            XCTAssertNotEqual(shown.picture, try shelf(icon, steps: 6, scrolls: scrolls).picture)
+        }
+    }
+
+    func testTheRowsOfAListTurnedWithDepthStayInPlace() throws {
+        let row = "Rect().fill(\"red\").frame(width: 30, height: 12)"
+        let painted = try scrolled(row, look: deep, reuses: false), shown = try scrolled(row, look: deep, reuses: true)
+        XCTAssertEqual(shown.picture, painted.picture)
+        XCTAssertNotEqual(shown.picture, try scrolled(row, reuses: true).picture)
+    }
+
     func testARowWithAMatrixIsPaintedInEveryFrame() throws {
         for matrix in ["[1.1, 0, 0, 1.1, 8, 0]", "[1, 0.1, 0, 0.9, 0, 0]"] {
             let change = ".transform(matrix: \(matrix))"
@@ -735,9 +754,9 @@ final class RowReplayTests: XCTestCase {
         }
     }
 
-    private func scrolled(_ row: String, height: Int = 30, by dy: Double = -2, scale: Float = 1, reuses: Bool) throws -> (picture: Data, replayed: Int) {
+    private func scrolled(_ row: String, height: Int = 30, by dy: Double = -2, scale: Float = 1, look: String = "", reuses: Bool) throws -> (picture: Data, replayed: Int) {
         let size = CGSize(width: 120, height: 200)
-        let document = try LoomCompiler.compile("ScrollView { for n in \(Array(0..<20)) key n { VStack(alignment: \"leading\") { \(row) }.frame(width: 80, height: \(height)) } }.fillWidth().fillHeight()")
+        let document = try LoomCompiler.compile("ScrollView { for n in \(Array(0..<20)) key n { VStack(alignment: \"leading\") { \(row) }.frame(width: 80, height: \(height)) } }.fillWidth().fillHeight()\(look)")
         let screen = try Screen(document: document, title: "", size: size, state: [:])
         screen.painter.reusesRows = reuses
         let picture = try picture(Film(size: size, scale: scale, frame: { screen.frame(size, scale: $0, time: 1) }, step: { step in
