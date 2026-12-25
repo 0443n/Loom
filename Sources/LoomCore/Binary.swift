@@ -684,7 +684,9 @@ extension Document {
         for _ in 0..<stringCount {
             let len = try r.uint(max: min(r.bytes.count, LoomRuntimeLimits.stringBytes))
             guard len <= r.bytes.count - r.pos else { throw r.fail("string past end") }
-            guard let s = LoomWireBytes.text(r.bytes[r.pos..<r.pos + len]) else { throw r.fail("bad utf8") }
+            let slice = r.bytes[r.pos..<r.pos + len]
+            let decoded = slice.starts(with: [0xEF, 0xBB, 0xBF]) ? String(bytes: slice, encoding: .utf8) : LoomWireBytes.text(slice)
+            guard let s = decoded else { throw r.fail("bad utf8") }
             r.pos += len
             r.strings.append(s)
         }
