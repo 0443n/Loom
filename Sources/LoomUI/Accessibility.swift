@@ -53,9 +53,8 @@ extension LoomView {
 
     func step(_ e: Element?, up: Bool) -> Bool {
         if let e, e.kind == .stepSlider { return stepSlider(e, by: up ? 1 : -1) }
-        guard let e = e, e.takesSliderSteps else { return false }
-        let step = sliderStep(e)
-        setSlider(e, max(e.style.minValue, min(e.style.maxValue, e.style.value + (up ? step : -step))))
+        guard let e = e, e.takesSliderSteps, !isBusy(e) else { return false }
+        if let next = LoomSliderStep.value(from: e.style.value, by: up ? 1 : -1, style: e.style) { setSlider(e, next) }
         updateNow()
         return true
     }

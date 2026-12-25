@@ -100,9 +100,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var pressedPoint = CGPoint.zero
     private var drag: Element?
     private var adjusted: TimeEntry?
-    private var scrubbed: (element: Element, action: Int32)?
+    private var scrubState = LoomScrubState()
     private var knobGrab: CGPoint?
-    private var scrubHover: (element: Element, value: Double)?
     private var gesture: DragGesture?
     private var pressing: HeldView?
     private var pressedToken: (hit: TokenList.Hit, keepsFocus: Bool)?
@@ -957,7 +956,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private var keptElements: [Element] {
-        [hostRow, pressedChild?.hostElement, segmenting, painter.field?.element, focused, painter.selection?.element, painter.timeEntry?.element, pinched, painter.pressed, pressing?.element, drag, gesture?.element, painter.reorder?.row, painter.bar.held, hoverHandler.element, scrubbed?.element, scrubHover?.element].compactMap { $0 } + dropTargets + painter.swipes.elements + painter.stepThumbs.values.map(\.element) + scrollActions.keptTargets
+        [hostRow, pressedChild?.hostElement, segmenting, painter.field?.element, focused, painter.selection?.element, painter.timeEntry?.element, pinched, painter.pressed, pressing?.element, drag, gesture?.element, painter.reorder?.row, painter.bar.held, hoverHandler.element, scrubState.active?.element, scrubState.hover?.element].compactMap { $0 } + dropTargets + painter.swipes.elements + painter.stepThumbs.values.map(\.element) + scrollActions.keptTargets
     }
 
     func isBusy(_ e: Element) -> Bool { runtime.hasBusy && e.isInBusySubtree || hosting.map { $0.parent.isBusy($0.element) } == true }
@@ -1795,9 +1794,9 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         (drag, pressedSpoiler) = (nil, nil)
         (selecting, selectingText, selectionGrew, clearing) = (false, false, false, false)
         cancelReorder()
-        let scrubbing = scrubbed?.element
-        (scrubbed, painter.scrub, painter.leftPress) = (nil, nil, nil)
-        if endsScrub, let scrubbing { scrub(scrubbing, "end", nil) }
+        let scrubbing = scrubState.cancel()
+        (painter.scrub, painter.leftPress) = (nil, nil)
+        if endsScrub, let scrubbing { runtime.perform(action: scrubbing.action, on: scrubbing.element, arguments: [.string("end"), .null]) }
         let child = pressedChild
         pressedChild = nil
         child?.settlePress(endsScrub: endsScrub)
@@ -1990,12 +1989,12 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         startPress()
         if e.kind == .slider || e.kind == .stepSlider {
             if e.kind == .stepSlider, !painter.track(e).pressArea.contains(local) { return }
-            if clicks == 2, !e.style.disabled, SeekBar.hasKnob(e) {
-                change(e, .double(e.style.origin ?? e.style.minValue))
+            if LoomSliderStep.isResetClick(clicks: clicks, style: e.style) {
+                change(e, .double(LoomSliderStep.resetValue(for: e.style)))
                 return
             }
             drag = e
-            scrubbed = nil
+            scrubState.clearActive()
             if let slider = VerticalSlider(e) {
                 knobGrab = nil
                 #if !os(Android)
@@ -2007,7 +2006,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 startScrub(e)
                 if !SeekBar.isLive(e), let at = self.local(p, in: e) {
                     painter.scrub = (e, fraction(e, at: at))
-                    scrub(e, "move", nil)
+                    scrub(e, .move, nil)
                 }
                 return
             }
@@ -2335,14 +2334,16 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     @discardableResult
     func setToggle(_ e: Element, _ on: Bool) -> Bool {
-        let s = e.style, value = Value.bool(on)
-        if s.binding != nil {
-            runtime.writeBinding(e, value)
-        } else if let action = s.onChange {
-            runtime.perform(action: action, on: e, arguments: [value], directInput: true)
+        switch LoomToggleDrag.write(to: e, side: on) {
+        case let .binding(value):
+            runtime.writeBinding(e, .bool(value))
+            return true
+        case let .change(value):
+            if let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [.bool(value)], directInput: true) }
             return false
+        case .tap:
+            return true
         }
-        return true
     }
 
     private func legendTarget(_ e: Element) -> ChartLegendTarget {
@@ -2441,20 +2442,20 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             slideStep(e, to: local)
             return loom_host_redraw()
         }
-        let s = e.style, f = fraction(e, at: local), value = s.minValue + f * (s.maxValue - s.minValue)
-        if SeekBar.takes(e) {
-            let preview = scrubValue(e, at: local, trackFraction: f)
-            if let hovered = scrubHover, hovered.element === e, hovered.value != preview {
-                scrubHover = (e, preview)
-                scrub(e, "hover", preview)
-            }
-            if SeekBar.isLive(e) { return change(e, .double(value)) }
-            painter.scrub = (e, f)
-            scrub(e, "move", preview)
-            loom_host_redraw()
-        } else if SeekBar.hasKnob(e) {
+        let f = fraction(e, at: local), preview = scrubValue(e, at: local, trackFraction: f)
+        switch SeekBar.dragStep(for: e, fraction: f, preview: preview) {
+        case .none: break
+        case let .seekLive(value):
+            if let event = scrubState.updateHoverValue(on: e, to: preview) { emitHover(event) }
             change(e, .double(value))
-        } else {
+        case let .seekPreview(fraction, value):
+            if let event = scrubState.updateHoverValue(on: e, to: value) { emitHover(event) }
+            painter.scrub = (e, fraction)
+            scrub(e, .move, value)
+            loom_host_redraw()
+        case let .knob(value):
+            change(e, .double(value))
+        case let .step(value):
             step(e, to: value)
         }
     }
@@ -2474,49 +2475,48 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func scrubValue(_ e: Element, at local: CGPoint, trackFraction: Double) -> Double {
-        let fraction: Double
-        if SeekBar.usesControlWidth(e) {
-            let width = e.frame.width
-            fraction = width > 0 ? Double(max(0, min(1, local.x / width))) : 0
-        } else {
-            fraction = trackFraction
-        }
-        let s = e.style
-        return s.minValue + fraction * (s.maxValue - s.minValue)
+        SeekBar.scrubValue(e, atX: local.x, width: e.frame.width, trackFraction: trackFraction)
     }
 
-    private func scrub(_ e: Element, _ phase: String, _ value: Double?) {
+    private func scrub(_ e: Element, _ phase: LoomSeekBar.Phase, _ value: Double?) {
         guard let action = e.style.onScrub, !e.style.disabled else { return }
-        runtime.perform(action: action, on: e, arguments: [.string(phase), value.map { .double($0) } ?? .null])
+        runtime.perform(action: action, on: e, arguments: [.string(phase.rawValue), value.map { .double($0) } ?? .null])
+    }
+
+    private func emitHover(_ event: LoomScrubState.HoverEvent) {
+        runtime.perform(action: event.action, on: event.element, arguments: [.string("hover"), event.value.map { .double($0) } ?? .null])
     }
 
     private func startScrub(_ e: Element) {
-        guard let action = e.style.onScrub, !e.style.disabled else { return }
-        scrubbed = (e, action)
-        scrub(e, "start", nil)
+        if let action = scrubState.start(e) {
+            runtime.perform(action: action, on: e, arguments: [.string("start"), .null])
+        }
     }
 
     private func finishScrub(at p: CGPoint) {
-        let started = scrubbed
-        scrubbed = nil
         painter.scrub = nil
-        if let (e, action) = started, e.style.disabled || isBusy(e) {
-            guard e.style.onScrub == action, fieldIsVisible(e) else { return }
-            return runtime.perform(action: action, on: e, arguments: [.string("end"), .null])
-        }
-        guard let e = drag, !e.style.disabled, !isBusy(e), LoomLazyAnchor.isAttached(e, in: runtime), let local = local(p, in: e) else { return }
-        if SeekBar.hasKnob(e) {
-            slide(e, p)
-            scrub(e, "end", nil)
-        } else if SeekBar.takes(e) {
-            let s = e.style
-            scrub(e, "end", nil)
-            change(e, .double(s.minValue + fraction(e, at: local) * (s.maxValue - s.minValue)))
-            if SeekBar.isLinear(e) { scrub(e, "move", nil) }
-        } else if let slider = VerticalSlider(e), knobGrab == nil, CGRect(origin: .zero, size: e.frame.size).contains(local) {
-            let s = e.style, span = s.maxValue - s.minValue
-            guard let f = slider.clicked(at: local.y, step: s.step, span: span) else { return step(e, to: s.minValue + fraction(e, at: local) * span) }
-            change(e, .double(s.minValue + f * span))
+        switch scrubState.finish(element: drag, isBusy: isBusy, isAttached: { LoomLazyAnchor.isAttached($0, in: runtime) }) {
+        case .none: return
+        case let .endOnly(e, action):
+            guard fieldIsVisible(e) else { return }
+            runtime.perform(action: action, on: e, arguments: [.string("end"), .null])
+        case .finish:
+            guard let e = drag, let local = local(p, in: e) else { return }
+            switch SeekBar.releaseStep(for: e) {
+            case .knob:
+                slide(e, p)
+                scrub(e, .end, nil)
+            case let .track(emitsTrailingMove):
+                scrub(e, .end, nil)
+                change(e, .double(SeekBar.value(for: e.style, fraction: fraction(e, at: local))))
+                if emitsTrailingMove { scrub(e, .move, nil) }
+            case .vertical:
+                guard let slider = VerticalSlider(e), knobGrab == nil, CGRect(origin: .zero, size: e.frame.size).contains(local) else { return }
+                let s = e.style, span = s.maxValue - s.minValue
+                guard let f = slider.clicked(at: local.y, step: s.step, span: span) else { return step(e, to: SeekBar.value(for: s, fraction: fraction(e, at: local))) }
+                change(e, .double(s.minValue + f * span))
+            case .none: break
+            }
         }
     }
 
@@ -2535,21 +2535,13 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func hoverScrub(_ p: CGPoint?) -> Bool {
-        guard runtime.scrubHandlers || scrubHover != nil else { return false }
+        guard runtime.scrubHandlers || scrubState.hasHover else { return false }
         if let e = drag, SeekBar.takes(e) || SeekBar.hasKnob(e) { return false }
         let found = p.flatMap { hit($0) { $0.kind == .slider && $0.style.onScrub != nil && !$0.style.disabled } }
-        var left = false
-        if let old = scrubHover, old.element !== found?.element {
-            scrubHover = nil
-            scrub(old.element, "hover", nil)
-            left = true
-        }
-        guard let p, let e = found?.element, let local = local(p, in: e) else { return left }
-        let value = scrubValue(e, at: local, trackFraction: fraction(e, at: local))
-        guard scrubHover?.value != value else { return left }
-        scrubHover = (e, value)
-        scrub(e, "hover", value)
-        return true
+        let value = found.flatMap { e, _ in p.flatMap { local($0, in: e) }.map { scrubValue(e, at: $0, trackFraction: fraction(e, at: $0)) } }
+        let events = scrubState.moveHover(to: found?.element, value: value)
+        for event in events { emitHover(event) }
+        return !events.isEmpty
     }
 
     func holdDelay(_ p: CGPoint) -> Double? {
@@ -4344,28 +4336,16 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func step(_ e: Element, by direction: Int) {
         if e.kind == .stepSlider { return chooseStep(Double(shownStep(e) + direction), in: e) }
-        let s = e.style
-        let increment = s.step.flatMap { $0 > 0 ? $0 : nil } ?? (s.maxValue - s.minValue) / 20
-        step(e, to: currentValue(s) + Double(direction) * increment, relative: true)
+        if e.kind == .slider, let next = LoomSliderStep.value(from: currentValue(e.style), by: direction, style: e.style) {
+            change(e, .double(next))
+        }
     }
 
-    private func step(_ e: Element, to value: Double, relative: Bool = false) {
-        let s = e.style
+    private func step(_ e: Element, to value: Double) {
         if e.kind == .stepSlider {
             chooseStep(value, in: e)
-        } else if e.kind == .slider {
-            let current = currentValue(s)
-            var next = max(s.minValue, min(s.maxValue, value))
-            if next > s.minValue, next < s.maxValue, let step = s.step, step > 0 {
-                let snapped = s.minValue + ((next - s.minValue) / step).rounded() * step
-                let tolerance = min(step, s.maxValue - s.minValue) * 1e-9
-                if s.maxValue - next <= tolerance {
-                    next = s.maxValue
-                } else if !relative || abs(snapped - next) <= tolerance {
-                    next = min(s.maxValue, snapped)
-                }
-            }
-            if next != current { change(e, .double(next)) }
+        } else if e.kind == .slider, let next = LoomSliderStep.value(to: value, from: currentValue(e.style), style: e.style) {
+            change(e, .double(next))
         }
     }
 
