@@ -2421,6 +2421,18 @@ struct Codegen {
             if fields.contains(where: { $0.0 == "to" }), fields.contains(where: { $0.0 == "until" }) { throw error("rowPin ends at to: or before until:, not both", m.loc) }
             guard fields.contains(where: { $0.0 == "from" }) else { throw error("rowPin needs the key of its first row: rowPin(from: row.k)", m.loc) }
             props.append(Prop(.rowPin, try propValue(.record(fields), scope)))
+        case "scrollPath":
+            var fields: [(String, ExprAST)] = []
+            for a in m.args {
+                guard case let .expr(e) = a.value, let label = a.label, Codegen.scrollPathLabels.contains(label) else {
+                    throw error("scrollPath takes offset:, at:, x:, y:, scale: and opacity:", a.loc ?? m.loc)
+                }
+                fields.append((label, e))
+            }
+            for label in ["offset", "at"] where !fields.contains(where: { $0.0 == label }) {
+                throw error("scrollPath needs offset:, the scroll offset the view is drawn for, and at:, the offsets of its stops", m.loc)
+            }
+            props.append(Prop(.scrollPath, try propValue(.record(fields), scope)))
         case "flightTarget":
             var fields: [(String, ExprAST)] = []
             for (i, a) in m.args.enumerated() {
@@ -2639,6 +2651,7 @@ struct Codegen {
 
     static let audioSpatialModes: Set<String> = ["panning", "hrtf"]
 
+    static let scrollPathLabels: Set<String> = ["offset", "at", "x", "y", "scale", "opacity"]
     static let rowPinLabels: Set<String> = ["id", "from", "to", "until", "line", "edge", "top", "bottom", "level"]
     static let loadMoreLabels: Set<String> = ["id", "threshold", "hasMore", "loading", "token", "enabled"]
 

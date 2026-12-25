@@ -275,6 +275,20 @@ State that follows the pointer or the scroll position changes on every event, so
 - A header that collapses as the list scrolls is a function of `ScrollView(offset: $y)` (the `lists` topic); it follows the scroll with no animation.
 - A timeline scrubbed by a value: `scrub(by:)` above.
 
+### scrollPath
+
+After a flick the render server moves the rows, while a view placed from the offset waits for the next update and trembles against them. `.scrollPath(offset:, at:, x:, y:, scale:, opacity:)` names its place at some offsets, and a fling then moves it on the rows' own track:
+
+    state y = 0
+    ZStack(alignment: .topLeading) {
+        ScrollView(offset: $y) { List { for i in range(100) { Text(str(i)).frame(height: 40) } } }
+        Text("Title").offset(y: max(8, 90 - y)).scrollPath(offset: y, at: [-1000, 82], y: [1090, 8])
+    }
+
+- It moves nothing by itself: keep the offset, scale and opacity, and give `offset:` the value they are computed from.
+- `at` rises; every other list has as many items. Between two stops the way is straight, outside them the view rests, so start below zero for the stretch at the top.
+- `x` and `y` are where the top left corner is drawn, after the scale.
+
 ## Reduce motion, limits and cost
 
 ### motion.reduced

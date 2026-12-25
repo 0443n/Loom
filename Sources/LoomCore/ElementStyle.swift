@@ -207,6 +207,7 @@ public struct ElementStyle {
     public var scrollIndicators: Bool { element.storedStyle.scrollIndicators }
     public var bendsBottom: Bool { element.storedStyle.bendsBottom }
     public var rowPin: Value { element.storedStyle.rowPin }
+    public var scrollPath: Value { element.storedStyle.scrollPath }
     public var yieldsToControls: Bool { element.storedStyle.yieldsToControls }
     public var declinesFocus: Bool { element.storedStyle.declinesFocus }
     public var dragThreshold: CGFloat? { element.storedStyle.dragThreshold }
