@@ -1867,7 +1867,7 @@ final class Painter {
         #if LOOM_PORTABLE
         if let scene = inkScene, !e.style.id.isEmpty, let label = scene.labels[e.style.id] {
             let color = scene.theme.color(e.effectiveForeground, default: "text")
-            guard let layout = LabelShaper.pictureLayout(label.replacingForeground(color), using: type.shaper) else { return }
+            guard let layout = label.replacingForeground(color).layout(width: .greatestFiniteMagnitude) else { return }
             let text = HostedText(layout, generation: 0, palette: palette)
             return draw(text, at: .zero, ink: palette.ink(e.effectiveForeground, "text"), c)
         }
