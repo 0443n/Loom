@@ -3,7 +3,7 @@ use super::{access, drag_out, drops, field, glass, glide::{Glide, Momentum}, hel
 use super::webkit;
 use gpui::{
     App, AppContext, Bounds, ClipboardItem, Context, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement, Render, ScrollDelta, ScrollEvent, Styled, Subscription, TaskExt, Window, WindowOptions,
     Pixels, canvas, div, px, size,
 };
@@ -318,6 +318,13 @@ fn mask(m: Modifiers) -> u32 {
     u32::from(m.shift) | u32::from(m.control) << 1 | u32::from(m.alt) << 2 | u32::from(m.platform) << 3 | u32::from(secondary(m)) << 4
 }
 
+fn tell_modifiers(modifiers: Modifiers, window: &mut Window, cx: &mut App) {
+    if held_keys::change_modifiers(mask(modifiers)) {
+        input(|h| (h.key)(1, 0, mask(modifiers)));
+        settle(window, cx);
+    }
+}
+
 fn button(b: MouseButton) -> u32 {
     match b {
         MouseButton::Left => 0,
@@ -541,6 +548,10 @@ impl Render for Screen {
                 }
                 cx.stop_propagation();
                 settle(window, cx);
+            }))
+            .on_modifiers_changed(cx.listener(|_, event: &ModifiersChangedEvent, window, cx| {
+                panes::enter(window);
+                tell_modifiers(event.modifiers, window, cx);
             }))
             .on_key_up(cx.listener(|_, event: &KeyUpEvent, window, cx| {
                 panes::enter(window);
@@ -838,6 +849,7 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
         panes::enter(window);
         if !window.is_window_active() {
             super::pointer_lock::loom_pointer_unlock();
+            tell_modifiers(Modifiers::none(), window, cx);
         }
         report_presence(window);
         if !window.is_window_active() && held_keys::release_all() {
