@@ -403,6 +403,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onFrameSizeChange: ((_ previous: CGSize, _ current: CGSize) -> Void)?
     public var onHostLayout: (() -> Void)?
     public var onWindowChange: ((LoomWindowChange) -> Void)?
+    weak var anchoredPopover: LoomModalView?
+    private var lastLayoutSize = CGSize.zero
     public var hostHitTest: ((CGPoint, () -> LoomHostView?) -> LoomHostView?)?
     public var hostedLayers: LoomHostedLayerFactory? { didSet { unmountHostedLayers(); mountMedia() } }
     public var hostedLayerFilter: LoomHostedLayerFilter? { didSet { if hostedLayers != nil { mountMedia() } } }
@@ -662,6 +664,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         controlFocus.map(NotificationCenter.default.removeObserver)
         visibleRects.removeObservers()
         pendingReveal?.finishPlacement()
+        if let popover = anchoredPopover {
+            if Thread.isMainThread { popover.close(.noneDelayed(0)) } else { DispatchQueue.main.async { popover.close(.noneDelayed(0)) } }
+        }
         guard runtime.hasLazyRowResources else { return }
         let runtime = runtime
         let teardown = {
@@ -710,6 +715,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     public override func viewDidHide() {
+        anchoredPopover?.close(.noneDelayed(0))
         onHostHide?()
         surface.resetPointerTransforms()
         syncHostedPlayback()
@@ -817,6 +823,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         guard !isUpdating, surface.measuresText else { return }
         isUpdating = true
         needsLayout = false
+        let contentResized = committed && frame.size != lastLayoutSize
+        lastLayoutSize = frame.size
         syncThemeSources()
         if imageSourceChanged || measuredImageScale != imageScale {
             imageSourceChanged = false
@@ -858,6 +866,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         layOutHost()
         plugins.forEach { $0.didRender(self) }
         guard retireRemovedRows() else { return }
+        anchoredPopover?.refreshAnchor(settled: !contentResized)
         onUpdate?(metrics)
         if surface.session.listsChanged {
             surface.session.listsChanged = false
@@ -1485,6 +1494,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         if runtime.publishGeometry(feedback: .heldUntilSettled) { return updateNow() }
         followPlaces()
         _ = retireRemovedRows()
+        anchoredPopover?.refreshAnchor()
     }
 
     private func followPlaces() {
@@ -1550,12 +1560,20 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             .placed(at: bounds.origin, scale: scale)
     }
 
+    public override func frameOriginDidChange(from previous: CGPoint) {
+        super.frameOriginDidChange(from: previous)
+        anchoredPopover?.refreshAnchor(settled: false)
+    }
+
     public override func frameSizeDidChange(from previous: CGSize) {
         super.frameSizeDidChange(from: previous)
         runtime.publishViewSize(frame.size)
         let change = LoomSizeChange(keepsLayout: keepsLayoutOnResize, committed: committed, passes: renderPasses)
         onFrameSizeChange?(previous, frame.size)
-        guard committed, !keepsLayoutOnResize, change.needsUpdate(hasHost: onFrameSizeChange != nil, passes: renderPasses) else { return }
+        guard committed, !keepsLayoutOnResize, change.needsUpdate(hasHost: onFrameSizeChange != nil, passes: renderPasses) else {
+            anchoredPopover?.refreshAnchor(settled: false)
+            return
+        }
         updateNow()
     }
 
@@ -1647,6 +1665,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             updateIfPending()
             followKeyframes()
         } else {
+            anchoredPopover?.close(.noneDelayed(0))
             endActionsOutsideAWindow()
             endPaging()
             closeWindowOverlays()
