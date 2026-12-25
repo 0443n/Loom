@@ -28,7 +28,7 @@ use safer_ffi::prelude::*;
 use std::{
     array::from_fn,
     collections::{HashMap, hash_map::Entry},
-    hash::{BuildHasherDefault, Hasher},
+    hash::{BuildHasherDefault, Hash, Hasher},
     rc::Rc,
     sync::{Arc, LazyLock},
     time::Duration,
@@ -212,6 +212,7 @@ pub(super) struct Layers {
     turns: [bool; 2],
     read_areas: [Vec<Bounds<Pixels>>; 2],
     mixed: Option<usize>,
+    softened: [Vec<(u64, bool)>; 2],
     scratch_key: Vec<u32>,
 }
 
@@ -238,6 +239,16 @@ impl Layers {
 
     pub(super) fn is_in_panel(&self) -> bool {
         self.open_panels > 0
+    }
+
+    fn changes(&mut self, key: &[u32]) -> bool {
+        let mut hasher = FastHash::default();
+        key.hash(&mut hasher);
+        let now = hasher.finish();
+        let [frame, last] = &mut self.softened;
+        let is_moving = last.get(frame.len()).is_some_and(|(before, moved)| *moved || *before != now);
+        frame.push((now, is_moving));
+        is_moving
     }
 
     pub(super) fn mix(&mut self, item: usize) {
@@ -279,6 +290,8 @@ impl Layers {
         self.read_areas.swap(0, 1);
         self.read_areas[0].clear();
         self.mixed = None;
+        self.softened.swap(0, 1);
+        self.softened[0].clear();
         self.drawn.clear();
         self.clips.clear();
     }
@@ -643,6 +656,7 @@ impl Group {
                         Layer::Outside => (5, 0.),
                         Layer::Cross(progress) => (6, *progress),
                         Layer::Mix(blend, opacity) => (7 + blend.code(), *opacity),
+                        Layer::Blur(sigma) => (u32::MAX, *sigma),
                     };
                     key.extend([8, kind, opacity.to_bits()]);
                     place(bounds, key);
@@ -933,7 +947,7 @@ fn combine(map: &mut Pixmap, layer: Layer, kept: &[Pixmap]) {
     let pixels = map.data_mut().as_chunks_mut::<4>().0;
     let first = kept[0].data().as_chunks::<4>().0;
     match layer {
-        Layer::Keep { .. } => {}
+        Layer::Keep { .. } | Layer::Blur(_) => {}
         Layer::Mix(blend, opacity) => blend.mix_layer(opacity, pixels, first),
         Layer::Mask => {
             let second = kept.last().unwrap_or(&kept[0]).data().as_chunks::<4>().0;
@@ -1831,6 +1845,10 @@ fn paint_layer(s: &mut super::Stage, start: usize, mut effect: Effect<'_>) -> bo
     };
     let (mut key, mut ends) = (std::mem::take(&mut s.layers.scratch_key), Vec::new());
     group.write_parts(&mut key, resolution, sigma, &s.layers.drawn, |end| ends.push(end));
+    if matches!(effect, Effect::Blur(_, None)) && s.blurs_in_effects() && s.layers.changes(&key) && s.soften(start, place, sigma) {
+        s.layers.put_scratch_key(key);
+        return true;
+    }
     let (mut content, mut marks, mut patch, mut is_draft) = (None, Vec::new(), None, false);
     match &effect {
         Effect::Blur(_, still) => {
@@ -2421,6 +2439,11 @@ mod tests {
         set_window_effects(true);
     }
 
+    fn start_plain() {
+        start();
+        set_window_effects(false);
+    }
+
     fn square(x: f32, y: f32) {
         loom_quad(x, y, 40., 40., 0., 0., 0., 0., 0xff0000ff, 0., 0);
     }
@@ -2585,7 +2608,7 @@ mod tests {
     }
 
     fn softened(sigma: f32) -> Arc<RenderImage> {
-        start();
+        start_plain();
         loom_blur_begin();
         square(50., 50.);
         assert!(loom_blur_end(sigma));
@@ -2623,7 +2646,7 @@ mod tests {
         let _guard = exclusive();
         reset();
         let frame = |sigma: f32| {
-            start();
+            start_plain();
             for x in [20., 180.] {
                 loom_blur_begin();
                 square(x, 50.);
@@ -2645,7 +2668,7 @@ mod tests {
         let _guard = exclusive();
         reset();
         let whole = |sigma: f32| {
-            start();
+            start_plain();
             loom_record_begin();
             loom_blur_begin();
             square(50., 50.);
@@ -2977,7 +3000,7 @@ mod tests {
         reset();
         let sources = || STAGE.with_borrow(|s| s.layers.sources.pictures.len());
         let frame = |data: &Arc<RenderImage>| {
-            start();
+            start_plain();
             loom_blur_begin();
             square(140., 100.);
             picture(data);
@@ -2995,7 +3018,7 @@ mod tests {
         assert!(b.abs_diff(100) < 2 && g.abs_diff(50) < 2 && r == 0 && a.abs_diff(128) < 2, "{b} {g} {r} {a}");
         assert_eq!((held(), Arc::strong_count(&green), Arc::strong_count(&half)), (2, 1, 1));
         assert_eq!(sweep(), 0);
-        start();
+        start_plain();
         assert_eq!((sweep(), sweep(), sources(), held()), (2, 0, 0, 0));
         assert_eq!((Arc::strong_count(&green), Arc::strong_count(&half)), (1, 1));
         reset();
@@ -3006,7 +3029,7 @@ mod tests {
         let _guard = exclusive();
         reset();
         let blur_picture = |data: &Arc<RenderImage>| {
-            start();
+            start_plain();
             loom_blur_begin();
             picture(data);
             assert!(loom_blur_end(2.));
@@ -3043,7 +3066,7 @@ mod tests {
         reset();
         let green = painted(10, 5, [0, 128, 0, 255]);
         let frame = |opacity: f32| {
-            start();
+            start_plain();
             loom_blur_begin();
             let whole = rect(100., 100., 80., 40.);
             super::super::image(media::Draw { bounds: whole, image: whole, radii: Corners::default(), opacity, data: green.clone() });
@@ -3676,7 +3699,7 @@ mod tests {
         let supported = loom_glass_supported();
         crate::desktop::glass::set_window_effects(true);
         let blurred = |faded: bool| {
-            start();
+            start_plain();
             loom_blur_begin();
             assert!(!faded || loom_fade_begin());
             square(300., 300.);
@@ -3868,7 +3891,7 @@ mod tests {
         text::tests::install_bundled();
         let ids = written(&[(c"abc", 0xff)], &[12.]);
         let known = |sigma: f32| {
-            start();
+            start_plain();
             loom_blur_begin();
             write(&ids, 1.);
             assert!(loom_blur_end(sigma));
@@ -4320,7 +4343,7 @@ mod mixing {
                 let alpha = f32::from(d[3]) / 255.;
                 *d = [0, 1, 2, 3].map(|i| {
                     let v = match layer {
-                        Layer::Keep { .. } | Layer::Mix(..) => f32::from(d[i]),
+                        Layer::Keep { .. } | Layer::Mix(..) | Layer::Blur(_) => f32::from(d[i]),
                         Layer::Mask => f32::from(f[i]) * (1. - alpha) + f32::from(s[i]) * alpha,
                         Layer::Over(opacity) => f32::from(d[i]) * opacity + f32::from(f[i]) * (1. - alpha * opacity),
                         Layer::Cross(progress) => {
@@ -4371,5 +4394,93 @@ mod mixing {
         }));
         let max_diff = a.data().iter().zip(b.data()).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
         assert!(max_diff <= 1, "max_diff={max_diff}");
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod softening {
+    use super::{Layer, Shape, loom_blur_begin, loom_blur_end};
+    use super::super::{STAGE, loom_clip_pop, loom_clip_push};
+    use crate::desktop::blend::capture::{near, quad, shot};
+
+    fn blurred(sigma: f32, content: fn()) {
+        STAGE.with_borrow_mut(|s| s.layers.softened = [Vec::new(), vec![(0, true)]]);
+        loom_blur_begin();
+        content();
+        assert!(loom_blur_end(sigma));
+        assert!(STAGE.with_borrow(|s| s.frame.items.iter().any(|item| matches!(item.shape, Shape::Group(Layer::Blur(_), _)))));
+    }
+
+    fn below(x: f32) -> f32 {
+        let steps = 400;
+        let bell = |t: f32| (-t * t / 2.).exp() / (2. * std::f32::consts::PI).sqrt();
+        0.5 + (0..steps).map(|i| bell(x * (i as f32 + 0.5) / steps as f32) * x / steps as f32).sum::<f32>()
+    }
+
+    fn compare(name: &str, sigma: f32, [left, top, right, bottom]: [f32; 4], shown: [f32; 4], draw: fn()) {
+        let picture = shot(name, 120., draw);
+        let share = |low: f32, high: f32| (0..240).map(|i| (i as f32 + 0.5) / 2.).map(|at| below((high - at) / sigma) - below((low - at) / sigma)).collect::<Vec<_>>();
+        let (across, down) = (share(left, right), share(top, bottom));
+        let mut most = 0.;
+        for (x, y, pixel) in picture.enumerate_pixels() {
+            let at = [x, y].map(|v| (v as f32 + 0.5) / 2.);
+            let is_shown = at[0] > shown[0] && at[1] > shown[1] && at[0] < shown[2] && at[1] < shown[3];
+            let expected = if is_shown { 255. * (1. - across[x as usize] * down[y as usize]) } else { 255. };
+            most = f32::max(most, (f32::from(pixel.0[1]) - expected).abs());
+        }
+        assert!(most < 4., "{name}: {most}");
+    }
+
+    const WINDOW: [f32; 4] = [0., 0., 120., 120.];
+
+    #[test]
+    fn the_graphics_card_blurs_by_the_bell_curve() {
+        compare("soft-small", 1.5, [40., 30., 80., 90.], WINDOW, || {
+            quad(0., 0., 120., 0xffffffff);
+            blurred(1.5, || [30., 50.].into_iter().for_each(|y| quad(40., y, 40., 0xff0000ff)));
+        });
+        compare("soft-middle", 5., [40., 40., 80., 80.], WINDOW, || {
+            quad(0., 0., 120., 0xffffffff);
+            blurred(5., || quad(40., 40., 40., 0xff0000ff));
+        });
+        compare("soft-large", 14., [40., 40., 80., 80.], WINDOW, || {
+            quad(0., 0., 120., 0xffffffff);
+            blurred(14., || quad(40., 40., 40., 0xff0000ff));
+        });
+    }
+
+    #[test]
+    fn a_blur_ends_at_the_window_and_at_the_clip() {
+        compare("soft-window", 8., WINDOW, WINDOW, || {
+            quad(0., 0., 120., 0xffffffff);
+            blurred(8., || quad(-10., -10., 140., 0xff0000ff));
+        });
+        compare("soft-clip", 5., [40., 40., 70., 80.], [30., 35., 70., 100.], || {
+            quad(0., 0., 120., 0xffffffff);
+            loom_clip_push(30., 35., 40., 65.);
+            blurred(5., || quad(40., 40., 40., 0xff0000ff));
+            loom_clip_pop();
+        });
+    }
+
+    #[test]
+    fn a_blurred_view_lies_between_what_is_below_and_above() {
+        let picture = shot("soft-between", 120., || {
+            quad(0., 0., 120., 0x204060ff);
+            blurred(3., || {
+                quad(20., 20., 60., 0xff0000ff);
+                blurred_inside();
+            });
+            quad(50., 50., 10., 0x00ff00ff);
+        });
+        for (x, y, color) in [(5., 5., 0x204060), (40., 40., 0xff0000), (55., 55., 0x00ff00), (110., 60., 0x204060)] {
+            near(&picture, x, y, color, 1).unwrap();
+        }
+    }
+
+    fn blurred_inside() {
+        loom_blur_begin();
+        quad(90., 90., 8., 0xffff00ff);
+        assert!(loom_blur_end(2.));
     }
 }
