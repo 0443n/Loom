@@ -359,7 +359,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var media: LoomNativeControlFactory? { didSet { rebuildSlots() } }
     public var childDocuments: [String: LoomChildDocument] = [:] { didSet { childDocumentsChanged(from: oldValue) } }
     var pendingChildViews = LoomPendingChildren<LoomChildDocumentControl>()
-    public var backgroundToken = "background" { didSet { if backgroundToken != oldValue { LoomHostMotion.requestFrame() } } }
+    public var backgroundToken = "background" { didSet { if backgroundToken != oldValue { LoomHostMotion.requestFrame(in: window) } } }
     public var acceptsFocus = true
     public var passesThroughUnpainted = false
     public var onEmit: ((String, [Value]) -> Void)?
@@ -666,7 +666,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         surface.wear(theme)
         dropRenderedText()
         syncThemeSources(themeChanged: previous.identity != theme.identity || previous.isDark != theme.isDark)
-        LoomHostMotion.requestFrame()
+        LoomHostMotion.requestFrame(in: window)
         if committed { updateNow() }
         if previous.isDark != theme.isDark { onHostAppearanceChange?() }
     }
@@ -764,7 +764,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         dropRenderedText()
         isUpdating = false
         renderPasses += 1
-        LoomHostMotion.requestFrame()
+        LoomHostMotion.requestFrame(in: window)
         layOutHost()
         plugins.forEach { $0.didRender(self) }
         onUpdate?(metrics)
@@ -835,7 +835,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         guard committed, !queued else { return }
         queued = true
         Self.waiting.append(Waiting(view: self))
-        LoomHostMotion.requestFrame()
+        LoomHostMotion.requestFrame(in: window)
         if Self.waiting.count == 1 { DispatchQueue.main.async { Self.updateWaiting() } }
     }
 

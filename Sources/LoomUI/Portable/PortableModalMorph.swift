@@ -33,7 +33,7 @@ final class LoomModalBubble: LoomDocumentModalMorphing {
         lens.takeSubview(content)
         content.frame = CGRect(origin: .zero, size: content.frame.size)
         live?.layer.isHidden = false
-        player.play(show: show, finish: finish, completion: request.completion)
+        player.play(in: host, show: show, finish: finish, completion: request.completion)
     }
 
     private var views: [LoomHostView] { [shadow, bubble] + (border.map { [$0] } ?? []) }
