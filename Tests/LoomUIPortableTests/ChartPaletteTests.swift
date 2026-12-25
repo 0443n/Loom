@@ -15,7 +15,6 @@ final class ChartPaletteTests: XCTestCase {
             XCTAssertEqual(palette.hoverLine, palette[.baseline])
             XCTAssertEqual(palette.tooltipBackground, theme.color(nil, default: "card").copy(alpha: CGFloat(colors.tooltipOpacity)))
             XCTAssertEqual(palette.tooltipShadowOpacity, Float(colors.tooltipShadow.alpha))
-            XCTAssertEqual(palette.previewTint, theme.color(nil, default: "track").copy(alpha: 0.4))
             XCTAssertEqual(palette.secondary, theme.color(nil, default: "secondary"))
         }
     }
@@ -26,7 +25,7 @@ final class ChartPaletteTests: XCTestCase {
         let automatic = ChartSeries(id: "c", name: "C", color: nil, darkColor: nil, values: [])
         for theme in [LoomTheme.light, LoomTheme.dark] {
             let palette = ChartPalette(theme: theme)
-            XCTAssertEqual(palette.seriesColor(series, index: 0, theme: theme), theme.isDark ? palette.text : palette.accent)
+            XCTAssertEqual(palette.seriesColor(series, index: 0, theme: theme), theme.color(nil, default: theme.isDark ? "text" : "accent"))
             XCTAssertEqual(palette.seriesColor(plain, index: 1, theme: theme), palette.secondary)
             XCTAssertEqual(palette.seriesColor(automatic, index: 10, theme: theme), LoomTheme.rgb(ChartColors.fallbackSeries(10).rgb))
         }

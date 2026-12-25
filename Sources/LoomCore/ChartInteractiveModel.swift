@@ -12,7 +12,7 @@ public struct ChartInteractiveModel {
     public init(data: ChartData, type: ChartType, options: ChartOptions, nextData: ChartData, nextType: ChartType,
          nextOptions: ChartOptions, rendered: Bool, reduceMotion: @autoclosure () -> Bool, overrideIDs: inout [String]?) {
         changedData = nextData != data || nextType != type
-        reveal = options.loading && !nextOptions.loading && nextOptions.error.isEmpty
+        reveal = options.loading && nextOptions.stage == .plot
         animate = Self.animates(nextOptions, rendered: rendered, reduceMotion: reduceMotion())
         if changedData && nextData.series.map(\.id) != data.series.map(\.id) {
             overrideIDs = nil
@@ -51,7 +51,7 @@ public struct ChartInteractiveModel {
         } else {
             selection.select(range)
         }
-        let dragPlot = dragging && type != .pie && rendered && !options.loading && options.error.isEmpty
+        let dragPlot = dragging && type != .pie && rendered && options.stage == .plot
         return RangeChange(clearHover: pieZoom != nil, dragPlot: dragPlot, animate: !dragPlot && animates(options, rendered: rendered, reduceMotion: reduceMotion()))
     }
 

@@ -22,9 +22,9 @@ public struct ChartInteractionState {
 
     public init() {}
 
-    public var isZoomed: Bool { LoomChartLayerPlan.isEffectivelyZoomed(optionsZoomed: options.zoomed, hasPieZoom: pieZoom != nil) }
+    public var isZoomed: Bool { options.zoomed || pieZoom != nil }
     public var type: ChartType {
-        LoomChartLayerPlan.effectiveType(hasPieZoom: pieZoom != nil, isGlassFill: options.style == .glassFill, chartType: chartType)
+        pieZoom != nil ? .pie : options.style == .glassFill && chartType == .line ? .area : chartType
     }
     public var range: ClosedRange<Double> { motion.range ?? targetRange }
     public var viewport: ChartPlotViewport {

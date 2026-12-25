@@ -34,6 +34,8 @@ public enum ChartType: String, CaseIterable, Hashable {
     public var usesTrailingBuckets: Bool {
         self == .bars || self == .stackedBars || self == .step
     }
+
+    public func leadingInterval(step: Double) -> Double { usesTrailingBuckets ? step : 0 }
 }
 
 public enum ChartXFormat: String, Hashable {

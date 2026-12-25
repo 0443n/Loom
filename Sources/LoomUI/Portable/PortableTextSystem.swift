@@ -13,7 +13,7 @@ extension TextSystem {
     }
 
     static func controlSize(_ element: Element, maxWidth: CGFloat, theme: LoomTheme) -> CGSize? {
-        func chip(_ title: String) -> CGFloat { width(title, font: .systemFont(ofSize: ChartLegendChipLayout.fontSize, weight: .medium)) }
+        func chip(_ title: String) -> CGFloat { width(title, font: .systemFont(ofSize: ChartLegendChip.fontSize, weight: .medium)) }
         switch element.kind {
         case .tokenField:
             let width = maxWidth.isFinite ? maxWidth : 200

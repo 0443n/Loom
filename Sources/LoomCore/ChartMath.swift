@@ -730,7 +730,7 @@ public enum ChartMath {
         guard let first = x.first, let last = x.last, plotWidth > 0, stepInterval > 0 else { return }
         let daily = format == .day || format == .timeOfDay
 
-        let start = first - (type.usesTrailingBuckets ? stepInterval : 0)
+        let start = first - type.leadingInterval(step: stepInterval)
         let span = last - start
         let lower = start + range.lowerBound * span
         let upper = start + range.upperBound * span
@@ -807,7 +807,7 @@ public enum ChartMath {
         let effective = resolvedXFormat(xFormat, x: x, stepInterval: stepInterval)
         if effective == .timeOfDay || (type == .step && !dualAxis) { return "" }
 
-        let leadingInterval = type.usesTrailingBuckets ? stepInterval : 0
+        let leadingInterval = type.leadingInterval(step: stepInterval)
         let start = first - leadingInterval
         let span = last - start
         let offset: Double

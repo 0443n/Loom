@@ -8,13 +8,7 @@ enum ChartTextCache {
     }
     private static let widths = ChartTextMemo<ChartTextWidthKey, CGFloat>(countLimit: 1024)
 
-    static func font(size: CGFloat, weight: LoomFontWeight, rounded: Bool = false) -> LoomFont {
-        let base = LoomFont.systemFont(ofSize: size, weight: weight)
-        if LoomChartTextCacheRuntimePlan.shouldRoundFont(rounded: rounded), let f = base.loomRounded(size: size) {
-            return f
-        }
-        return base
-    }
+    static func font(size: CGFloat, weight: LoomFontWeight) -> LoomFont { .systemFont(ofSize: size, weight: weight) }
 
     private static func textKey(_ text: String, size: CGFloat, weight: LoomFontWeight) -> ChartTextWidthKey {
         let code: ChartFontWeightCode
@@ -43,14 +37,14 @@ enum ChartTextCache {
         currencyIcon: String = "",
         maxWidth: CGFloat = .infinity
     ) -> (image: CGImage, size: CGSize)? {
-        guard LoomChartTextCacheRuntimePlan.shouldRenderLabel(text) else { return nil }
+        guard !text.isEmpty else { return nil }
         let key = ChartLabelKey(text: textKey(text, size: size, weight: weight), color: color, scale: scale, currencyIcon: currencyIcon, space: space, maxWidth: maxWidth)
         return labels.value(for: key) {
             let face = font(size: size, weight: weight)
             var line = LoomCoreTextBackend.line(text, font: face, ink: color)
-            if line.metrics.inkWidth + 2 > maxWidth {
+            if line.metrics.inkWidth + ChartAxisLabelLayout.padding > maxWidth {
                 let token = LoomCoreTextBackend.line("\u{2026}", font: face, ink: color)
-                line = LoomCoreTextBackend.truncated(line, width: max(0, maxWidth - 2), 0, token: token) ?? token
+                line = LoomCoreTextBackend.truncated(line, width: max(0, maxWidth - ChartAxisLabelLayout.padding), 0, token: token) ?? token
             }
             guard let raster = ChartLabelRaster(text: line.metrics, hasIcon: !currencyIcon.isEmpty, scale: key.scale),
                   let bitmap = LoomBitmap(width: raster.width, height: raster.height, space: space) else { return nil }

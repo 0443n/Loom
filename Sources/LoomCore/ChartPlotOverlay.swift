@@ -53,7 +53,7 @@ public struct ChartPlotOverlay: Equatable {
         viewport: ChartPlotViewport
     ) {
         guard type != .pie, let index = hoveredIndex, index >= 0, index < data.count else { return nil }
-        let leadingInterval = type.usesTrailingBuckets ? data.stepInterval : 0
+        let leadingInterval = data.leadingInterval(for: type)
         let plotXMin = data.xMin - leadingInterval
         let span = max(1e-9, data.xMax - plotXMin)
         let visLo = plotXMin + viewport.range.lowerBound * span

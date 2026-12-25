@@ -17,9 +17,11 @@ public enum ChartPreviewChrome {
         }
     }
 
-    public static let glassTintAlpha: CGFloat = 0.64
+    public static let frameWidth: CGFloat = 1.5
     public static let shadowOffsetY: CGFloat = -0.5
     public static let shadowRadius: CGFloat = 1.5
+
+    public static func tintAlpha(isGlass: Bool) -> CGFloat { isGlass ? 0.64 : 0.4 }
 
     public static func handleAppearance(isGlass: Bool, isDark: Bool) -> HandleAppearance {
         HandleAppearance(

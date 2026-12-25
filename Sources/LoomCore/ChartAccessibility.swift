@@ -47,14 +47,10 @@ public struct ChartAccessibility: Equatable {
 
     public init(options: ChartOptions, type: ChartType, seriesCount: Int?) {
         label = options.title.isEmpty ? "Chart" : options.title
-        if !options.error.isEmpty {
-            value = options.error
-        } else if options.loading {
-            value = "Loading"
-        } else if let seriesCount {
-            value = "\(type.rawValue), \(seriesCount) series"
-        } else {
-            value = type.rawValue
+        switch options.stage {
+        case .error: value = options.error
+        case .skeleton: value = "Loading"
+        case .plot: value = seriesCount.map { "\(type.rawValue), \($0) series" } ?? type.rawValue
         }
     }
 

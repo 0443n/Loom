@@ -121,8 +121,6 @@ struct ChartPlane {
         (left, right, weights, isPreview) = (input.left, input.right, input.weights, input.preview)
     }
 
-    static func leading(_ data: ChartData, _ type: ChartType) -> Double { type.usesTrailingBuckets ? data.stepInterval : 0 }
-
     func shapes(_ layout: ChartShapes, hovered: Int? = nil) -> [ChartShape] {
         layout.makePaths(ChartPlotInput(data: data, type: type, size: size, scale: scale, range: range, left: left, right: right, weights: weights,
                                         hoveredIndex: hovered, preview: isPreview))
@@ -409,8 +407,8 @@ final class ChartLegend: ChartLegendDisplaying {
 
     func shift(_ index: Int, at time: Double) -> CGFloat {
         guard let shaking, shaking.index == index else { return 0 }
-        let start = shaking.start ?? time, values = ChartLegendChipLayout.shakeValues
-        let place = (time - start) / ChartLegendChipLayout.shakeDuration * Double(values.count - 1), step = Int(place)
+        let start = shaking.start ?? time, values = ChartLegendChip.shakeOffsets
+        let place = (time - start) / ChartLegendChip.shakeDuration * Double(values.count - 1), step = Int(place)
         guard step < values.count - 1 else {
             self.shaking = nil
             return 0
@@ -421,7 +419,7 @@ final class ChartLegend: ChartLegendDisplaying {
 }
 
 extension Typesetter {
-    static let chip = Face(family: Palette.system, size: 14, weight: Palette.weight("medium"))
+    static let chip = Face(family: Palette.system, size: Double(ChartLegendChip.fontSize), weight: Palette.weight("medium"))
 
     func chips(_ titles: [String], width: CGFloat) -> (frames: [CGRect], height: CGFloat) {
         ChartLegendLayout.frames(width: width, titles: titles) { line($0, Self.chip, Ink(0, 0, 0)).size.width }

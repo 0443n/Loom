@@ -81,7 +81,7 @@ public final class ChartPlotLayout<Builder: ChartPathBuilder> {
             paths.reserveCapacity(input.data.series.count)
         }
         let data = input.data
-        let leading = input.type.usesTrailingBuckets ? data.stepInterval : 0
+        let leading = data.leadingInterval(for: input.type)
         let xStart = data.xMin - leading
         let span = max(1e-9, data.xMax - xStart)
         let lo = xStart + input.range.lowerBound * span

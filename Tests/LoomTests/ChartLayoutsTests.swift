@@ -25,8 +25,10 @@ final class ChartLayoutsTests: XCTestCase {
     }
 
     func testSkeletonKeyAndLegend() {
-        let key = ChartSkeletonLayout(size: CGSize(width: 320.1, height: 350), seriesCount: 2, isDark: false, animated: true)
-        XCTAssertEqual(key, ChartSkeletonLayout(size: CGSize(width: 320, height: 350), seriesCount: 2, isDark: false, animated: true))
+        var loading = ChartOptions()
+        loading.skeletonSeries = 2
+        let key = ChartSkeletonLayout(size: CGSize(width: 320.1, height: 350), options: loading, isDark: false, reduceMotion: false)
+        XCTAssertEqual(key, ChartSkeletonLayout(size: CGSize(width: 320, height: 350), options: loading, isDark: false, reduceMotion: false))
         var shapes: [(CGRect, CGFloat)] = []
         key.roundedRects(width: 320, measureTextWidth: { _ in 48 }) { shapes.append(($0, $1)) }
         XCTAssertEqual(shapes.count, 20)

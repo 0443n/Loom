@@ -63,12 +63,12 @@ public struct ChartSkeletonLayout: Equatable {
     public let isDark: Bool
     public let animated: Bool
 
-    public init(size: CGSize, seriesCount: Int, isDark: Bool, animated: Bool) {
+    public init(size: CGSize, options: ChartOptions, isDark: Bool, reduceMotion: Bool) {
         width = Int(size.width.rounded())
         height = Int(size.height.rounded())
-        self.seriesCount = seriesCount
+        seriesCount = options.skeletonSeries
         self.isDark = isDark
-        self.animated = animated
+        animated = options.animated && !reduceMotion
     }
 
     public func roundedRects(width: CGFloat, measureTextWidth: (String) -> CGFloat, add: (CGRect, CGFloat) -> Void) {
@@ -104,6 +104,7 @@ public struct ChartSkeletonLayout: Equatable {
 public struct ChartHeaderLayout {
     public static let height: CGFloat = 40
     public static let buttonHeight: CGFloat = 26
+    public static let buttonRadius = buttonHeight / 2
     public let options: ChartOptions
 
     public init(options: ChartOptions) {
@@ -126,6 +127,7 @@ public struct ChartHeaderLayout {
     public var zoomLabel: String { "‹ " + options.strings.zoomOut }
     public var glass: Bool { options.style.isGlass }
     public var borderWidth: CGFloat { glass ? 1 : 0 }
+    public var zoomInk: String { glass ? "text" : "accent" }
 
     public static func zoomFrames(size: CGSize) -> (button: CGRect, label: CGRect) {
         let pad: CGFloat = 10
@@ -146,8 +148,10 @@ public struct ChartHoverState {
                       height: max(1, bounds.height - top - 35))
     }
 
+    public static func plotClip(_ plotRect: CGRect) -> CGRect { plotRect.insetBy(dx: -sideInset, dy: -1) }
+
     public static func canHover(options: ChartOptions, data: ChartData) -> Bool {
-        !options.loading && options.error.isEmpty && !data.isEmpty
+        options.stage == .plot && !data.isEmpty
     }
 
     public static func cartesian(at point: CGPoint, plotRect pr: CGRect, type: ChartType) -> ChartHoverState? {

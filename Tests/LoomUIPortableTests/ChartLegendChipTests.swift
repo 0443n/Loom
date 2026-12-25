@@ -26,7 +26,6 @@ final class ChartLegendChipTests: XCTestCase {
     func testTheSheenFadesOutAboveTheLowerEdge() {
         XCTAssertEqual(ChartLegendChip.Sheen.stops.map(\.at), [0, 0.6, 1])
         XCTAssertEqual(ChartLegendChip.Sheen.stops.map(\.alpha), [0.24, 0, 0])
-        XCTAssertEqual(ChartLegendChipLayout.fontSize, 14)
     }
 
     func testClassicChips() {

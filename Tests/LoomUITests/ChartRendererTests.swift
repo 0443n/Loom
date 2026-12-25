@@ -285,7 +285,7 @@ final class ChartRendererTests: XCTestCase {
         let data = ChartData.parse(x: sample.x, series: sample.series)
         func expectedHighlights(_ input: ChartPlotInput) -> [Int: CGRect] {
             let size = input.size
-            let leading = input.type.usesTrailingBuckets ? data.stepInterval : 0
+            let leading = data.leadingInterval(for: input.type)
             let xStart = data.xMin - leading
             let span = max(1e-9, data.xMax - xStart)
             let lo = xStart + input.range.lowerBound * span

@@ -44,7 +44,7 @@ public struct ChartPointerState {
         let displayed = hit.redrawsBars ? nil : presentedRange
         let next = hit.index(data: data, range: displayed ?? effectiveRange(),
                              stepMidpointOffset: hit.redrawsBars || type == .step && options.dualAxis,
-                             leadingInterval: type.usesTrailingBuckets ? data.stepInterval : 0)
+                             leadingInterval: data.leadingInterval(for: type))
         guard next != index else { return .unchanged }
         index = next
         pieSlice = nil

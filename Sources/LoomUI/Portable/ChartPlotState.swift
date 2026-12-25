@@ -1,6 +1,5 @@
 import Foundation
 import LoomCore
-@_exported import enum LoomCore.ChartLegendChipLayout
 
 struct TooltipKey<Space: Equatable>: Equatable {
     let index: Int

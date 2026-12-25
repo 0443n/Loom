@@ -1224,15 +1224,9 @@ public final class LayoutEngine {
             return CGSize(width: inner.width.isFinite ? inner.width : 200, height: 200)
         case .chart:
             let w = inner.width.isFinite ? inner.width : 320
-            if let m = measurer.measureControl(e, maxWidth: w) { return m }
-            if e.storedStyle.chartOptions != .null {
-                let opts = ChartOptions.parse(e.storedStyle.chartOptions)
-                if !opts.error.isEmpty { return CGSize(width: w, height: 338) }
-                if opts.loading {
-                    return CGSize(width: w, height: ChartLegendLayout.skeletonHeight(width: w, seriesCount: opts.skeletonSeries))
-                }
-            }
-            return CGSize(width: w, height: ChartLegendLayout.chartPlotHeight)
+            return measurer.measureControl(e, maxWidth: w)
+                ?? ChartLegendState.measureChart(options: e.storedStyle.chartOptions, maxWidth: w, textWidth: ChartLegendLayout.approxTextWidth)
+                ?? CGSize(width: w, height: ChartLegendLayout.chartPlotHeight)
         case .chartPreview:
             return CGSize(width: inner.width.isFinite ? inner.width : 320, height: ChartLegendLayout.previewHeight)
         case .chartLegend:

@@ -5,6 +5,13 @@ public struct ChartLegendChip: Equatable {
     public enum Ink: Equatable {
         case white(Double)
         case series(Double)
+
+        public func color<Color>(series: Color, white: (Double) -> Color, faded: (Color, Double) -> Color) -> Color {
+            switch self {
+            case let .white(alpha): return white(alpha)
+            case let .series(alpha): return alpha == 1 ? series : faded(series, alpha)
+            }
+        }
     }
 
     public struct Sheen: Equatable {
@@ -13,6 +20,10 @@ public struct ChartLegendChip: Equatable {
         public let frame: CGRect
         public let cornerRadius: CGFloat
     }
+
+    public static let fontSize: CGFloat = 14
+    public static let shakeOffsets: [Double] = [0, -5, 5, -3.5, 3.5, -1.5, 0]
+    public static let shakeDuration = 0.28
 
     public let title: String
     public let frame: CGRect
@@ -60,6 +71,10 @@ public struct ChartLegendChip: Equatable {
         }
         text = isOn ? .white(1) : .series(1)
         sheen = geometry.showsSheen ? geometry.sheen : nil
+    }
+
+    public func labelFrame(size: CGSize) -> CGRect {
+        CGRect(origin: CGPoint(x: floor((frame.width - size.width) * 0.5), y: floor((frame.height - size.height) * 0.5)), size: size)
     }
 
     public static func all(for series: [ChartSeries], visible: [Bool], width: CGFloat, glass: Bool, dark: Bool,

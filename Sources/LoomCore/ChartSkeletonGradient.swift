@@ -1,10 +1,20 @@
 import Foundation
 
 public struct ChartSkeletonGradient {
+    public static let duration = 1.35
+    public static let start = ChartSkeletonGradient(phase: -0.5)
+    public static let still = ChartSkeletonGradient(phase: 0.5)
+    public static let end = ChartSkeletonGradient(phase: 1.5)
     private let phase: Double
+    public var bends: [Double] { [phase - 0.5, phase, phase + 0.5] }
 
     public init(phase: Double) {
         self.phase = phase
+    }
+
+    public init(at time: Double) {
+        let part = time.truncatingRemainder(dividingBy: Self.duration) / Self.duration
+        self.init(phase: Self.start.phase + (Self.end.phase - Self.start.phase) * part)
     }
 
     public func stops(in rect: CGRect, width: CGFloat) -> [(position: Double, intensity: Double)] {
@@ -18,7 +28,7 @@ public struct ChartSkeletonGradient {
         }
 
         var stops = [stop(from)]
-        for bend in [phase - 0.5, phase, phase + 0.5] where bend > Double(from) && bend < Double(to) {
+        for bend in bends where bend > Double(from) && bend < Double(to) {
             stops.append(stop(CGFloat(bend)))
         }
         stops.append(stop(to))

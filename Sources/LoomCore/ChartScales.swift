@@ -8,7 +8,7 @@ public struct ChartScales: Equatable {
 
     public init(data: ChartData, type: ChartType, options: ChartOptions, visible: [Bool], weights: [Double]? = nil,
                 range: ClosedRange<Double>, plotHeight: CGFloat) {
-        let window = ChartMath.verticalScaleWindow(x: data.x, range: range, leadingInterval: type.usesTrailingBuckets ? data.stepInterval : 0)
+        let window = ChartMath.verticalScaleWindow(x: data.x, range: range, leadingInterval: data.leadingInterval(for: type))
         let limits = ChartMath.visibleYRange(data: data, type: type, visible: visible, weights: weights, window: window, dualAxis: options.dualAxis)
         let single = ChartMath.verticalScale(range: limits.left, plotHeight: plotHeight, percent: type == .percent)
         if let limit = limits.right {

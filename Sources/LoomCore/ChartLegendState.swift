@@ -58,8 +58,10 @@ public final class ChartLegendState {
     public static func measureChart(options: Value, maxWidth: CGFloat, textWidth: (String) -> CGFloat) -> CGSize? {
         guard options != .null else { return nil }
         let style = ChartOptions.parse(options), width = maxWidth.isFinite ? maxWidth : 320
-        if !style.error.isEmpty { return CGSize(width: width, height: 338) }
-        guard style.loading else { return nil }
-        return CGSize(width: width, height: ChartLegendLayout.skeletonHeight(width: width, seriesCount: style.skeletonSeries, measureTextWidth: textWidth))
+        switch style.stage {
+        case .error: return CGSize(width: width, height: 338)
+        case .skeleton: return CGSize(width: width, height: ChartLegendLayout.skeletonHeight(width: width, seriesCount: style.skeletonSeries, measureTextWidth: textWidth))
+        case .plot: return nil
+        }
     }
 }
