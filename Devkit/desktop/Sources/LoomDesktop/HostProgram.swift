@@ -50,10 +50,11 @@ public final class LoomHostProgram {
         DesktopStage.install()
     }
 
-    public func run(_ window: LoomViewWindow, title: String) throws -> Bool {
+    public func run(_ window: LoomViewWindow, title: String, buttons: CGPoint? = nil) throws -> Bool {
         window.root.frame.size = size
         let stage = try DesktopStage(window, title: title)
         stage.show()
+        if let buttons { Desktop.main.coverTitleBar(buttons: buttons) }
         return try Desktop.run(stage.screen, options)
     }
 }

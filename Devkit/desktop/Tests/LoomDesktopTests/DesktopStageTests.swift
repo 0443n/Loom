@@ -3232,6 +3232,36 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(wheels, 1)
     }
 
+    func testAViewThatDeclinesThePointerLeavesWheelAndPressToTheViewBelow() throws {
+        func hosted(_ source: String) throws -> LoomView {
+            LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(origin: .zero, size: size), trust: .app)
+        }
+        let list = try hosted(#"Scroll { VStack { for i in range(40) key i { Rect().fillWidth().frame(height: 50).onTap { emit("tap", i) } } } }.id("feed").fillWidth().fillHeight()"#)
+        let cover = try hosted("Rect().frame(width: 40, height: 40)"), holder = LoomHostView(frame: CGRect(origin: .zero, size: size))
+        var taps = 0, declines = true
+        list.onEmit = { _, _ in taps += 1 }
+        cover.hostHitTest = { _, fallback in declines ? nil : fallback() }
+        [list, cover].forEach(holder.addSubview)
+        try show(holder)
+        let feed = try XCTUnwrap(list.scrollElement(id: "feed")), p = CGPoint(x: 200, y: 300)
+        func use() {
+            stage.screen.scroll(p, dx: 0, dy: -30, precise: true)
+            stage.screen.down(p, button: 0, clicks: 1, modifiers: 0)
+            stage.screen.up(p, button: 0, clicks: 1, modifiers: 0)
+        }
+        use()
+        XCTAssertEqual([feed.scrollOffset.y, CGFloat(taps)], [30, 1])
+        declines = false
+        use()
+        XCTAssertEqual([feed.scrollOffset.y, CGFloat(taps)], [30, 1])
+    }
+
+    func testOnlyTheBackgroundOfAWindowMovesIt() throws {
+        let source = #"VStack(spacing: 0) { Rect().frame(width: 400, height: 50); Text("Tap").frame(width: 400, height: 50).onTap { emit("tap") }; Scroll { Rect().frame(width: 100, height: 900) }.frame(width: 400, height: 100) }.frame(width: 400, height: 600)"#
+        try show(LoomView(document: try LoomCompiler.compile(source), context: context(.standard), frame: CGRect(origin: .zero, size: size), trust: .app))
+        XCTAssertEqual([225, 275, 350].map { stage.screen.isBackground(at: CGPoint(x: 200, y: $0)) }, [true, false, false])
+    }
+
     func testAHostHearsThePointerOverItsDocumentAndTheDragsOfItsPress() throws {
         let view = LoomView(document: try LoomCompiler.compile("Rect().frame(width: 40, height: 40)"), context: context(.standard), frame: CGRect(x: 100, y: 100, width: 40, height: 40), trust: .app)
         var heard: [String] = []

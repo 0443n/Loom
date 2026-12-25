@@ -129,6 +129,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var scrollPoint = CGPoint.zero
     private(set) var scrollModifiers: UInt32 = 0
     var passesThroughNonInteractive = false
+    var isReached: ((CGPoint) -> Bool)?
     var routesKeys = true
     var routesShortcutKeys = true
     var isAccessibilityHidden = false
@@ -1259,6 +1260,12 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return hit(p) { blocks($0) || self.screen(in: $0, takes: p, under: passed) }.flatMap { nested[Painter.source($0.element)] ?? raised[Painter.source($0.element)]?.screen ?? lifted[Painter.source($0.element)] }
     }
 
+    func isBackground(at p: CGPoint) -> Bool {
+        if let child = child(p) { return child.isBackground(at: child.local(p)) }
+        return top.painter.menu == nil && top.painter.hostMenu == nil && painter.bar.target(at: p, in: self) == nil
+            && hit(p) { Self.interactive($0) || Self.draggable($0) || Self.scrollable($0) || Field.takes($0) } == nil
+    }
+
     private func takesAboveNatives(_ p: CGPoint) -> Bool {
         hit(p) { e in (Self.interactive(e) || Self.draggable(e)) && sequence(first: e, next: \.parent).contains { $0.style.aboveNatives } } != nil
     }
@@ -1273,7 +1280,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return layer.presented.map { $0.isForeground && $0.takes(p) } ?? layer.screen.takesAboveNatives(layer.screen.local(p))
         }
         if e.kind == .media, let child = lifted[Painter.source(e)] { return !passed.contains { $0 === child } && child.takesOverSunk(child.local(p)) }
-        guard e.kind == .media, let child = nested[Painter.source(e)], !passed.contains(where: { $0 === child }) else { return false }
+        guard e.kind == .media, let child = nested[Painter.source(e)], !passed.contains(where: { $0 === child }), child.isReached?(p) != false else { return false }
         return !child.passesThroughNonInteractive || child.hit(child.local(p), Self.interactive) != nil || child.child(child.local(p)) != nil
     }
 
