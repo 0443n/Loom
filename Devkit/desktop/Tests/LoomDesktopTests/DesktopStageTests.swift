@@ -810,6 +810,72 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertNil(button.window)
     }
 
+    private static let growing = """
+    state requested = nil
+    state bw = 0
+    state bh = 0
+    state moves = nil
+    state morphing = false
+    on present(steps, layer) { moves = nil }
+    on dismiss(kind, layer) { moves = nil }
+    ZStack {
+        ZStack(alignment: .topLeading) {
+            Spacer().frame(width: requested[0], height: requested[1]).id("modal.page")
+            Media("modal:content").frame(width: requested[0], height: requested[1]).id("modal.content")
+            Rect().fill("#ffff00").frame(width: requested[0], height: 30).aboveNatives().id("header")
+        }.id("modal.container")
+    }.frame(width: bw, height: bh)
+    """
+
+    private func grow(protected: Bool = false) throws -> (modal: LoomDocumentModal, control: LoomView, pixel: (CGFloat, CGFloat) throws -> [UInt8]) {
+        func solid(_ color: String, _ frame: CGRect) throws -> LoomView {
+            LoomView(document: try LoomCompiler.compile("Rect().fill(\"\(color)\").fillWidth().fillHeight()"), context: context(.standard), frame: frame, trust: .app)
+        }
+        let page = try solid("#00ff00", CGRect(origin: .zero, size: size)), control = try solid("#ff0000", CGRect(x: 20, y: 500, width: 60, height: 40))
+        control.preventsCapture = protected
+        page.addSubview(control)
+        try show(page)
+        let modal = LoomDocumentModal(content: Card(try solid("#0000ff", .zero), try LoomCompiler.compile(Self.growing)), window: window, morphSource: { control })
+        modal.show()
+        draw()
+        return (modal, control, { [unowned self] x, y in
+            let root = try XCTUnwrap(stage.screen.runtime.root), image = try XCTUnwrap(stage.screen.picture(of: root, scale: 1))
+            return Array(image.pixels[(Int(y) * image.bytesPerRow + Int(x) * 4)...].prefix(4))
+        })
+    }
+
+    func testAModalGrowsOutOfThePictureOfItsControlAndGoesBack() throws {
+        let drew = Desktop.drawsFrames
+        defer { Desktop.drawsFrames = drew }
+        Desktop.drawsFrames = true
+        let (modal, control, pixel) = try grow(), green: [UInt8] = [0, 255, 0, 255], red: [UInt8] = [0, 0, 255, 255], blue: [UInt8] = [255, 0, 0, 255], yellow: [UInt8] = [0, 255, 255, 255]
+        XCTAssertEqual([try pixel(50, 520), try pixel(200, 300)], [red, green])
+        draw(after: 0.1)
+        let bubble = try XCTUnwrap(modal.rootView.containerHost.superview?.superview).frame
+        XCTAssertGreaterThan(bubble.width, 60)
+        XCTAssertLessThan(bubble.midY, 519)
+        XCTAssertNotEqual(try pixel(bubble.midX, bubble.midY), green)
+        settle()
+        XCTAssertEqual([try pixel(200, 320), try pixel(200, 245), try pixel(50, 520)], [blue, yellow, green])
+        modal.dismiss()
+        draw(after: 0)
+        XCTAssertEqual([try pixel(200, 320), try pixel(200, 245), try pixel(50, 520)], [blue, yellow, green])
+        settle()
+        XCTAssertEqual([try pixel(200, 320), try pixel(50, 520)], [green, red])
+        XCTAssertEqual(control.alphaValue, 1)
+        XCTAssertNil(modal.rootView.window)
+    }
+
+    func testAModalGrowsWithoutAPictureOfAProtectedControl() throws {
+        let drew = Desktop.drawsFrames
+        defer { Desktop.drawsFrames = drew }
+        Desktop.drawsFrames = true
+        for protected in [false, true] {
+            let bubble = try XCTUnwrap(grow(protected: protected).modal.rootView.containerHost.superview?.superview as? LoomNativeContainerView)
+            XCTAssertEqual(bubble.subviews.compactMap { ($0 as? LoomLayerView)?.hosted.contents }.isEmpty, protected)
+        }
+    }
+
     func testAMenuIsDrawnOverThePageAndPicksWithTheMouse() throws {
         let root = try startList()
         let rows = try LoomCompiler.compile("""
