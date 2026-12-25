@@ -244,6 +244,7 @@ final class Painter {
     private let pinsHeaders: Bool
     private let blendPaths: [Bool]
     private var usesBlend: Bool { !blendPaths.isEmpty }
+    private var isCutting: Bool?
     private let usesMask: Bool
     private let repeats: Bool
 
@@ -722,7 +723,7 @@ final class Painter {
             if raisedTabs == nil, let tab = tabs?.pickup, tab.layoutParent === e { draw(tab, look(tab), canvas, visible, raised: true) }
         }
         defer { drawLeaving(transitions.leaving(lastIn: e), of: e, canvas, visible) }
-        guard usesBlend, e.children.contains(where: { look($0).cuts }) else {
+        guard usesBlend, holdsCut(e) else {
             let isListed = isListing
             defer { isListing = isListed }
             for (child, look) in shownChildren(e) {
@@ -731,13 +732,17 @@ final class Painter {
             }
             return
         }
-        let area = canvas.t.area(CGRect(origin: .zero, size: e.frame.size)).shared(visible)
-        guard !area.isEmpty else { return }
         func paint(cutting: Bool) {
+            let outer = isCutting
+            isCutting = cutting
+            defer { isCutting = outer }
             for (child, look) in shownChildren(e, cutting: cutting) {
                 if look.cuts { cut(child, look, canvas, visible) } else { draw(child, look, canvas, visible) }
             }
         }
+        if e.kind.isTransparent, let isCutting { return paint(cutting: isCutting) }
+        let area = canvas.t.area(CGRect(origin: .zero, size: e.frame.size)).shared(visible)
+        guard !area.isEmpty else { return }
         let (seen, scrolled) = (showsGuarded, strips.count)
         let grouped = canvas.grouped(area, clears: true) {
             paint(cutting: true)
@@ -746,6 +751,10 @@ final class Painter {
         guard !grouped else { return }
         rewind(seen, scrolled)
         paint(cutting: false)
+    }
+
+    private func holdsCut(_ e: Element) -> Bool {
+        e.children.contains { look($0).cuts || $0.kind.isTransparent && blendPaths[Int($0.node)] && holdsCut($0) }
     }
 
     private func drawLeaving(_ elements: [Element], of host: @autoclosure () -> Element?, _ canvas: Canvas, _ visible: Area) {
