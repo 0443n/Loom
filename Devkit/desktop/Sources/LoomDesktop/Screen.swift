@@ -525,6 +525,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             transitions.flushed($0, animation: $1)
             if let self, let made, self.type.spoilers.cover(outside: made.runtime.root) { self.spoilersChanged?() }
         }
+        made.willMoveRows = { [weak self] in self?.pictureMovingRows($0) }
         SystemDisplay.adopt(made.runtime, given: state)
         if document.meta["requires"] == nil, !document.handlers.contains(where: { $0.name == Document.openingMetaHandler }) {
             self.state = [:]
