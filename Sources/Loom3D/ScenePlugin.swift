@@ -65,46 +65,22 @@ public struct LoomSceneStats {
 public final class LoomScenePlugin: LoomViewPlugin {
     typealias Camera = SceneCamera3D
 
-    struct Config {
-        var camera = Camera()
-        var background: UInt32 = 0
-        var fog: (Float, Float)? = nil
-        var fogColor: UInt32? = nil
-        var shadows = SceneShadows3D()
-        var paused = false
-        var idleFps: Double = 0
-        var tickFps: Double = 0
-        var gravity = F3(0, -9.81, 0)
-        var fields: [LoomPhysicsField] = []
-        var fieldSpec = Value.null
-        var seed: UInt64 = 1
-        var ascii: Ascii3DConfig? = nil
-        var vignette: Float = 0
-        var tiltShift: TiltShift3D? = nil
-        var contactShadows = true
-        var hoverPaused = false
-        var frost: Float = 0
-        var gust: Float = 1
-        var wetness: Float = 0
-        var atmosphere = SceneAtmosphere3D()
-        var linear = false
-        var ticks = true
-    }
-
     public static func applies(to document: Document) -> Bool {
         document.uses(.scene3d)
     }
 
     weak var view: LoomView?
-    public let scene = Scene3DModel()
+    let core = SceneRuntime3D()
+    public var scene: Scene3DModel { core.scene }
     public internal(set) weak var container: Element?
-    var config = Config()
-    var configValue: Value = .null
+    var config: SceneConfig3D { get { core.config } set { core.config = newValue } }
+    var tiltShift: TiltShift3D?
+    var configValue: Value { get { core.configValue } set { core.configValue = newValue } }
     var renderer: SceneRenderer?
     let hostStorage = ScenePluginHostStorage()
     var triedMetal = false
     var stopFrames: (() -> Void)?
-    var handlers: Set<String> = []
+    var handlers: Set<String> { get { core.handlers } set { core.handlers = newValue } }
     var animationEventParameters = 1
     private var handlesTick = false
     var ticking: Bool { handlesTick && config.ticks }
@@ -114,7 +90,6 @@ public final class LoomScenePlugin: LoomViewPlugin {
     var pressing = false
     static let tapSlop: CGFloat = 4
     var hoveredId = ""
-    var lastTick: Double = 0
     var slowFrames = 0
     var needsDraw = true
     var skippedFrames: UInt32 = 0
@@ -127,10 +102,10 @@ public final class LoomScenePlugin: LoomViewPlugin {
     var viewProj = M4(diagonal: F4(1, 1, 1, 1))
     var eye = F3(0, 0, 0)
     var lookTarget = F3(0, 0, -1)
-    var size = CGSize.zero
-    var physics: ScenePhysics?
-    var physicsAwake = false
-    let game = Scene3DGame()
+    var size: CGSize { get { core.size } set { core.size = newValue } }
+    var physics: ScenePhysics? { get { core.physics } set { core.physics = newValue } }
+    var physicsAwake: Bool { get { core.physicsAwake } set { core.physicsAwake = newValue } }
+    var game: Scene3DGame { core.game }
     private lazy var requestedModels = ModelRequests3D { [weak self] in
         guard let self else { return }
         for scene in [self] + self.extras where scene.scene.refreshPendingModels() {
@@ -163,8 +138,8 @@ public final class LoomScenePlugin: LoomViewPlugin {
         let doc = view.runtime.document
         usesPanels = index == 0 && doc.uses(.panel3d)
         hostsSeveralScenes = index == 0 && LoomSceneDocument.hostsSeveralScenes(doc)
-        handlers = Set(doc.handlers.map { $0.name })
         gameKeys = LoomGameKeys(doc, hearsKeyUp: false)
+        handlers = Set(doc.handlers.map { $0.name })
         animationEventParameters = doc.handlers.first(where: { $0.name == "animationEvent" })?.parameters ?? 1
         handlesTick = index == 0 && handlers.contains("tick")
         game.fixedTicking = index == 0 && handlers.contains("fixedTick")
@@ -231,17 +206,11 @@ public final class LoomScenePlugin: LoomViewPlugin {
     }
 
     func findContainer(_ root: Element) -> Element? {
-        if let c = container, c.style.scene3d != .null, isAttached(c, root) { return c }
+        if let c = container, c.style.scene3d != .null, SceneRuntime3D.isAttached(c, to: root) { return c }
         if root.kind == .scene3D, root.style.scene3d != .null { return root }
         var found: Element?
         root.forEachDescendant { e in if found == nil, e.kind == .scene3D, e.style.scene3d != .null { found = e } }
         return found
-    }
-
-    func isAttached(_ e: Element, _ root: Element) -> Bool {
-        var p: Element? = e
-        while let x = p, x !== root { p = x.parent }
-        return p != nil
     }
 
     public func didRender(_ view: LoomView) {
@@ -300,7 +269,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
         attachLayer(c)
         if scene.sync(c) { needsDraw = true }
         if scene.usesMaterialShaders { syncMaterialTextures(view) }
-        asciiAnimating = config.ascii.map { $0.animate && ($0.animatesWithoutNodes || scene.hasAnimatedAsciiNodes) } ?? false
+        asciiAnimating = config.effectiveAscii.map { $0.animate && ($0.animatesWithoutNodes || scene.hasAnimatedAsciiNodes) } ?? false
         if scene.hasTerrainWork {
             renderer?.metal.prepareTerrainPipeline()
         }
@@ -309,7 +278,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
             markTouchedPanels(view)
             if panelTextures.values.contains(where: { $0.dirty }) { needsDraw = true }
         }
-        if scene.bodiesChanged || (game.fixedTicking && physics == nil) { syncPhysics() }
+        syncPhysics()
         if c.frame.size != size {
             size = c.frame.size
             needsDraw = true
@@ -331,50 +300,19 @@ public final class LoomScenePlugin: LoomViewPlugin {
     }
 
     func applyConfig(_ v: Value) {
-        configValue = v
-        var c = Config()
-        if case let .record(r) = v {
-            c.camera = Camera(r["camera"])
-            c.background = Scene3DModel.color(r["background"], 0)
-            if let f = r["fog"]?.asList, f.count == 2 {
-                c.fog = (Scene3DModel.float(f[0], 10), Scene3DModel.float(f[1], 40))
-            }
-            if let fc = r["fogColor"] { c.fogColor = Scene3DModel.color(fc, 0xFFFF_FFFF) }
-            c.gravity = Scene3DModel.vec(r["gravity"], F3(0, -9.81, 0))
-            c.fieldSpec = r["fields"] ?? .null
-            c.fields = LoomPhysicsField.parse(r["fields"], dimensions: 3)
-            if let seed = r["seed"]?.asDouble, seed.isFinite { c.seed = UInt64(max(1, min(abs(seed), 9_007_199_254_740_991))) }
-            c.shadows = SceneShadows3D(r)
-            c.paused = r["paused"]?.isTruthy ?? false
-            if let fps = r["idleFps"]?.asDouble, fps.isFinite, fps > 0 { c.idleFps = min(fps, LoomScenePlugin.ambientFps).rounded() } else { c.idleFps = 0 }
-            c.ascii = Ascii3DConfig(r["ascii"])
-            c.linear = r["linear"]?.isTruthy ?? false
-            c.ticks = r["ticks"]?.isTruthy ?? true
-            c.tickFps = ScenePluginPolicy.tickFps(r["tickFps"])
-            c.vignette = SceneVignette3D.intensity(Scene3DModel.float(r["vignette"], 0))
-            c.tiltShift = TiltShift3D(r["tiltShift"])
-            c.contactShadows = r["contactShadows"]?.isTruthy ?? true
-            c.hoverPaused = r["hoverPaused"]?.isTruthy ?? false
-            c.frost = Scene3DModel.float(r["frost"], 0).clamped(0...1)
-            c.gust = Scene3DModel.float(r["gust"], 1).clamped(0...6)
-            c.wetness = Scene3DModel.float(r["wetness"], 0).clamped(0...1)
-            c.atmosphere = SceneAtmosphere3D(r)
-        }
-        if c.camera.follow != config.camera.follow { game.forgetTarget() }
-        let fieldsChanged = c.fieldSpec != config.fieldSpec
-        if c.ticks, !config.ticks { lastTick = scene.time }
-        config = c
-        scene.linear = c.linear
-        scene.wind = Scene3DModel.wind(c.fieldSpec)
-        physics?.fields = c.fields
-        physics?.seed = c.seed
-        if fieldsChanged { physics?.wakeAll(); physicsAwake = true }
-        physics?.setGravity(c.gravity)
-        physics?.resume()
-        applyGameConfig(v.asRecord)
-        stats.paused = c.paused
+        tiltShift = TiltShift3D(v.asRecord?["tiltShift"])
+        core.applyConfig(v, trust: view?.trust ?? .untrusted, ambientFps: Self.ambientFps) { applyTiming($0) }
+        stats.paused = config.paused
         slowFrames = 0
         needsDraw = true
+    }
+
+    func applyTiming(_ ph: ScenePhysics) {
+        core.configureTiming(ph, trust: view?.trust ?? .untrusted, fixedTicking: game.fixedTicking,
+                             handle: { [weak self] name, args in _ = self?.view?.handle(name, args) },
+                             onFreeze: { NSLog("Loom3D: %@", $0) },
+                             beforeTick: { [weak self] in self?.needsDraw = false },
+                             afterTick: { [weak self] in if let self, self.needsDraw { self.scene.update() } })
     }
 
     func asciiDetailRects() -> ([SIMD4<Float>], Int) {
@@ -415,19 +353,8 @@ public final class LoomScenePlugin: LoomViewPlugin {
     }
 
     func syncPhysics() {
-        scene.bodiesChanged = false
-        if physics == nil {
-            guard scene.hasBodies || game.fixedTicking, let view else { return }
-            let ph = ScenePhysics(trust: view.trust, gravity: config.gravity, handlers: handlers)
-            physics = ph
-            applyTiming(ph, configValue.asRecord)
-        }
-        guard let ph = physics else { return }
-        ph.fields = config.fields
-        ph.seed = config.seed
-        scene.update()
-        ph.sync(scene)
-        physicsAwake = !ph.sleeping
+        guard let view else { scene.bodiesChanged = false; return }
+        core.syncPhysics(trust: view.trust, fixedTicking: game.fixedTicking) { applyTiming($0) }
     }
 
     func schedule() {
@@ -464,10 +391,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
         lastTickAt = now
         let step = min(max(gap, 0), 0.1)
         if scene.hasTerrainWork {
-            let ready = scene.prepareTerrainHeights()
-            if scene.bodiesChanged || (game.fixedTicking && physics == nil) { syncPhysics() }
-            guard ready else { return }
-            scene.buildTerrainChunks()
+            guard core.stepTerrain(syncPhysics: syncPhysics) else { return }
             needsDraw = true
         }
         if config.paused {
@@ -475,10 +399,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
             if !scene.hasTerrainWork { stop() }
             return
         }
-        scene.time += step
-        if let ph = physics, physicsAwake || ph.followers > 0 || game.fixedTicking || !ph.navAgents.isEmpty { _ = ph.advance(step) }
-        scene.update(dt: Float(step))
-        if let ph = physics, ph.staticTweens > 0 { ph.placeStaticTweens() }
+        core.advanceScene(step, stepPhysics: physicsAwake || game.fixedTicking || !(physics?.navAgents.isEmpty ?? true))
         if ticking { runTick(step, view) }
         if !scene.modelEvents.isEmpty { dispatchModelEvents(view) }
         render(dt: step, updated: true)
@@ -513,27 +434,11 @@ public final class LoomScenePlugin: LoomViewPlugin {
     }
 
     func physicsEvents(_ view: LoomView) {
-        guard let ph = physics else { return }
-        ph.dispatchEvents(in: scene) { _ = view.handle($0, $1) }
-        settle(view, ph)
-    }
-
-    func settle(_ view: LoomView, _ ph: ScenePhysics) {
-        guard let live = physics, live === ph else { return }
-        let awake = !live.sleeping
-        if physicsAwake && !awake, handlers.contains("settle3d") {
-            physicsAwake = false
-            _ = view.handle("settle3d")
-            physicsAwake = !live.sleeping
-            return
-        }
-        physicsAwake = awake
+        core.dispatchPhysicsEvents { _ = view.handle($0, $1) }
     }
 
     func runTick(_ dt: Double, _ view: LoomView) {
-        guard scene.time - lastTick >= ScenePluginPolicy.tickInterval(limit: scene.limits.ticksPerSecond, tickFps: config.tickFps) else { return }
-        let elapsed = min(scene.time - lastTick, 0.25)
-        lastTick = scene.time
+        guard let elapsed = core.nextTickElapsed() else { return }
         stats.ticks += 1
         needsDraw = false
         view.handleTick(elapsed)
@@ -541,20 +446,13 @@ public final class LoomScenePlugin: LoomViewPlugin {
     }
 
     func updateCamera(dt: Double) {
-        let cam = config.camera
-        let (position, target, up, fov) = game.look(cam, in: scene, physics: physics, after: dt)
-        let w = Float(max(1, size.width)), h = Float(max(1, size.height))
-        let aspect = w / h
-        let view = M3D.lookAt(eye: position, target: target, up: up)
-        let dist = max(0.1, simd_length(position - target))
-        let proj = cam.projection(distance: dist, aspect: aspect, fov: fov)
-        viewProj = proj * view
-        eye = position
-        lookTarget = target
-        let p = M3D.frustumPlanes(viewProj)
-        for i in 0..<6 { planes[i] = p[i] }
+        let frame = core.project(after: dt, drawing: true, shadowsEnabled: renderer != nil)
+        viewProj = frame.viewProj
+        eye = frame.eye
+        lookTarget = frame.target
+        for i in 0..<6 { planes[i] = frame.planes[i] }
         uniforms.viewProj = viewProj
-        uniforms.camPos = F4(position, 1)
+        uniforms.camPos = F4(frame.eye, 1)
         var ripples = 0
         for id in scene.rippleIds {
             guard let n = scene.node(id), n.shown else { continue }
@@ -567,7 +465,6 @@ public final class LoomScenePlugin: LoomViewPlugin {
             }
             ripples += 1
         }
-        scene.viewPlanes = Array(planes.prefix(6))
         var pushers = SIMD16<Float>()
         for (k, p) in scene.grassPushers.enumerated() {
             guard let n = scene.node(p.id), n.shown else { continue }
@@ -586,31 +483,25 @@ public final class LoomScenePlugin: LoomViewPlugin {
         uniforms.cloudDrift = F4(Float(phases.clouds.x), Float(phases.clouds.y), 0, 0)
         let gustWraps = (phases.gustTurns / Self.clockWrap).rounded(.down)
         uniforms.phases = F4(Float((scene.time / Self.clockWrap).rounded(.down)), Float(gustWraps), Float(phases.gustTurns - gustWraps * Self.clockWrap), Float(phases.sway))
-        scene.particleCentre = target
+        scene.particleCentre = frame.target
         scene.sceneWindVelocity = scene.wind
-        uniforms.camRight = F4(view.columns.0.x, view.columns.1.x, view.columns.2.x, 0)
-        uniforms.camUp = F4(view.columns.0.y, view.columns.1.y, view.columns.2.y, 0)
-        let contactTarget = config.contactShadows && !config.linear ? target : nil
-        let lights = SceneLighting3D(scene.authoredNodes, contactTarget: contactTarget)
-        if contactTarget != nil { uniforms.occluders = lights.contacts.packed }
-        uniforms.clock = F4(Float(scene.time.truncatingRemainder(dividingBy: Self.clockWrap)), config.vignette, Float(ripples), Float(lights.contacts.count))
-        let dir = lights.direction
-        let shadowsOn = config.shadows.active(lights, linear: config.linear) && renderer != nil
-        uniforms.lightDir = F4(dir, shadowsOn ? 1 : 0)
+        uniforms.camRight = F4(frame.right, 0)
+        uniforms.camUp = F4(frame.up, 0)
+        let lights = frame.lighting ?? SceneLighting3D([])
+        if config.effectiveContactShadows { uniforms.occluders = lights.contacts.packed }
+        uniforms.clock = F4(Float(scene.time.truncatingRemainder(dividingBy: Self.clockWrap)), config.effectiveVignette, Float(ripples), Float(lights.contacts.count))
+        uniforms.lightDir = F4(lights.direction, frame.shadow != nil ? 1 : 0)
         uniforms.lightColor = F4(lights.color, 0)
         uniforms.ambient = F4(lights.ambient, Float(lights.points))
         uniforms.pointPos = lights.pointPos
         uniforms.pointColor = lights.pointColor
-        let bg = Scene3DModel.rgb(config.background)
-        let fogColor = config.fogColor.map { Scene3DModel.rgb($0) } ?? bg
-        uniforms.fogColor = F4(fogColor, 1)
+        uniforms.fogColor = F4(Scene3DModel.rgb(config.resolvedFogColor), 1)
         if let (near, far) = config.fog {
             uniforms.fog = F4(near, far, 1, Float(SceneShadows3D.mapSize))
         } else {
             uniforms.fog = F4(0, 0, 0, Float(SceneShadows3D.mapSize))
         }
-        if shadowsOn {
-            let fit = SceneShadows3D.fit(direction: dir, viewProj: viewProj, distance: dist, ortho: cam.ortho, fogFar: config.fog?.1)
+        if let fit = frame.shadow {
             uniforms.lightViewProj = fit.matrix
             uniforms.shadow = F4(fit.texel, fit.bias, config.shadows.strength, config.shadows.ambient)
         } else {
@@ -682,8 +573,8 @@ public final class LoomScenePlugin: LoomViewPlugin {
     }
 
     func sceneHolding(_ name: String, _ args: [Value]) -> LoomScenePlugin {
-        guard !extras.isEmpty, let id = Scene3DModel.targetID(name, args), !id.isEmpty, scene.node(id) == nil else { return self }
-        return extras.first { $0.scene.node(id) != nil } ?? self
+        guard !extras.isEmpty else { return self }
+        return SceneRuntime3D.selectTarget(for: name, args, in: [self] + extras, scene: \.scene) ?? self
     }
 
     public func mouseDown(_ view: LoomView, at p: CGPoint, event: LoomInputEvent) -> Bool {
@@ -714,15 +605,8 @@ public final class LoomScenePlugin: LoomViewPlugin {
     }
 
     func tap(_ view: LoomView, at p: CGPoint) {
-        guard let q = local(p, view), let (o, d) = ray(q) else { return }
-        if let hit = scene.pick(origin: o, direction: d) {
-            _ = view.handle("tap3d", [.string(hit.id), r3(hit.point.x), r3(hit.point.y), r3(hit.point.z)])
-        } else if abs(d.y) > 1e-5 {
-            let t = -o.y / d.y
-            guard t > 0 else { return }
-            let g = o + d * t
-            _ = view.handle("tap3d", [.string(""), r3(g.x), r3(0), r3(g.z)])
-        }
+        guard let q = local(p, view), let args = core.tapArguments(at: q, viewProj: viewProj) else { return }
+        _ = view.handle("tap3d", args)
         schedule()
     }
 
@@ -744,8 +628,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
         guard let p = hoverPoint, let q = local(p, view), owns(p, view) else { return ("", .zero) }
         if usesPanels, panelTarget(view, at: p) != nil { return ("", .zero) }
         if coveredByInteractiveElement(view, at: p) { return ("", .zero) }
-        guard let (o, d) = ray(q), let hit = scene.pick(origin: o, direction: d, hovering: true), !hit.id.isEmpty else { return ("", .zero) }
-        return hit
+        return core.hoverHit(at: q, viewProj: viewProj)
     }
 
     func updateHover(_ view: LoomView, deferred: Bool = false) {
@@ -753,7 +636,7 @@ public final class LoomScenePlugin: LoomViewPlugin {
         let target = hoverTarget(view)
         guard target.id != hoveredId else { return }
         hoveredId = target.id
-        let args: [Value] = [.string(target.id), r3(target.point.x), r3(target.point.y), r3(target.point.z)]
+        let args = SceneRuntime3D.eventArguments(target.id, target.point)
         if deferred {
             DispatchQueue.main.async { [weak view] in _ = view?.handle("hover3d", args) }
         } else {
@@ -803,26 +686,18 @@ public final class LoomScenePlugin: LoomViewPlugin {
         return true
     }
 
-    func r3(_ v: Float) -> Value { Scene3DModel.rounded(v) }
-
     static func keyName(_ event: LoomInputEvent) -> String {
         LoomPlugins.keyName(event)
     }
 
     public func keyDown(_ view: LoomView, event: LoomInputEvent) -> Bool {
         noteInteraction()
-        guard let c = container, let root = view.runtime.root, LoomScenePlugin.contains(root, c) else { return false }
+        guard let c = container, let root = view.runtime.root, SceneRuntime3D.isAttached(c, to: root) else { return false }
         let taken = gameKeys.press(String(event.keyCode), name: LoomScenePlugin.keyName(event), isRepeat: event.isARepeat) {
             view.handleTaking("key", $0, directInput: view.routesShortcutKeys)
         }
         if taken, !event.isARepeat { schedule() }
         return taken
-    }
-
-    static func contains(_ root: Element, _ e: Element) -> Bool {
-        var p: Element? = e
-        while let x = p, x !== root { p = x.parent }
-        return p != nil
     }
 
     public func keyUp(_ view: LoomView, event: LoomInputEvent) -> Bool {
@@ -837,11 +712,9 @@ public final class LoomScenePlugin: LoomViewPlugin {
     }
 
     func answer(_ name: String, _ args: [Value]) -> Value {
-        if let result = game.query(name, args, in: scene, trust: view?.trust ?? .untrusted, now: ProcessInfo.processInfo.systemUptime) { return result }
-        if name == "g3d.tickBudget" { return game.budget.value }
-        if name == "g3d.keys" { return gameKeys.list }
-        if Scene3DModel.worldQueries.contains(name) { return scene.worldQuery(name, args, size: size, viewProj: viewProj) }
-        return physics?.query(name, args, in: scene) ?? ScenePhysics.emptyQuery(name)
+        core.answer(name, args, trust: view?.trust ?? .untrusted, keys: { self.gameKeys.list }) {
+            scene.worldQuery($0, $1, size: size, viewProj: viewProj)
+        }
     }
 
     public func perform(_ name: String, _ args: [Value]) {
@@ -849,23 +722,9 @@ public final class LoomScenePlugin: LoomViewPlugin {
     }
 
     func act(_ name: String, _ args: [Value]) {
-        if let effect = game.applyCommand(name, args, in: scene, physics: physics) {
-            if effect.awake { physicsAwake = true }
-            if effect.redraw { needsDraw = true }
-            if effect.awake || effect.redraw { schedule() }
-            return
-        }
-        if name == "g3d.sculpt" {
-            guard scene.applySculpt(args, physics: physics, awake: &physicsAwake) else { return }
-            needsDraw = true
-        } else if let command = ModelCommand3D(rawValue: name) {
-            guard command.apply(args, in: scene) else { return }
-            needsDraw = true
-        } else {
-            guard let effect = physics?.applyBodyCommand(name, args, in: scene, gravity: &config.gravity) else { return }
-            physicsAwake = effect.awake
-            if effect.redraw { needsDraw = true }
-        }
+        let result = core.perform(name, args)
+        guard result.handled else { return }
+        if result.redraw { needsDraw = true }
         schedule()
     }
 }

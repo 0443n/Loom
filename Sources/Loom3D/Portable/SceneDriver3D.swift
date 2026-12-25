@@ -15,12 +15,11 @@ public final class SceneDriver3D {
     public static let maxScenes = 4
     static let longestStep = 0.1
 
-    let scene = Scene3DModel()
+    let core = SceneRuntime3D()
+    var scene: Scene3DModel { core.scene }
     let raster = SceneRaster3D()
     private(set) var panels: PanelPictures3D?
-    private var asciiConfig: Ascii3DConfig?
     private var asciiPass: AsciiPass3D?
-    private var fogColor: UInt32 = 0
     public var glyphProvider: GlyphProvider? {
         get { raster.glyphProvider }
         set {
@@ -43,34 +42,24 @@ public final class SceneDriver3D {
     private var imageMaterials: [Node3D] = []
     private let tick: ((Double) -> Void)?
     private var primary = true
-    private var handlers: Set<String> = []
     private var animationEventParameters: Int?
     private var handle: (String, [Value]) -> Void = { _, _ in }
-    private var gravity = F3(0, -9.81, 0)
-    private var budget = LoomTickBudget()
-    private var physicsAwake = false
-    private(set) var physics: ScenePhysics?
-    let game = Scene3DGame()
+    var physics: ScenePhysics? { core.physics }
+    var game: Scene3DGame { core.game }
     private weak var container: Element?
-    private var spec = Value.null
-    private(set) var camera = SceneCamera3D()
+    var spatialContainer: Element? { container }
+    var camera: SceneCamera3D { core.config.camera }
     private(set) var view = SceneView3D()
-    private var gust: Float = 1
-    private var contactShadows = true
-    private(set) var paused = false
+    var paused: Bool { core.config.paused }
     private(set) var looked: (eye: F3, target: F3)?
-    private var ticking = true
-    private var tickFps: Double = 0
-    private var size = CGSize.zero
     private var stirred = false
-    private var lastTick = 0.0
     private var unseen = 0.0
     private var needsUpdate = true
     private var commandsPending = false
     public internal(set) var needsDraw = true
     public var modelsArrived: (() -> Void)?
     public private(set) var drawMs = 0.0
-    public private(set) var hoverPaused = false
+    public var hoverPaused: Bool { core.config.hoverPaused }
 
     public init(trust: LoomTrust, materials: [String: LoomShaderProgram] = [:], models: LoomModelAssetSource? = nil, tick: ((Double) -> Void)? = nil) {
         self.tick = tick
@@ -94,13 +83,9 @@ public final class SceneDriver3D {
     public convenience init(trust: LoomTrust, materials: [String: LoomShaderProgram] = [:], models: LoomModelAssetSource? = nil,
                             handlers: Set<String>, animationEventParameters: Int = 1, handle: @escaping (String, [Value]) -> Void) {
         self.init(trust: trust, materials: materials, models: models, tick: handlers.contains("tick") ? { handle("tick", [.double($0)]) } : nil)
-        self.handlers = handlers
+        core.handlers = handlers
         self.animationEventParameters = handlers.contains("animationEvent") ? animationEventParameters : nil
         self.handle = handle
-    }
-
-    deinit {
-        physics?.removeAll()
     }
 
     public static func installingPhysics(in libraries: LoomLibraries, for document: Document,
@@ -110,9 +95,7 @@ public final class SceneDriver3D {
         guard !names.isEmpty else { return libraries }
         let result = LoomLibraries().merged(with: libraries)
         func target(_ name: String, _ args: [Value]) -> SceneDriver3D? {
-            let drivers = scenes()
-            guard drivers.count > 1, let id = Scene3DModel.targetID(name, args), !id.isEmpty else { return drivers.first }
-            return drivers.first(where: { $0.scene.node(id) != nil }) ?? drivers.first
+            SceneRuntime3D.selectTarget(for: name, args, in: scenes(), scene: \.scene)
         }
         for name in names {
             if actions.contains(name), result.function(name, kind: .action) != nil {
@@ -122,10 +105,7 @@ public final class SceneDriver3D {
             } else if queries.contains(name), result.function(name, kind: .pure) != nil {
                 result.implement(name) { args in
                     guard let driver = target(name, args) else { return ScenePhysics.emptyQuery(name) }
-                    if Scene3DModel.worldQueries.contains(name) { return driver.worldQuery(name, args) }
-                    if name == "g3d.tickBudget" { return driver.budget.value }
-                    if let value = driver.queryGame(name, args) { return value }
-                    return driver.physics?.query(name, args, in: driver.scene) ?? ScenePhysics.emptyQuery(name)
+                    return driver.answer(name, args)
                 }
             }
         }
@@ -149,7 +129,7 @@ public final class SceneDriver3D {
     }
 
     public var wantsClock: Bool {
-        scene.hasTerrainWork || !paused && (ticks && ticking || isLively || wantsPhysics || view.linear && scene.picturesSlide)
+        scene.hasTerrainWork || !core.config.paused && (ticks && core.config.ticks || isLively || wantsPhysics || view.linear && scene.picturesSlide)
     }
 
     private var isLively: Bool {
@@ -157,8 +137,8 @@ public final class SceneDriver3D {
     }
 
     private var asciiAnimating: Bool {
-        guard glyphProvider != nil, let asciiConfig, asciiConfig.animate else { return false }
-        return asciiConfig.animatesWithoutNodes || scene.hasAnimatedAsciiNodes
+        guard glyphProvider != nil, let ascii = core.config.effectiveAscii, ascii.animate else { return false }
+        return ascii.animatesWithoutNodes || scene.hasAnimatedAsciiNodes
     }
 
     private var animatingSprites: Bool {
@@ -169,7 +149,7 @@ public final class SceneDriver3D {
     }
 
     private var liveGlyphs: Bool {
-        guard glyphProvider != nil, !view.linear, asciiConfig == nil else { return false }
+        guard glyphProvider != nil, !view.linear, core.config.effectiveAscii == nil else { return false }
         if scene.hasWater, scene.nodes.contains(where: { $0.visible && $0.shown && $0.glyphIndex >= 0 && $0.glyph?.water == true }) { return true }
         return scene.shimmering && scene.liveNodes.contains { node in
             guard node.visible, node.shown, let glyph = node.glyph, !glyph.water else { return false }
@@ -177,7 +157,7 @@ public final class SceneDriver3D {
         }
     }
 
-    var viewport: CGSize { size }
+    var viewport: CGSize { core.size }
 
     public var holdsPanels: Bool {
         get { panels != nil }
@@ -195,7 +175,7 @@ public final class SceneDriver3D {
     public func sync(_ element: Element, primary: Bool = true) {
         if self.primary != primary {
             self.primary = primary
-            lastTick = scene.time
+            core.lastTick = scene.time
             if let physics { applyTiming(physics) }
         }
         if container !== element {
@@ -203,7 +183,7 @@ public final class SceneDriver3D {
             scene.structureDirty = true
             needsDraw = true
         }
-        var changed = element.style.scene3d != spec
+        var changed = element.style.scene3d != core.configValue
         if changed { configure(element.style.scene3d) }
         if scene.sync(element) {
             (needsUpdate, needsDraw, changed) = (true, true, true)
@@ -213,117 +193,43 @@ public final class SceneDriver3D {
         syncPhysics()
         if scene.batchesDirty { scene.rebuildBatches() }
         if changed, !scene.swayNodes.isEmpty { stirred = true }
-        if element.frame.size != size {
-            size = element.frame.size
+        if element.frame.size != core.size {
+            core.size = element.frame.size
             needsDraw = true
         }
         scene.dispatchModelEvents(parameters: animationEventParameters, to: handle)
     }
 
     private func configure(_ value: Value) {
-        let previousFields = spec.asRecord?["fields"] ?? .null
-        spec = value
-        let fields = value.asRecord, followed = camera.follow
-        camera = SceneCamera3D(fields?["camera"])
-        if camera.follow != followed { game.forgetTarget() }
-        game.configureRig(fields, smoothing: camera.smoothing, seed: seed)
-        view.background = Scene3DModel.color(fields?["background"], 0)
-        fogColor = fields?["fogColor"].map { Scene3DModel.color($0, 0xFFFF_FFFF) } ?? view.background
-        view.fogColor = Scene3DModel.rgb(fogColor)
-        view.fog = nil
-        if let fog = fields?["fog"]?.asList, fog.count == 2 { view.fog = (Scene3DModel.float(fog[0], 10), Scene3DModel.float(fog[1], 40)) }
+        core.applyConfig(value, trust: scene.trust) { applyTiming($0) }
+        let config = core.config
+        view.background = config.background
+        view.fogColor = Scene3DModel.rgb(config.resolvedFogColor)
+        view.fog = config.fog
         view.triangles = scene.limits.triangles
-        view.shadows = SceneShadows3D(fields)
-        scene.linear = fields?["linear"]?.isTruthy ?? false
-        view.linear = scene.linear
-        view.atmosphere = view.linear ? SceneAtmosphere3D() : SceneAtmosphere3D(fields)
-        gust = Scene3DModel.float(fields?["gust"], 1).clamped(0...6)
-        contactShadows = !view.linear && (fields?["contactShadows"]?.isTruthy ?? true)
-        asciiConfig = view.linear ? nil : Ascii3DConfig(fields?["ascii"])
-        if asciiConfig == nil { asciiPass = nil }
-        view.frost = Scene3DModel.float(fields?["frost"], 0).clamped(0...1)
-        view.wetness = Scene3DModel.float(fields?["wetness"], 0).clamped(0...1)
-        view.vignette = SceneVignette3D.intensity(Scene3DModel.float(fields?["vignette"], 0), linear: view.linear, ascii: asciiConfig != nil)
-        scene.wind = Scene3DModel.wind(fields?["fields"] ?? .null)
-        gravity = Scene3DModel.vec(fields?["gravity"], F3(0, -9.81, 0))
-        budget.configure(fields, trust: scene.trust)
-        if let physics {
-            configurePhysics(physics)
-            if previousFields != (fields?["fields"] ?? .null) { physics.wakeAll() }
-            physicsAwake = !physics.sleeping
-        }
-        paused = fields?["paused"]?.isTruthy ?? false
-        let ticked = ticking
-        ticking = fields?["ticks"]?.isTruthy ?? true
-        tickFps = ScenePluginPolicy.tickFps(fields?["tickFps"])
-        if ticking, !ticked { lastTick = scene.time }
-        hoverPaused = fields?["hoverPaused"]?.isTruthy ?? false
+        view.shadows = config.shadows
+        view.linear = config.linear
+        view.atmosphere = config.effectiveAtmosphere
+        if config.effectiveAscii == nil { asciiPass = nil }
+        view.frost = config.frost
+        view.wetness = config.wetness
+        view.vignette = config.effectiveVignette
         needsDraw = true
     }
 
-    private var fixedTicks: Bool { primary && handlers.contains("fixedTick") && !budget.frozen }
+    private var fixedTicks: Bool { primary && core.handlers.contains("fixedTick") && !game.budget.frozen }
 
     private var wantsPhysics: Bool {
         guard let physics, !physics.clock.paused, physics.clock.timeScale > 0, !physics.world.watchdog.paused else { return false }
-        return physicsAwake || fixedTicks || !physics.navAgents.isEmpty
+        return core.physicsAwake || fixedTicks || !physics.navAgents.isEmpty
     }
 
     private func applyTiming(_ ph: ScenePhysics) {
-        ph.applyTiming(spec.asRecord, trust: scene.trust, fixedTicking: fixedTicks, ticksPerSecond: scene.limits.ticksPerSecond)
-        guard fixedTicks else {
-            ph.fixedTick = nil
-            return
-        }
-        guard ph.fixedTick == nil else { return }
-        ph.fixedTick = { [weak self, weak ph] in
-            guard let self, let ph, self.fixedTicks else { return }
-            let start = LoomTickBudget.threadMilliseconds()
-            self.handle("fixedTick", [.double(Double(min(ph.tickEvery, ph.clock.hz)) / Double(ph.clock.hz))])
-            guard let start, let end = LoomTickBudget.threadMilliseconds() else { return }
-            let ms = max(0, end - start)
-            if self.budget.record(ms), self.handlers.contains("budget3d") {
-                ph.notes.append(("budget3d", [.string(self.budget.diagnostic)]))
-            }
-        }
-    }
-
-    private var seed: UInt64 {
-        let seed = spec.asRecord?["seed"]?.asDouble ?? 1
-        return seed.isFinite ? UInt64(max(1, min(abs(seed), 9_007_199_254_740_991))) : 1
-    }
-
-    private func configurePhysics(_ ph: ScenePhysics) {
-        let fields = spec.asRecord
-        applyTiming(ph)
-        ph.fields = LoomPhysicsField.parse(fields?["fields"] ?? .null, dimensions: 3)
-        ph.seed = seed
-        ph.setGravity(gravity)
-        ph.resume()
+        core.configureTiming(ph, trust: scene.trust, fixedTicking: fixedTicks, handle: handle)
     }
 
     private func syncPhysics() {
-        guard scene.bodiesChanged || (fixedTicks && physics == nil) else { return }
-        scene.bodiesChanged = false
-        if physics == nil {
-            guard scene.hasBodies || fixedTicks else { return }
-            let ph = ScenePhysics(trust: scene.trust, gravity: gravity, handlers: handlers)
-            configurePhysics(ph)
-            physics = ph
-        }
-        guard let physics else { return }
-        scene.update()
-        physics.sync(scene)
-        physicsAwake = !physics.sleeping
-    }
-
-    private func physicsEvents() {
-        guard let physics else { return }
-        physics.dispatchEvents(in: scene, handle)
-        if physicsAwake && physics.sleeping && handlers.contains("settle3d") {
-            physicsAwake = false
-            handle("settle3d", [])
-        }
-        physicsAwake = !physics.sleeping
+        core.syncPhysics(trust: scene.trust, fixedTicking: fixedTicks) { applyTiming($0) }
     }
 
     func updateWorld() {
@@ -341,70 +247,49 @@ public final class SceneDriver3D {
             updateWorld()
             projection = cameraProjection(after: unseen, drawing: false)
         }
-        return scene.worldQuery(name, args, size: size, viewProj: projection)
+        return scene.worldQuery(name, args, size: core.size, viewProj: projection)
     }
 
-    @discardableResult
-    func perform(_ name: String, _ args: [Value]) -> Bool {
-        if name == "g3d.sculpt" {
-            updateWorld()
-            guard scene.applySculpt(args, physics: physics, awake: &physicsAwake) else { return false }
-        } else if let command = ModelCommand3D(rawValue: name) {
-            if needsUpdate { updateWorld() }
-            guard command.apply(args, in: scene) else { return false }
-            commandsPending = true
-        } else if let effect = game.applyCommand(name, args, in: scene, physics: physics) {
-            guard effect.awake || effect.redraw else { return false }
-            physicsAwake = physicsAwake || effect.awake
-            commandsPending = true
-        } else {
-            guard let effect = physics?.applyBodyCommand(name, args, in: scene, gravity: &gravity) else { return false }
-            physicsAwake = effect.awake
-            commandsPending = true
-        }
-        needsDraw = true
-        return true
+    private func answer(_ name: String, _ args: [Value]) -> Value {
+        core.answer(name, args, trust: scene.trust) { worldQuery($0, $1) }
     }
 
     func queryGame(_ name: String, _ args: [Value]) -> Value? {
         game.query(name, args, in: scene, trust: scene.trust, now: ProcessInfo.processInfo.systemUptime)
     }
 
+    @discardableResult
+    func perform(_ name: String, _ args: [Value]) -> Bool {
+        let result = core.perform(name, args, beforeSculpt: { updateWorld() }, beforeModel: { if needsUpdate { updateWorld() } })
+        guard result.handled else { return false }
+        if result.pending { commandsPending = true }
+        needsDraw = true
+        return true
+    }
+
     public func advance(_ elapsed: Double) {
         if scene.hasTerrainWork, !mesh() { return }
-        guard !paused else { return }
+        guard !core.config.paused else { return }
         let step = min(max(elapsed.isFinite ? elapsed : 0, 0), Self.longestStep)
         needsDraw = needsDraw || isLively
         if view.linear, scene.picturesMove(from: scene.time, to: scene.time + step) { needsDraw = true }
-        scene.time += step
         unseen += step
         if step > 0 { stirred = false }
-        if let physics, wantsPhysics || physics.followers > 0 {
-            physicsAwake = !physics.sleeping
-            if physics.advance(step) { needsDraw = true }
-        }
-        scene.update(dt: Float(step))
-        if let physics, physics.staticTweens > 0 { physics.placeStaticTweens() }
+        if core.advanceScene(step, stepPhysics: wantsPhysics) { needsDraw = true }
         needsUpdate = false
         commandsPending = false
         needsDraw = needsDraw || isLively
         defer {
             scene.dispatchModelEvents(parameters: animationEventParameters, to: handle)
-            physicsEvents()
+            core.dispatchPhysicsEvents(handle)
         }
-        guard primary, ticking, let tick else { return }
-        let passed = scene.time - lastTick
-        guard passed >= ScenePluginPolicy.tickInterval(limit: scene.limits.ticksPerSecond, tickFps: tickFps) else { return }
-        lastTick = scene.time
-        tick((min(passed, 0.25) * 10_000).rounded() / 10_000)
+        guard primary, core.config.ticks, let tick, let passed = core.nextTickElapsed() else { return }
+        tick((passed * 10_000).rounded() / 10_000)
     }
 
     @discardableResult
     private func mesh() -> Bool {
-        let ready = scene.prepareTerrainHeights()
-        syncPhysics()
-        guard ready else { return false }
-        scene.buildTerrainChunks()
+        guard core.stepTerrain(syncPhysics: syncPhysics) else { return false }
         (needsUpdate, needsDraw) = (true, true)
         return true
     }
@@ -480,28 +365,28 @@ public final class SceneDriver3D {
     @discardableResult
     public func draw(width: Int, height: Int, element: (String) -> SceneSprite3D? = { _ in nil }, sprite: (String) -> SceneSprite3D? = { _ in nil }) -> Bool {
         let allowed = 1...SceneRaster3D.maxSide
-        guard size.width >= 1, size.height >= 1, allowed.contains(width), allowed.contains(height) else { return false }
+        guard core.size.width >= 1, core.size.height >= 1, allowed.contains(width), allowed.contains(height) else { return false }
         let start = DispatchTime.now().uptimeNanoseconds
-        scene.scale = min(Float(width) / Float(size.width), Float(height) / Float(size.height))
+        scene.scale = min(Float(width) / Float(core.size.width), Float(height) / Float(core.size.height))
         defer { scene.dispatchModelEvents(parameters: animationEventParameters, to: handle) }
         updateWorld()
-        if asciiConfig != nil && glyphProvider != nil { releaseTextures() } else { updateSprites(sprite, element: element) }
+        if core.config.effectiveAscii != nil && glyphProvider != nil { releaseTextures() } else { updateSprites(sprite, element: element) }
         if width == self.width, height == self.height, !pixels.isEmpty, !needsDraw { return false }
         if scene.hasGrass || !scene.swayNodes.isEmpty || !scene.liveNodes.isEmpty || view.atmosphere.casts {
-            view.phases.advance(scene, gust: gust, cloudSpeed: view.atmosphere.cloudSpeed)
+            view.phases.advance(scene, gust: core.config.gust, cloudSpeed: view.atmosphere.cloudSpeed)
             scene.gust = Float(view.phases.gust)
         }
         view.viewProj = cameraProjection(after: unseen, drawing: true)
         unseen = 0
         let quads = panels?.quads(scene) ?? []
-        if let asciiConfig, let glyphMask {
+        if let ascii = core.config.effectiveAscii, let glyphMask {
             let pass = asciiPass ?? AsciiPass3D()
-            let scale = min(Float(width) / Float(size.width), Float(height) / Float(size.height))
-            guard pass.draw(scene, view, raster, config: asciiConfig, fogColor: fogColor,
+            let scale = min(Float(width) / Float(core.size.width), Float(height) / Float(core.size.height))
+            guard pass.draw(scene, view, raster, config: ascii, fogColor: core.config.resolvedFogColor,
                             width: width, height: height, scale: scale, mask: glyphMask, panels: quads) else { return false }
             asciiPass = pass
         } else {
-            guard raster.draw(scene, view, width: width, height: height, panels: quads, sprites: sprites, points: SIMD2(Float(size.width), Float(size.height))) else { return false }
+            guard raster.draw(scene, view, width: width, height: height, panels: quads, sprites: sprites, points: SIMD2(Float(core.size.width), Float(core.size.height))) else { return false }
         }
         needsDraw = false
         drawMs = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
@@ -509,22 +394,15 @@ public final class SceneDriver3D {
     }
 
     private func cameraProjection(after elapsed: Double, drawing: Bool) -> M4 {
-        let place = drawing ? game.look : game.preview
-        let (position, target, up, fov) = place(camera, scene, physics, elapsed)
-        let turn = M3D.lookAt(eye: position, target: target, up: up)
-        let distance = max(0.1, simd_length(position - target))
-        let projection = camera.projection(distance: distance, aspect: Float(max(1, size.width)) / Float(max(1, size.height)), fov: fov) * turn
-        guard drawing else { return projection }
-        view.lighting = SceneLighting3D(scene.authoredNodes, contactTarget: contactShadows ? target : nil)
-        view.shadow = view.shadows.active(view.lighting, linear: view.linear)
-            ? SceneShadows3D.fit(direction: view.lighting.direction, viewProj: projection, distance: distance, ortho: camera.ortho, fogFar: view.fog?.far)
-            : nil
-        view.eye = position
-        looked = (position, target)
-        view.right = F3(turn.columns.0.x, turn.columns.1.x, turn.columns.2.x)
-        view.up = F3(turn.columns.0.y, turn.columns.1.y, turn.columns.2.y)
-        scene.viewPlanes = M3D.frustumPlanes(projection)
-        return projection
+        let frame = core.project(after: elapsed, drawing: drawing, shadowsEnabled: true)
+        guard drawing else { return frame.viewProj }
+        view.lighting = frame.lighting ?? SceneLighting3D([])
+        view.shadow = frame.shadow
+        view.eye = frame.eye
+        looked = (frame.eye, frame.target)
+        view.right = frame.right
+        view.up = frame.up
+        return frame.viewProj
     }
 
     public func release() {
@@ -538,23 +416,9 @@ public final class SceneDriver3D {
 
     public var bufferBytes: Int { raster.bytes + (asciiPass?.bytes ?? 0) + (panels?.bytes ?? 0) }
 
-    private static func arguments(_ id: String, _ point: F3) -> [Value] {
-        [.string(id), Scene3DModel.rounded(point.x), Scene3DModel.rounded(point.y), Scene3DModel.rounded(point.z)]
-    }
+    public func tapArguments(at point: CGPoint) -> [Value]? { core.tapArguments(at: point, viewProj: view.viewProj) }
 
-    public func tapArguments(at point: CGPoint) -> [Value]? {
-        guard let (origin, direction) = SceneCamera3D.ray(through: point, in: size, viewProj: view.viewProj) else { return nil }
-        if let hit = scene.pick(origin: origin, direction: direction) { return Self.arguments(hit.id, hit.point) }
-        guard abs(direction.y) > 1e-5, -origin.y / direction.y > 0 else { return nil }
-        let ground = origin - direction * (origin.y / direction.y)
-        return Self.arguments("", F3(ground.x, 0, ground.z))
-    }
+    public static let nothingHovered = SceneRuntime3D.nothingHovered
 
-    public static let nothingHovered = arguments("", .zero)
-
-    public func hoverArguments(at point: CGPoint) -> [Value] {
-        guard let (origin, direction) = SceneCamera3D.ray(through: point, in: size, viewProj: view.viewProj),
-              let hit = scene.pick(origin: origin, direction: direction, hovering: true), !hit.id.isEmpty else { return Self.nothingHovered }
-        return Self.arguments(hit.id, hit.point)
-    }
+    public func hoverArguments(at point: CGPoint) -> [Value] { core.hoverArguments(at: point, viewProj: view.viewProj) }
 }

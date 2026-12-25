@@ -11,13 +11,29 @@ extension LoomAudioListener {
     }
 }
 
-extension SceneDriver3D: LoomSpatialAudioSource {
+protocol SceneSpatialSource3D: LoomSpatialAudioSource {
+    var scene: Scene3DModel { get }
+    var spatialContainer: Element? { get }
+    var isScenePaused: Bool { get }
+}
+
+extension SceneSpatialSource3D {
     public var spatialIs3D: Bool { true }
-    public var spatialPaused: Bool { paused }
+
+    public var spatialPaused: Bool {
+        if let container = spatialContainer, case let .record(r) = container.style.scene3d, let p = r["paused"] {
+            return p.isTruthy
+        }
+        return isScenePaused
+    }
 
     public func spatialContains(_ element: Element) -> Bool { scene.existing(element) != nil }
 
     public func spatialPosition(of element: Element) -> SIMD3<Float>? { scene.existing(element)?.worldPosition }
+}
+
+extension SceneDriver3D: SceneSpatialSource3D {
+    var isScenePaused: Bool { paused }
 
     public func spatialListener() -> LoomAudioListener? {
         if let looked { return LoomAudioListener(eye: looked.eye, target: looked.target) }

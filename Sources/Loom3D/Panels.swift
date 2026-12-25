@@ -231,7 +231,7 @@ extension LoomScenePlugin {
         guard let renderer, let view, let parent = renderer.layer.superlayer else { return nil }
         renderer.setLinear(scene.linear)
         let scale = backingScale(view)
-        let dimensions = renderer.resize(size, scale: scale, textureCap: scene.limits.textureBytes, tiltShift: config.tiltShift != nil)
+        let dimensions = renderer.resize(size, scale: scale, textureCap: scene.limits.textureBytes, tiltShift: tiltShift != nil)
         guard dimensions.width > 0, dimensions.height > 0 else { return nil }
         let (width, height) = ScenePluginPolicy.textureSize(width: dimensions.width, height: dimensions.height)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: renderer.pixelFormat, width: width, height: height, mipmapped: false)
@@ -275,8 +275,8 @@ extension LoomScenePlugin {
         r.stats.drawableWaitMs = 0
         r.setLinear(scene.linear)
         let scale = backingScale(view)
-        let ascii = (scene.linear || r.asciiUnavailable ? nil : config.ascii).map { AsciiFrame(config: $0, background: config.background, fogColor: config.fogColor ?? config.background, time: Float(scene.time), scale: Float(r.layer.contentsScale)) }
-        guard r.resize(size, scale: scale, textureCap: scene.limits.textureBytes, ascii: ascii != nil, tiltShift: config.tiltShift != nil) != .zero else { return }
+        let ascii = (r.asciiUnavailable ? nil : config.effectiveAscii).map { AsciiFrame(config: $0, background: config.background, fogColor: config.resolvedFogColor, time: Float(scene.time), scale: Float(r.layer.contentsScale)) }
+        guard r.resize(size, scale: scale, textureCap: scene.limits.textureBytes, ascii: ascii != nil, tiltShift: tiltShift != nil) != .zero else { return }
         let shadows = uniforms.lightDir.w > 0.5
         if shadows { r.ensureShadowMap(SceneShadows3D.mapSize) }
         let bg = panelsBehind ? 0 : config.background
@@ -292,7 +292,7 @@ extension LoomScenePlugin {
             frame?.fineLevel = level
         }
         let targetWidth = snapshot.map { CGFloat($0.width) } ?? r.layer.drawableSize.width
-        let tiltShift = config.tiltShift.map { TiltShiftFrame(effect: $0, pixelsPerPoint: Float(targetWidth / size.width)) }
+        let tiltShift = tiltShift.map { TiltShiftFrame(effect: $0, pixelsPerPoint: Float(targetWidth / size.width)) }
         r.relaysDrawables = ScenePluginPolicy.relaysDrawables(ticking: stopFrames != nil, clockFps: clockFps)
         let drew = r.draw(scene, uniforms: &uniforms, planes: planes, clear: clear, shadows: shadows, triangleCap: scene.limits.triangles, panels: panels, snapshot: snapshot, ascii: frame, textureCap: scene.limits.textureBytes, tiltShift: tiltShift)
         if drew { stats.draws += 1 }
