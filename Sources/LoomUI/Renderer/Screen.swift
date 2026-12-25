@@ -228,6 +228,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var rowsChanged: (() -> Void)?
     var spoilersChanged: (() -> Void)?
     var onFieldSync: ((Field?, Bool) -> Void)?
+    var handsOverFocus: ((Screen, Bool) -> Bool)?
     var typed: ((String, String, Int) -> Void)?
     var pressed: ((String, String, Range<Int>) -> Bool)?
     var submitted: ((String, String) -> Void)?
@@ -3977,6 +3978,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         } else {
             stops = tabStops(keeping: current)
         }
+        if !fieldsOnly, let current, let at = stops.firstIndex(where: { $0 === current }), at == (back ? 0 : stops.count - 1),
+           sequence(first: self, next: \.parent).contains { $0.handsOverFocus?(self, back) == true } { return }
         guard let next = LoomFocusTraversal.next(in: stops, after: current, forward: !back) else { return }
         focusControl(next)
         if !fieldsOnly, let field = painter.field, let e = field.element, !Field.takesKeys(e) { selectAllText(in: field) }
