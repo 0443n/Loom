@@ -19,9 +19,10 @@ public final class LoomViewLayer: SimpleLayer {
             let grown = transforms ? self.shownScale : played?.scale ?? CGSize(width: 1, height: 1), opacity = self.isConcealed ? 0 : self.playedOpacity
             let offset = CGPoint(x: moved.midX - own.midX + (played?.offset.x ?? 0) + pressed.offset.x, y: moved.midY - own.midY + (played?.offset.y ?? 0) + pressed.offset.y)
             let scale = CGSize(width: grown.width * pressed.scale.width, height: grown.height * pressed.scale.height)
-            guard let followed = self.runs?.pose.followed?.transform else { return (opacity, offset, scale) }
+            let content = self.shownContent, size = content == nil ? nil : self.runFrame.size
+            guard let followed = self.runs?.pose.followed?.transform else { return LoomHostViewPose(opacity: opacity, offset: offset, scale: scale, size: size, content: content) }
             let center = LoomPoint(x: own.midX + offset.x, y: own.midY + offset.y).applying(followed)
-            return (opacity, CGPoint(x: center.x - own.midX, y: center.y - own.midY), CGSize(width: scale.width * abs(followed.a), height: scale.height * abs(followed.d)))
+            return LoomHostViewPose(opacity: opacity, offset: CGPoint(x: center.x - own.midX, y: center.y - own.midY), scale: CGSize(width: scale.width * abs(followed.a), height: scale.height * abs(followed.d)), size: size, content: content)
         }
         view.windowChanged = { [weak self] in self?.syncHost() }
         view.sizeChanged = { [weak self] in self?.resizeSublayers(from: $0) }

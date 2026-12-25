@@ -615,7 +615,7 @@ final class PortableRowMotionTests: XCTestCase {
 
     func testTheOwnMotionOfAViewIsNotAddedToTheMotionOfItsRow() throws {
         let view = try view(), motion = try motion(), native = try hosted(1, in: view)[0]
-        native.pose = { (opacity: nil, offset: CGPoint(x: 0, y: 7), scale: CGSize(width: 1, height: 1)) }
+        native.pose = { LoomHostViewPose(opacity: nil, offset: CGPoint(x: 0, y: 7), scale: CGSize(width: 1, height: 1)) }
         change(view, motion, LoomRowMotionPlan(slides: true)) { show([0, 1, 2, 3], in: view) }
         XCTAssertEqual(native.shownFrame.minY, 7, accuracy: 0.01)
         pass(0.5)
