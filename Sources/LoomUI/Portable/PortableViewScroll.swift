@@ -219,11 +219,12 @@ public extension LoomView {
         followScrolling()
     }
 
-    var pagerBlocksSwipeBack: Bool { runtime.hasPagers && runtime.root.holdsTurnedPager(isRendered: isRendered) }
-
-    func ownsHorizontalSwipe(atWindowPoint point: CGPoint, edgeZone: (CGFloat) -> CGFloat) -> Bool {
-        let local = convert(point, from: nil)
-        return holdsHorizontalSwipe(revealIsOpen: false, scrollsTitles: surface.scrollsTitles, edgeZone: edgeZone) { hosted.hit(local, where: $0).map { ($0.element, $0.local) } }
+    internal var scrollsTitles: ((Element) -> Bool)? { surface.scrollsTitles }
+    internal func layOutHeldChanges() { updateNow() }
+    internal func applyScroll(_ pager: Element) { LoomHostMotion.requestFrame(in: window) }
+    internal func endGlide(of pager: Element) -> CGFloat? {
+        surface.stopGlide(of: pager)
+        return pager.takeRevealAnimation() ?? pager.scrollOffset.x
     }
 
     func takesUnconsumedWheel(_ event: LoomInputEvent) -> Bool {

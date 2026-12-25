@@ -38,6 +38,7 @@ public extension LoomView {
         set { surface.allowsSwipe = newValue }
     }
 
+    internal var revealedElement: Element? { surface.swipedRow?.element }
     var isRevealOpen: Bool { surface.swipedRow?.isOpen == true }
     var isTrackingReveal: Bool { surface.swipedRow?.isTracked == true }
 

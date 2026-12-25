@@ -127,9 +127,12 @@ public struct LoomSwipeWheelRules {
 
 public struct LoomSurfaceSwipe {
     public let id: String
+    public let element: Element?
     public let isOpen: Bool
     public let isTracked: Bool
-    public init(_ id: String, isOpen: Bool, isTracked: Bool) { (self.id, self.isOpen, self.isTracked) = (id, isOpen, isTracked) }
+    public init(_ id: String, element: Element? = nil, isOpen: Bool, isTracked: Bool) {
+        (self.id, self.element, self.isOpen, self.isTracked) = (id, element, isOpen, isTracked)
+    }
 }
 
 public struct LoomSurfaceSearch {

@@ -653,18 +653,6 @@ extension LoomView {
         runtime.perform(action: action, on: e, arguments: [report])
     }
 
-    func revealEdgeClaims(_ row: Element, _ options: LoomRecord, at p: CGPoint) -> Bool {
-        LoomSwipeOptionLists.edgeClaims(options) {
-            let frame = rect(of: row)
-            return (p.x - frame.minX, frame.width)
-        }
-    }
-
-    func revealEdgeBlocksPaging(_ row: Element, at p: CGPoint) -> Bool {
-        guard case let .record(options) = row.style.reveal else { return false }
-        return revealEdgeClaims(row, options, at: p)
-    }
-
     public var isRevealActive: Bool { revealSession != nil }
 
     public var isRevealOpen: Bool { revealSession?.motion.wantsOpen ?? false }

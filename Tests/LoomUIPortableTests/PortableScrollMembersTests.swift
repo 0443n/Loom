@@ -85,6 +85,91 @@ final class PortableScrollMembersTests: XCTestCase {
         XCTAssertTrue(view.pagerBlocksSwipeBack, "a swipe on the second page goes back to the first one, not out of the screen")
     }
 
+    private final class OpenRowSurface: LoomViewSurface {
+        let session: LoomLayoutSession
+        var inputCaptureHint: String?
+        var holdsSwipedRow = true
+        weak var row: Element?
+        var swipedRow: LoomSurfaceSwipe? { LoomSurfaceSwipe("row", element: row, isOpen: true, isTracked: false) }
+
+        init(_ request: LoomViewSurfaceRequest) { session = LoomPlainSurface(request).session }
+        func wear(_ theme: LoomTheme) {}
+    }
+
+    private func swipe(_ view: LoomView, _ travel: [CGFloat], from time: Double = 0, lifts: Bool = true) {
+        let toNext: CGFloat = LoomView.isScrollInverted ? -1 : 1
+        _ = view.pagerWheel(wheel(0, .began, at: time))
+        for (index, dx) in travel.enumerated() { _ = view.pagerWheel(wheel(dx * toNext, .changed, at: time + 0.01 * Double(index + 1))) }
+        if lifts { _ = view.pagerWheel(wheel(0, .ended, at: time + 1)) }
+    }
+
+    func testAWheelSeesPendingPagesAndReportsADirectChange() throws {
+        let view = try show("""
+        state count = 1
+        state page = 0
+        Pager(selection: page) { for i in range(count) key i { Rect() } }.onChange { page = newValue }.frame(width: 100, height: 100)
+        """)
+        view.runtime.set("count", .int(2))
+        swipe(view, [30, 40])
+        XCTAssertEqual(view.runtime.value(of: "page"), .int(1))
+        XCTAssertEqual(view.runtime.userActions, 1)
+    }
+
+    func testASecondSwipeTakesThePageWhereItIsShown() throws {
+        let view = try show(Self.pages), pager = try XCTUnwrap(view.element(id: "pager"))
+        swipe(view, [30, 40])
+        XCTAssertEqual(view.runtime.value(of: "page"), .int(1))
+        XCTAssertEqual(pager.revealAnimationFrom, 70, "the page glides from where the finger left it")
+        swipe(view, [-20], from: 2, lifts: false)
+        XCTAssertEqual(pager.scrollOffset.x, 50)
+        XCTAssertTrue(pager.revealAnimationFrom.isNaN)
+    }
+
+    func testThePositionIsToldBeforeTheOneUpdateThatShowsThePage() throws {
+        let view = try show("""
+        state page = 0
+        state place = 0.0
+        Pager(selection: $page) { Rect(); Rect() }.onPage { place = position; emit("page", position, animated) }.frame(width: 100, height: 100).id("pager")
+        """)
+        var log: [String] = []
+        swipe(view, [30, 40], lifts: false)
+        view.onEmit = { name, values in log.append(([name] + values.map(\.text)).joined(separator: " ")) }
+        view.onUpdate = { _ in log.append("update") }
+        _ = view.pagerWheel(wheel(0, .ended, at: 1))
+        XCTAssertEqual(log, ["page 1 true", "update"])
+        XCTAssertEqual(view.runtime.value(of: "page"), .int(1))
+    }
+
+    func testOnlyAnOpenRowWithAnEdgeKeepsThePager() throws {
+        LoomView.makeSurface = { OpenRowSurface($0) }
+        defer { LoomView.makeSurface = nil }
+        for (edge, page) in [("", 1), (", edge: 10", 0)] {
+            let view = try show("""
+            state page = 0
+            Pager(selection: $page) {
+                VStack(spacing: 0) {
+                    Rect().frame(width: 100, height: 20).reveal(trailing: [["id": "pin", "title": "Pin"]]\(edge)) {}.id("row")
+                    Rect().frame(width: 100, height: 80)
+                }
+                Rect()
+            }.frame(width: 100, height: 100)
+            """)
+            (view.surface as? OpenRowSurface)?.row = try XCTUnwrap(view.element(id: "row"))
+            swipe(view, [30, 40])
+            XCTAssertEqual(view.runtime.value(of: "page"), .int(page), edge)
+        }
+    }
+
+    func testAnOpenRowKeepsTheSwipe() throws {
+        LoomView.makeSurface = { OpenRowSurface($0) }
+        defer { LoomView.makeSurface = nil }
+        let view = try show("Rect().frame(width: 100, height: 100)")
+        func owns() -> Bool { view.ownsHorizontalSwipe(atWindowPoint: view.convert(CGPoint(x: 50, y: 50), to: nil)) { _ in 0 } }
+        XCTAssertTrue(owns())
+        (view.surface as? OpenRowSurface)?.holdsSwipedRow = false
+        XCTAssertFalse(owns())
+    }
+
     func testOnlyTheShownPageIsRenderedAndHoldsTheSwipeBack() throws {
         func pager(_ frame: String) -> String {
             """

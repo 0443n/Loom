@@ -196,6 +196,21 @@ final class PagerTests: XCTestCase {
         XCTAssertEqual(pager.pagerKeep, -1)
     }
 
+    func testASecondSwipeTakesThePageOutOfItsGlide() throws {
+        let view = try make(shown: true), pager = try element(view, "pager")
+        drag(view, [(0, PagerTests.began, 0), (-60, PagerTests.changed, 16), (-60, PagerTests.changed, 32), (-60, PagerTests.changed, 48), (0, PagerTests.ended, 600)])
+        XCTAssertNotNil(spring(pager))
+        CATransaction.flush()
+        drag(view, [(0, PagerTests.began, 700), (10, PagerTests.changed, 716)])
+        XCTAssertNil(spring(pager), "the finger holds the page")
+        XCTAssertLessThan(pager.scrollOffset.x, 380, "it goes on from where the page is shown, not from its end at 400")
+        XCTAssertGreaterThan(pager.scrollOffset.x, 160)
+        XCTAssertEqual(pager.pagerOffset, 400 - pager.scrollOffset.x)
+        drag(view, [(0, PagerTests.ended, 1300)])
+        XCTAssertEqual(pager.pagerOffset, 0)
+        XCTAssertNotNil(spring(pager))
+    }
+
     func testShortSlowDragSettlesBack() throws {
         let view = try make()
         let pager = try element(view, "pager"), p1 = try element(view, "p1")
