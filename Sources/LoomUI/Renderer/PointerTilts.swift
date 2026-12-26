@@ -35,6 +35,7 @@ final class PointerTilts {
     private var lastStepTime: Double?
     private var time = 0.0
     private var visited: Set<ObjectIdentifier> = []
+    private var rolling: Set<ObjectIdentifier> = []
     private var locals: [ObjectIdentifier: CGPoint?] = [:]
     private var moved = false
     private(set) var reducesMotion = false
@@ -76,6 +77,7 @@ final class PointerTilts {
     func begin(at time: Double, reducesMotion: Bool) {
         guard let driver else { return }
         visited.removeAll(keepingCapacity: true)
+        rolling.removeAll(keepingCapacity: true)
         locals.removeAll(keepingCapacity: true)
         self.time = time
         if self.reducesMotion != reducesMotion {
@@ -114,7 +116,9 @@ final class PointerTilts {
             return nil
         case let .update(existing, controls, _):
             binding = existing
+            let roll = existing.state.roll
             driver.update(existing, controls)
+            if existing.shaderArgument != nil, existing.state.roll != roll { rolling.insert(ObjectIdentifier(e)) }
         case let .replace(made, controls, _):
             let prior = previous.map { SIMD4($0.state.pose, $0.state.roll) } ?? .zero
             specifications += 1
@@ -127,7 +131,7 @@ final class PointerTilts {
         return Tilt(matrix: binding.transform.map { Self.flat($0, size: size, anchor: anchor, turns: spec.rotate != 0) },
                     whole: binding.transform.flatMap { Homography(tilted: $0)?.around(Double(size.width * anchor.x), Double(size.height * anchor.y)) },
                     color: binding.color.flatMap(Ink.init),
-                    visible: binding.shiftVisible || !spec.hidesWithoutShift, moving: driver.isRunning && binding.state.moving)
+                    visible: binding.shiftVisible || !spec.hidesWithoutShift, moving: driver.isRunning && binding.state.moving || rolling.contains(ObjectIdentifier(e)))
     }
 
     func pose(of e: Element) -> (state: LoomPointerTransformState, spec: LoomPointerTransformSpec)? {
@@ -139,8 +143,8 @@ final class PointerTilts {
     func aim(_ passes: inout [LoomShaderPass], of e: Element) { driver?.binding(of: e)?.inject(into: &passes) }
 
     func movesShader(of e: Element) -> Bool {
-        guard let driver, driver.isRunning, let binding = driver.binding(of: e) else { return false }
-        return binding.shaderArgument != nil && binding.state.moving
+        guard let driver, let binding = driver.binding(of: e), binding.shaderArgument != nil else { return false }
+        return driver.isRunning && binding.state.moving || rolling.contains(ObjectIdentifier(e))
     }
 
     @discardableResult
