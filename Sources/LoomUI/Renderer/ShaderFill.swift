@@ -36,7 +36,7 @@ private extension LoomShaderPass {
 struct ShaderArguments: Blended {
     static let unlimited = LoomShaderArguments.unlimited
 
-    private(set) var values = [SIMD4<Float>](repeating: .zero, count: LoomShaderArguments.slotCount)
+    var values = [SIMD4<Float>](repeating: .zero, count: LoomShaderArguments.slotCount)
 
     init(_ list: [Value], _ palette: Palette, limit: Double = LoomShaderArguments.builtinLimit) {
         values = LoomShaderArguments.pack(list, limit: limit) { value in
@@ -361,6 +361,7 @@ extension Painter {
         } else {
             time.fillMotion = nil
         }
+        tilts.aim(&arguments, of: e)
         return !c.shader(shader.raster, arguments, at: seconds, bounds, radii, passes: passes) || moving || transitioning
     }
 
@@ -368,14 +369,16 @@ extension Painter {
         guard !c.t.area(bounds).shared(visible).isEmpty else { return false }
         let animated = !reducesMotion && fields["animated"]?.isTruthy == true, time = ShaderTime.of(e)
         let moving = time.sample(fields["clock"] ?? .null, running: animated, in: self)
-        let arguments = ShaderArguments(fields["args"]?.asList ?? [], palette, limit: LoomShaderArguments.limit(trusted: trusted, unlimited: true))
+        var arguments = ShaderArguments(fields["args"]?.asList ?? [], palette, limit: LoomShaderArguments.limit(trusted: trusted, unlimited: true))
+        tilts.aim(&arguments, of: e)
+        let turns = animated || tilts.movesShader(of: e)
         let seconds = Float(time.seconds.truncatingRemainder(dividingBy: 3600)), magnitude = Double(c.t.magnitude * c.scale)
         guard place != nil || fields["passes"] ?? .null == .null && fields["textures"] ?? .null == .null else {
-            return chained(name, fields, e, c, bounds, radii, arguments, at: seconds, animated: animated) || moving
+            return chained(name, fields, e, c, bounds, radii, arguments, at: seconds, animated: turns) || moving
         }
         let count = LoomShaderArguments.clampInstanceCount(fields["instances"]?.asDouble ?? 0, trusted: trusted)
-        let drawn = if let place { portableFills.placed(name, place: place, count: count, for: e, size: bounds.size, magnitude: magnitude, arguments: arguments, time: seconds, moving: animated, turn: turn) }
-            else { portableFills.picture(name, for: e, size: bounds.size, magnitude: magnitude, arguments: arguments, time: seconds, moving: animated, turn: turn) }
+        let drawn = if let place { portableFills.placed(name, place: place, count: count, for: e, size: bounds.size, magnitude: magnitude, arguments: arguments, time: seconds, moving: turns, turn: turn) }
+            else { portableFills.picture(name, for: e, size: bounds.size, magnitude: magnitude, arguments: arguments, time: seconds, moving: turns, turn: turn) }
         guard let picture = drawn else { return false }
         c.pixels(picture.bgra, width: picture.width, bounds, picture: bounds, radii)
         return moving
@@ -409,6 +412,7 @@ extension Painter {
             let motion = time.fillMotion ?? FillMotion(arguments, passes)
             time.fillMotion = motion
             transitioning = motion.sample(name, e, self, tween: false, args: &arguments, chain: &passes)
+            tilts.aim(&passes, of: e)
             passes.removeAll { $0.name == nil && max($0.radius, $0.radiusY) * Float(c.scale) <= 0.01 }
         }
         let own = passes.lastIndex { $0.name != nil }.map { $0 + 1 } ?? 0, size = bounds.size, magnitude = Double(c.t.magnitude * c.scale), moving = animated || transitioning

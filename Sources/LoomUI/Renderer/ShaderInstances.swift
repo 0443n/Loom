@@ -111,9 +111,12 @@ final class ShaderInstances {
     func draw(_ e: Element, _ fields: LoomRecord, _ painter: Painter, _ c: Canvas, _ bounds: CGRect, _ radii: Radii) -> Bool {
         update(e, fields, painter)
         guard !targets.isEmpty, let name = fields["value"]?.asString else { return false }
-        let wanted = fields["passes"] ?? .null, passes = painter.passes(wanted)
+        let wanted = fields["passes"] ?? .null
+        var passes = painter.passes(wanted)
         guard wanted == .null || wanted.asList?.count == passes.count, passes.isEmpty || own && !painter.losesBlend(e, c) else { return false }
-        let arguments = ShaderArguments(fields["args"]?.asList ?? [], painter.palette, limit: LoomShaderArguments.limit(trusted: painter.trusted))
+        var arguments = ShaderArguments(fields["args"]?.asList ?? [], painter.palette, limit: LoomShaderArguments.limit(trusted: painter.trusted))
+        painter.tilts.aim(&arguments, of: e)
+        painter.tilts.aim(&passes, of: e)
         if own || name != "quad" && glyphs?.outline != false {
             let running = own && !painter.reducesMotion && fields["animated"]?.isTruthy == true
             let ticking = clock.sample(fields["clock"] ?? .null, running: running, in: painter)
@@ -130,7 +133,7 @@ final class ShaderInstances {
             let inputs = own && count > (asset == nil && glyphs == nil ? 0 : 1) ? textures.bind(fields["textures"] ?? .null, for: e, size: bounds.size, magnitude: Double(c.t.magnitude * c.scale), scale: c.scale, in: painter) : []
             let drawn = painter.portableFills.records(name, targets: targets, positions: motion.shown, asset: asset, image: image.map(InstanceImage.init), atlas: atlas, inputs: inputs, passes: passes,
                                                       for: e, size: bounds.size, magnitude: Double(c.t.magnitude * c.scale), arguments: arguments,
-                                                      time: seconds, moving: ticking || motion.isMoving || host?.next != nil || !inputs.isEmpty && textures.movesPictures, turn: turn)
+                                                      time: seconds, moving: ticking || painter.tilts.movesShader(of: e) || motion.isMoving || host?.next != nil || !inputs.isEmpty && textures.movesPictures, turn: turn)
             if let picture = drawn.picture { c.pixels(picture.bgra, width: picture.width, bounds, picture: bounds, radii) }
             else { painter.spoil() }
             return drawn.waits || ticking || motion.isMoving && !painter.animations.stands(e)

@@ -136,7 +136,9 @@ struct EffectShade {
         self.moves = effect.moves
         size = bounds.size
         animated = moves && !painter.reducesMotion
-        arguments = ShaderArguments(fields?["args"]?.asList ?? [], painter.palette, limit: LoomShaderArguments.limit(trusted: painter.trusted, unlimited: program != nil))
+        var aimed = ShaderArguments(fields?["args"]?.asList ?? [], painter.palette, limit: LoomShaderArguments.limit(trusted: painter.trusted, unlimited: program != nil))
+        painter.tilts.aim(&aimed, of: e)
+        arguments = aimed
         passes = ShaderEffect.passes(of: e.style.shader) ?? []
         inputs = program == nil ? [] : painter.portableFills.textures.bind(fields?["textures"] ?? .null, for: e, size: size, magnitude: Double(c.t.magnitude * c.scale), scale: c.scale, in: painter)
         if effect == .grayscale, passes.isEmpty, arguments.values[0].x <= 0 { return nil }

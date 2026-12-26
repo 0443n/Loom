@@ -12,6 +12,7 @@ public final class LoomPointerTransformBinding<Layer: AnyObject> {
     private var colors: [LoomColor]
     package private(set) var paletteGeneration: Int?
     package var lastAppliedBackgroundColor: LoomColor?
+    public private(set) var shaderValue: SIMD4<Float>?
     fileprivate var rollPending = false
 
     public init(layer: Layer, reference: Element, specification: Value, colors: [LoomColor] = []) {
@@ -34,6 +35,24 @@ public final class LoomPointerTransformBinding<Layer: AnyObject> {
 
     public func shaderDue(throttled: Bool) -> Bool {
         state.shaderDue(spec: spec, throttled: throttled)
+    }
+
+    @discardableResult
+    public func writeShader(throttled: Bool) -> (index: Int, value: SIMD4<Float>)? {
+        guard let index = shaderArgument, shaderDue(throttled: throttled) else { return nil }
+        let value = argument
+        shaderValue = value
+        return (index, value)
+    }
+
+    public func inject(into arguments: inout [SIMD4<Float>]) {
+        guard let index = shaderArgument, arguments.indices.contains(index) else { return }
+        arguments[index] = shaderValue ?? argument
+    }
+
+    public func inject(into passes: inout [LoomShaderPass]) {
+        guard shaderArgument != nil else { return }
+        _ = LoomShaderPass.inject(shaderValue ?? argument, into: &passes)
     }
 
     fileprivate var referenceId: String? {

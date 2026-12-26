@@ -55,8 +55,8 @@ final class LoomViewPointerHost: LoomPointerTransformHost {
         ) {
             layer.opacity = opacity
         }
-        if let index = binding.shaderArgument, let shader = layer.shader, binding.shaderDue(throttled: throttled) {
-            shader.setPointerArgument(index, binding.argument)
+        if let shader = layer.shader, let written = binding.writeShader(throttled: throttled) {
+            shader.setPointerArgument(written.index, written.value)
         }
         if let color = binding.color, LoomPointerTransformsPlan.shouldReplaceBackgroundColor(hasColor: true, hasShader: layer.shader != nil, colorsEqual: layer.backgroundColor == color) {
             layer.backgroundColor = color

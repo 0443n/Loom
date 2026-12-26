@@ -24,7 +24,7 @@ final class PointerTilts {
         func commit(disablingActions: Bool, _ changes: () -> Void) { changes() }
         func localPoint(_ point: CGPoint, for reference: Element) -> CGPoint? { owner?.localPoint(point, for: reference) }
         func metrics(of layer: Element) -> (size: CGSize, scale: CGFloat) { (size: layer.layerFrame.size, scale: CGFloat(owner?.scale ?? 1)) }
-        func apply(_ binding: LoomPointerTransformBinding<Element>, throttled: Bool) {}
+        func apply(_ binding: LoomPointerTransformBinding<Element>, throttled: Bool) { binding.writeShader(throttled: throttled) }
         func posesChanged() { owner?.moved = true }
     }
 
@@ -132,6 +132,15 @@ final class PointerTilts {
 
     func pose(of e: Element) -> (state: LoomPointerTransformState, spec: LoomPointerTransformSpec)? {
         driver?.binding(of: e).map { ($0.state, $0.spec) }
+    }
+
+    func aim(_ arguments: inout ShaderArguments, of e: Element) { driver?.binding(of: e)?.inject(into: &arguments.values) }
+
+    func aim(_ passes: inout [LoomShaderPass], of e: Element) { driver?.binding(of: e)?.inject(into: &passes) }
+
+    func movesShader(of e: Element) -> Bool {
+        guard let driver, driver.isRunning, let binding = driver.binding(of: e) else { return false }
+        return binding.shaderArgument != nil && binding.state.moving
     }
 
     @discardableResult

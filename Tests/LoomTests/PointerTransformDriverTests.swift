@@ -46,6 +46,7 @@ private final class PoseSurface: LoomPointerTransformHost {
     var commits: [Bool] = []
     var applied: [String] = []
     var poseChanges = 0
+    var shaderWrites: [SIMD4<Float>] = []
 
     func onAccessibilityChange(_ action: @escaping () -> Void) -> LoomEventMonitor? {
         accessible.onAccessibilityChange(action)
@@ -78,6 +79,7 @@ private final class PoseSurface: LoomPointerTransformHost {
 
     func apply(_ binding: LoomPointerTransformBinding<PoseLayer>, throttled: Bool) {
         applied.append((binding.layer?.name ?? "") + (throttled ? " frame" : ""))
+        if let written = binding.writeShader(throttled: throttled) { shaderWrites.append(written.value) }
     }
 
     func posesChanged() {
@@ -134,6 +136,52 @@ final class PointerTransformDriverTests: XCTestCase {
             frames += 1
         }
         return frames
+    }
+
+    func testAShaderGetsThePoseAtItsOwnRateAndExactlyAtRest() throws {
+        let face = PoseLayer("face"), slow = PoseLayer("title")
+        let every = try bind(face, ["reference": "tile", "shaderArgument": 2])
+        XCTAssertEqual(every.shaderValue, .zero)
+        driver.move(to: corner)
+        XCTAssertEqual(surface.shaderWrites.count, 1)
+        let frames = runFrames()
+        XCTAssertEqual(surface.shaderWrites.count, frames + 1)
+        XCTAssertEqual(every.shaderValue, SIMD4(0.5, 0.5, 1, 0))
+        driver.move(to: nil)
+        _ = runFrames()
+        let capped = try bind(slow, ["reference": "tile", "shaderArgument": 0, "shaderFps": 20])
+        driver.remove(face)
+        surface.shaderWrites = []
+        driver.move(to: corner)
+        let all = runFrames()
+        XCTAssertGreaterThan(all, 20)
+        XCTAssertLessThan(surface.shaderWrites.count, all / 2)
+        XCTAssertEqual(capped.shaderValue, capped.argument)
+        XCTAssertEqual(capped.argument, SIMD4(0.5, 0.5, 1, 0))
+        driver.setRoll(0.25, reference: "tile")
+        XCTAssertEqual(capped.shaderValue?.w, 0.25)
+        driver.reset()
+        XCTAssertEqual(capped.shaderValue, SIMD4(0, 0, 0, 0.25))
+    }
+
+    func testTheShaderValueGoesOnlyIntoItsArgumentAndThePassesThatAskForIt() throws {
+        let binding = try bind(PoseLayer("face"), ["reference": "tile", "shaderArgument": 1], LoomPointerTransformControls(roll: 0.5))
+        var arguments = [SIMD4<Float>](repeating: SIMD4(repeating: 7), count: 3)
+        binding.inject(into: &arguments)
+        XCTAssertEqual(arguments, [SIMD4(repeating: 7), SIMD4(0, 0, 0, 0.5), SIMD4(repeating: 7)])
+        var short = [SIMD4<Float>(repeating: 7)]
+        binding.inject(into: &short)
+        XCTAssertEqual(short, [SIMD4(repeating: 7)])
+        let pass: (Value) throws -> LoomShaderPass = { fields in
+            try XCTUnwrap(LoomShaderPass(fields, trusted: true) { $0.flatMap { _ in [Float](repeating: 7, count: 4) } })
+        }
+        var passes = [try pass(["shader": "light", "args": [1, 1], "pointer": 1]), try pass(["shader": "light", "args": [1, 1]])]
+        binding.inject(into: &passes)
+        XCTAssertEqual(passes[0].args, [7, 7, 7, 7, 0, 0, 0, 0.5])
+        XCTAssertEqual(passes[1].args, [Float](repeating: 7, count: 8))
+        let plain = try bind(PoseLayer("title"), ["reference": "tile"])
+        plain.inject(into: &short)
+        XCTAssertEqual(short, [SIMD4(repeating: 7)])
     }
 
     func testAPointerRunsFramesUntilThePoseSettles() throws {
