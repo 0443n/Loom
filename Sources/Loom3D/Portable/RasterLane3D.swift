@@ -136,7 +136,7 @@ struct RasterFrame3D {
     var panels: [PanelPaint3D] = []
     var firstEmission = UInt32.max
     var emissions: [RasterEmission3D] = []
-    var grass: RasterGrass3D?
+    var cards: RasterCards3D?
     var half = SIMD2<Float>(0, 0)
     var drawnTriangles = 0
     var polygon: [RasterVertex3D] = []
@@ -201,8 +201,8 @@ final class RasterLane3D {
             let start = slot * size, length = (bottom - top) * frame.width * 4
             slot += 1
             pixels.replaceSubrange(start..<start + length, with: blank[0..<length])
-            let grass = frame.grass?.draws(band) == true
-            if !grass && frame.bands[band].isEmpty { continue }
+            let cards = frame.cards?.draws(band) == true
+            if !cards && frame.bands[band].isEmpty { continue }
             for i in depth.indices { depth[i] = SIMD4(repeating: 1) }
             for i in owner.indices { owner[i] = .zero }
             let ids = frame.bands[band], edge = min(frame.firstBlend, frame.firstPanel, frame.firstEmission)
@@ -226,7 +226,7 @@ final class RasterLane3D {
             let columns = Int(left)..<max(Int(left), Int(right) + 1)
             frame.shading?.hold(owner, top: top)
             defer { frame.shading?.hold([], top: 0) }
-            if grass || first < ids.endIndex {
+            if cards || first < ids.endIndex {
                 Self.blend(frame, ids[first...], columns, top: top, bottom: bottom, depth: &depth, owner: owner, samples: &samples, pixels: &pixels, start: start)
             } else if let gloss = frame.gloss {
                 Self.shade(frame, gloss, columns, top: top, bottom: bottom, owner, &pixels, start)
@@ -497,7 +497,7 @@ final class RasterLane3D {
                 }
             }
         }
-        frame.grass?.draw(frame, top: top, bottom: bottom, depth: &depth, samples: &samples)
+        frame.cards?.draw(frame, top: top, bottom: bottom, depth: &depth, samples: &samples)
         let edge = min(frame.firstPanel, frame.firstEmission)
         for id in ids where id < edge {
             let t = frame.triangles[Int(id)]
@@ -731,7 +731,7 @@ final class RasterLane3D {
                 coverCenter(frame.triangles[Int(index)], index &+ 1, top: top, bottom: bottom, width: frame.width, &buffer.depth, &buffer.owner, start)
             }
             shadeAscii(frame, top: top, bottom: bottom, buffer.owner, &buffer.info, &pixels, start)
-            frame.grass?.drawAscii(frame, top: top, bottom: bottom, start: start, buffer: &buffer, pixels: &pixels)
+            frame.cards?.drawAscii(frame, top: top, bottom: bottom, start: start, buffer: &buffer, pixels: &pixels)
             if first < ids.endIndex {
                 var panel = frame.panelBrush(frame.triangles[Int(ids[first])].surface)
                 for index in ids[first...] {

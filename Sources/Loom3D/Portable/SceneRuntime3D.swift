@@ -202,6 +202,8 @@ final class SceneRuntime3D {
         }
         let planes = M3D.frustumPlanes(viewProj)
         scene.viewPlanes = planes
+        scene.particleCentre = target
+        scene.sceneWindVelocity = scene.wind
         let lighting = SceneLighting3D(scene.authoredNodes, contactTarget: config.effectiveContactShadows ? target : nil)
         let shadow = shadowsEnabled && config.shadows.active(lighting, linear: config.linear)
             ? SceneShadows3D.fit(direction: lighting.direction, viewProj: viewProj, distance: distance, ortho: config.camera.ortho, fogFar: config.fog?.far)

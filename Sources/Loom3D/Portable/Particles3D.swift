@@ -199,8 +199,8 @@ final class ParticleHeights3D {
         for n in scene.nodes where n.hasBounds && n.shown && n.castShadow && (n.kind == .mesh || n.kind == .model || n.kind == .voxels) {
             if n.parent >= 0, scene.nodes[n.parent].kind == .terrain { continue }
             guard n.hi.y - n.lo.y < 30, n.lo.y < 6, n.hi.x > origin.x, n.hi.z > origin.y, n.lo.x < origin.x + span, n.lo.z < origin.y + span else { continue }
-            let i0 = max(0, Int(((n.lo.x - origin.x) / cell).rounded(.down))), i1 = min(Self.side - 1, Int(((n.hi.x - origin.x) / cell).rounded(.down)))
-            let j0 = max(0, Int(((n.lo.z - origin.y) / cell).rounded(.down))), j1 = min(Self.side - 1, Int(((n.hi.z - origin.y) / cell).rounded(.down)))
+            let i0 = Int(max(0, ((n.lo.x - origin.x) / cell).rounded(.down))), i1 = Int(min(Float(Self.side - 1), ((n.hi.x - origin.x) / cell).rounded(.down)))
+            let j0 = Int(max(0, ((n.lo.z - origin.y) / cell).rounded(.down))), j1 = Int(min(Float(Self.side - 1), ((n.hi.z - origin.y) / cell).rounded(.down)))
             guard i0 <= i1, j0 <= j1 else { continue }
             for j in j0...j1 {
                 for i in i0...i1 where heights[j * Self.side + i] < n.hi.y { heights[j * Self.side + i] = n.hi.y }
@@ -209,8 +209,7 @@ final class ParticleHeights3D {
     }
 
     func height(_ x: Float, _ z: Float) -> Float {
-        let i = min(Self.side - 1, max(0, Int(((x - origin.x) / cell).rounded(.down))))
-        let j = min(Self.side - 1, max(0, Int(((z - origin.y) / cell).rounded(.down))))
-        return heights[j * Self.side + i]
+        func index(_ offset: Float) -> Int { Int(min(Float(Self.side - 1), max(0, (offset / cell).rounded(.down)))) }
+        return heights[index(z - origin.y) * Self.side + index(x - origin.x)]
     }
 }

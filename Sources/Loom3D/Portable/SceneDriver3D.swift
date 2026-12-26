@@ -133,8 +133,10 @@ public final class SceneDriver3D {
     }
 
     private var isLively: Bool {
-        scene.moving || scene.tweening || scene.animatingModels || scene.swaying || stirred || !game.followSettled || animatingSprites || raster.animatesGrass || raster.animatesClouds || asciiAnimating || liveGlyphs
+        scene.moving || scene.tweening || scene.animatingModels || scene.swaying || stirred || !game.followSettled || animatingSprites || raster.animatesGrass || raster.animatesClouds || asciiAnimating || liveGlyphs || drawsParticles
     }
+
+    private var drawsParticles: Bool { glyphProvider != nil && !view.linear && scene.particlesActive }
 
     private var asciiAnimating: Bool {
         guard glyphProvider != nil, let ascii = core.config.effectiveAscii, ascii.animate else { return false }
@@ -372,7 +374,7 @@ public final class SceneDriver3D {
         updateWorld()
         if core.config.effectiveAscii != nil && glyphProvider != nil { releaseTextures() } else { updateSprites(sprite, element: element) }
         if width == self.width, height == self.height, !pixels.isEmpty, !needsDraw { return false }
-        if scene.hasGrass || !scene.swayNodes.isEmpty || !scene.liveNodes.isEmpty || view.atmosphere.casts {
+        if scene.hasGrass || drawsParticles || !scene.swayNodes.isEmpty || !scene.liveNodes.isEmpty || view.atmosphere.casts {
             view.phases.advance(scene, gust: core.config.gust, cloudSpeed: view.atmosphere.cloudSpeed)
             scene.gust = Float(view.phases.gust)
         }

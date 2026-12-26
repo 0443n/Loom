@@ -3,7 +3,7 @@ import LoomSIMD
 
 struct GrassSpans3D {
     static let rows = 32
-    private var starts = [Int32](repeating: -1, count: RasterGrass3D.letters * 8)
+    private var starts = [Int32](repeating: -1, count: RasterCards3D.letters * 8)
     private var spans: [SIMD2<Float>] = []
     private var shares: [Float] = []
 
@@ -102,101 +102,9 @@ struct GrassRows3D {
     }
 }
 
-struct GrassBlade3D {
-    let origin, across, down: F3
-    let tint: F4
-    let receives: Bool
-    let asciiStyle, asciiSet: UInt8
-    let glyph: RasterGlyph3D
-    let filter: RasterGlyph3D.Filter
-    let filled: Float
-    let left, right, top, bottom: Int
-    var rows = -1
-    let base, dx, dy: F4
-
-    init?(origin: F3, across: F3, down: F3, tint: F4, node: Node3D, asciiSet: UInt8, glyph: RasterGlyph3D, projection: M4, half: SIMD2<Float>) {
-        let a = projection * F4(origin, 1), u = projection * F4(across, 0), v = projection * F4(down, 0)
-        let b = a + u, c = a + v, d = b + v
-        guard max(a.z, b.z, c.z, d.z) >= 0 else { return nil }
-        let size = half * 2
-        var low = SIMD2<Float>.zero, high = size, filled: Float = 0
-        if min(a.w, b.w, c.w, d.w) > 0 {
-            func pixel(_ p: F4) -> SIMD2<Float> { half + SIMD2(p.x, -p.y) / p.w * half }
-            let p = pixel(a), q = pixel(b), r = pixel(c), s = pixel(d)
-            let least = pointwiseMin(pointwiseMin(p, q), pointwiseMin(r, s)), most = pointwiseMax(pointwiseMax(p, q), pointwiseMax(r, s))
-            let box = most - least, along = q - p, up = r - p
-            filled = abs(along.x * up.y - along.y * up.x) / (box.x * box.y)
-            low = pointwiseMax(low, least)
-            high = pointwiseMin(high, most)
-        }
-        self.filled = filled
-        guard low.x < high.x, low.y < high.y else { return nil }
-        left = Int(low.x)
-        right = Int(high.x.rounded(.up))
-        top = Int(low.y)
-        bottom = Int(high.y.rounded(.up))
-        func screen(_ p: F4) -> F3 { F3((p.x + p.w) * half.x, (p.w - p.y) * half.y, p.w) }
-        let (x, y, start) = RasterMaterials3D.inverse((screen(u), screen(v), screen(a)))
-        let z = F3(u.z, v.z, a.z)
-        base = F4(start, simd_dot(z, start))
-        dx = F4(x, simd_dot(z, x))
-        dy = F4(y, simd_dot(z, y))
-        guard x != .zero, y != .zero, (base * 0).sum() == 0, (dx * 0).sum() == 0, (dy * 0).sum() == 0 else { return nil }
-        let w = (a.w + d.w) * 0.5
-        func slope(_ delta: F3) -> SIMD2<Float> { (SIMD2(delta.x, delta.y) - delta.z * 0.5) * w }
-        filter = RasterGlyph3D.Filter(dx: slope(x), dy: slope(y))
-        self.origin = origin
-        self.across = across
-        self.down = down
-        self.tint = tint
-        receives = node.receiveShadow
-        asciiStyle = node.asciiStyle & 7
-        self.asciiSet = asciiSet
-        self.glyph = glyph
-    }
-
-    @inline(__always)
-    func ink(_ center: F4, _ surface: RasterSurface3D, _ light: RasterLight3D) -> (pixel: SIMD4<UInt8>, world: F4)? {
-        let uv = SIMD2(center.x, center.y) / center.z
-        guard glyph.covers(uv, filter: filter) else { return nil }
-        let world = F4(origin + across * uv.x + down * uv.y, 0)
-        let base = tint * (0.7 + (1 - uv.y) * 0.4)
-        let lit = light.color(surface, base: base, occlusion: 1, world: world, normal: F4(0, 1, 0, 0))
-        return (RasterLane3D.bytes(light.fogged(lit, at: world)), world)
-    }
-}
-
-final class RasterGrass3D {
-    private static let leastSaving: Float = 6
-    var narrow = 6
-    static let letters = 3 * 256
-    private var glyphs = [RasterGlyph3D??](repeating: nil, count: letters)
-    private var spans = GrassSpans3D()
-    private var rows: [GrassRows3D] = []
-    private var blades: [GrassBlade3D] = []
-    private var bands: [[UInt32]] = []
-    private var pushers: [F3] = []
-    private(set) var animating = false
-    var hasBlades: Bool { !blades.isEmpty }
-    var cutBlades: Int { rows.count }
-
-    var bytes: Int {
-        blades.capacity * MemoryLayout<GrassBlade3D>.stride + bands.reduce(0) { $0 + $1.capacity * 4 }
-            + glyphs.reduce(0) { $0 + (($1 ?? nil)?.bytes ?? 0) } + spans.bytes
-            + rows.capacity * MemoryLayout<GrassRows3D>.stride
-    }
-
-    func prepare(_ fields: [(Node3D, GlyphGrass3D)], _ scene: Scene3DModel, _ view: SceneView3D, _ frame: inout RasterFrame3D, mask: SceneGlyph3D) {
-        let count = frame.bands.count
-        animating = false
-        blades.removeAll(keepingCapacity: true)
-        rows.removeAll(keepingCapacity: true)
-        if bands.count != count { bands = Array(repeating: [], count: count) }
-        for band in bands.indices {
-            let keep = bands[band].capacity <= max(4096, bands[band].count * 4)
-            bands[band].removeAll(keepingCapacity: keep)
-        }
-        pushers.removeAll(keepingCapacity: true)
+extension RasterCards3D {
+    func addGrass(_ fields: [(Node3D, GlyphGrass3D)], _ scene: Scene3DModel, _ view: SceneView3D, _ frame: inout RasterFrame3D, mask: SceneGlyph3D) {
+        var pushers: [F3] = []
         for p in scene.grassPushers {
             guard let node = scene.node(p.id), node.shown else { continue }
             let at = node.worldPosition
@@ -206,7 +114,7 @@ final class RasterGrass3D {
         for (i, field) in fields.enumerated() {
             let share = available / (fields.count - i)
             let set = frame.asciiSets?.index(field.0) ?? 0
-            available -= add(field.0, field.1, scene, view, half: frame.half, mask: mask, budget: share, asciiSet: set)
+            available -= add(field.0, field.1, scene, view, pushers: pushers, half: frame.half, mask: mask, budget: share, asciiSet: set)
         }
     }
 
@@ -221,7 +129,7 @@ final class RasterGrass3D {
         return step
     }
 
-    private func bend(at root: F3) -> F3 {
+    private static func bend(_ pushers: [F3], at root: F3) -> F3 {
         var bend = F3.zero
         for p in pushers {
             let d = SIMD2(root.x - p.x, root.z - p.y), distance = simd_length(d)
@@ -232,23 +140,24 @@ final class RasterGrass3D {
         return bend
     }
 
-    private func add(_ node: Node3D, _ grass: GlyphGrass3D, _ scene: Scene3DModel, _ view: SceneView3D, half: SIMD2<Float>, mask: SceneGlyph3D, budget: Int, asciiSet: UInt8) -> Int {
+    private func add(_ node: Node3D, _ grass: GlyphGrass3D, _ scene: Scene3DModel, _ view: SceneView3D, pushers: [F3], half: SIMD2<Float>, mask: SceneGlyph3D, budget: Int, asciiSet: UInt8) -> Int {
         let step = Self.coprimeStep(grass.cards.count)
         var area = budget, index = 0
         let matrix = node.instance, axis = matrix.columns.1
         let scale = simd_length(F3(axis.x, axis.y, axis.z)), color = Scene3DModel.rgb(node.color)
-        let live = grass.live, start = blades.count, phases = view.phases
+        let live = grass.live, start = count, phases = view.phases
         let time = Float(scene.time.truncatingRemainder(dividingBy: ScenePhases3D.clockWrap))
         let clock = scene.time * Double(live.rate) * 2 * .pi + phases.gustTurns * Double(live.wind) * 1.5
         let cycle = Float(clock.truncatingRemainder(dividingBy: 2 * .pi))
+        var surface = RasterSurface3D(material: 1, roughness: 0, metalness: 0)
+        (surface.receives, surface.asciiStyle, surface.asciiSet) = (node.receiveShadow, node.asciiStyle & 7, asciiSet)
+        let look = add(surface)
         for _ in grass.cards.indices {
             let card = grass.cards[index]
             index += step
             if index >= grass.cards.count { index -= grass.cards.count }
-            let code = Int(card.glyph & 255), key = code + grass.weight * 256
-            let known = glyphs[key], made = known ?? RasterGlyph3D(code, weight: grass.weight, codes: scene.glyphCodes, mask: mask)
-            if known == nil { glyphs[key] = .some(made) }
-            guard let glyph = made else { continue }
+            let key = Int(card.glyph & 255) + grass.weight * 256
+            guard let glyph = glyph(key, codes: scene.glyphCodes, mask: mask) else { continue }
             let at = matrix * F4(card.x, card.y, card.z, 1), root = F3(at.x, at.y, at.z)
             let toEye = view.eye - root, h = card.height * scale
             let facing = simd_length(toEye) > 1e-4 ? simd_normalize(toEye) : F3(0, 0, 1)
@@ -257,7 +166,7 @@ final class RasterGrass3D {
             let up = simd_normalize(simd_cross(facing, right))
             let phase = Float(card.glyph >> 24) / 255 * 6.2831
             let sway = sin(Float(phases.sway) + root.x * 0.7 + root.z * 0.4 + phase) * 0.12 * grass.sway * Float(phases.gust)
-            let push = bend(at: root)
+            let push = Self.bend(pushers, at: root)
             var wave: Float = 0
             if live.enabled {
                 let motion = simd_length(SIMD2(push.x, push.z)) + push.y
@@ -266,80 +175,12 @@ final class RasterGrass3D {
             let bent = F3(push.x, -min(push.y, 1) * 0.45, push.z)
             let rise = (up * (1 + 0.08 * wave) + right * sway + bent) * h
             let across = right * (0.625 * h), tint = color * Scene3DModel.rgb(card.color) * (1 + 0.12 * wave)
-            guard var blade = GrassBlade3D(origin: root + rise - across * 0.5, across: across, down: -rise, tint: F4(tint, 1),
-                                           node: node, asciiSet: asciiSet, glyph: glyph, projection: view.viewProj, half: half) else { continue }
-            let cost = (blade.right - blade.left) * (blade.bottom - blade.top)
-            guard cost <= area else { continue }
-            area -= cost
-            let width = blade.right - blade.left
-            if width > narrow {
-                let start = spans.start(key, glyph, level: blade.filter.level)
-                if Float(width) * (1 - blade.filled * spans.share(start)) > Self.leastSaving {
-                    blade.rows = rows.count
-                    rows.append(GrassRows3D(blade.left..<blade.right, base: blade.base, dx: blade.dx, dy: blade.dy, spans: start, half * 2))
-                }
-            }
-            let id = UInt32(blades.count)
-            blades.append(blade)
-            for band in (blade.top / RasterLane3D.bandHeight)...((blade.bottom - 1) / RasterLane3D.bandHeight) { bands[band].append(id) }
+            guard let blade = RasterCard3D(origin: root + rise - across * 0.5, across: across, down: -rise, tint: F4(tint, 1),
+                                           surface: look, glyph: glyph, projection: view.viewProj, half: half) else { continue }
+            add(blade, key: key, within: &area, size: half * 2)
             if area == 0 { break }
         }
-        if blades.count > start, grass.sway > 0 || live.rate > 0 { animating = true }
+        if count > start, grass.sway > 0 || live.rate > 0 { animating = true }
         return budget - area
-    }
-
-    func draws(_ band: Int) -> Bool { !bands[band].isEmpty }
-
-    func drawAscii(_ frame: RasterFrame3D, top: Int, bottom: Int, start: Int, buffer: inout AsciiBuffer3D, pixels: inout [UInt8]) {
-        let spans = spans, rows = rows
-        var surface = RasterSurface3D(material: 1, roughness: 0, metalness: 0)
-        for id in bands[top / RasterLane3D.bandHeight] {
-            let blade = blades[Int(id)]
-            surface.receives = blade.receives
-            surface.asciiStyle = blade.asciiStyle
-            surface.asciiSet = blade.asciiSet
-            let offset = (blade.dx + blade.dy) * 0.5, all = blade.left..<blade.right, isCut = blade.rows >= 0
-            for y in max(top, blade.top)..<min(bottom, blade.bottom) {
-                let row = start + (y - top) * frame.width, origin = blade.base + blade.dy * Float(y)
-                for x in isCut ? rows[blade.rows].columns(y, spans) : all {
-                    let i = row + x, center = origin + blade.dx * Float(x) + offset
-                    guard center.w >= 0, center.w < buffer.depth[i],
-                          center.x >= 0, center.x < center.z, center.y >= 0, center.y < center.z,
-                          let ink = blade.ink(center, surface, frame.light) else { continue }
-                    buffer.depth[i] = center.w
-                    buffer.info[i] = AsciiBuffer3D.sample(surface, eye: frame.light.eye, world: ink.world, normal: F4(0, 1, 0, 0))
-                    RasterLane3D.put(ink.pixel, &pixels, i * 4)
-                }
-            }
-        }
-    }
-
-    func draw(_ frame: RasterFrame3D, top: Int, bottom: Int, depth: inout [SIMD4<Float>], samples: inout [SIMD4<UInt32>]) {
-        let spans = spans, rows = rows
-        var surface = RasterSurface3D(material: 1, roughness: 0, metalness: 0)
-        let sx = RasterLane3D.samplesX, sy = RasterLane3D.samplesY
-        for id in bands[top / RasterLane3D.bandHeight] {
-            let blade = blades[Int(id)]
-            let dx = blade.dx, dy = blade.dy, all = blade.left..<blade.right, isCut = blade.rows >= 0
-            let du = sx * dx.x + sy * dy.x, dv = sx * dx.y + sy * dy.y
-            let dq = sx * dx.z + sy * dy.z, dz = sx * dx.w + sy * dy.w
-            surface.receives = blade.receives
-            for y in max(top, blade.top)..<min(bottom, blade.bottom) {
-                let row = (y - top) * frame.width, origin = blade.base + dy * Float(y)
-                for x in isCut ? rows[blade.rows].columns(y, spans) : all {
-                    let i = row + x, at = origin + dx * Float(x)
-                    let z = dz + at.w
-                    var covered = (z .< depth[i]) .& (z .>= 0)
-                    guard any(covered) else { continue }
-                    let u = du + at.x, v = dv + at.y, q = dq + at.z
-                    covered = covered .& (u .>= 0) .& (u .< q) .& (v .>= 0) .& (v .< q)
-                    guard any(covered) else { continue }
-                    let center = at + (dx + dy) * 0.5
-                    guard let pixel = blade.ink(center, surface, frame.light)?.pixel else { continue }
-                    depth[i] = depth[i].replacing(with: z, where: covered)
-                    samples[i].replace(with: RasterLane3D.packed(pixel), where: covered)
-                }
-            }
-        }
     }
 }

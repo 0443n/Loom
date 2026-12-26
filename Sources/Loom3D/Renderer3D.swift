@@ -2302,7 +2302,8 @@ final class SceneRenderer {
     private var glyphBuffer: MTLBuffer?
     private var glyphBufferVersion = -1
     private var extraAtlas: GlyphAtlas3D?
-    private(set) var particleDraws: [(node: Node3D, rank: Float)] = []
+    private var particleRanks = ParticleRanks3D()
+    var particleDraws: [(node: Node3D, rank: Float)] { particleRanks.draws }
 
     func extraGlyphTexture(_ scene: Scene3DModel, wait: Bool) -> (texture: MTLTexture?, pending: Bool) {
         let wanted = scene.glyphCodes.scalars
@@ -2315,33 +2316,6 @@ final class SceneRenderer {
             }
         }
         return (extraAtlas?.texture ?? metal.blankGlyphs, false)
-    }
-
-    func rankParticles(_ scene: Scene3DModel, camera: F3, planes: [F4]) {
-        particleDraws.removeAll(keepingCapacity: true)
-        let wind = scene.sceneWindVelocity * scene.gust
-        for n in scene.particleNodes where n.shown {
-            guard let spec = n.particles, spec.count > 0 else { continue }
-            let rank: Float
-            if spec.followCamera {
-                rank = -1
-            } else {
-                let box = spec.bounds(centre: n.worldPosition + spec.at, windVelocity: wind)
-                guard Scene3DModel.visible(planes, box.lo, box.hi, margin: 0) else { continue }
-                rank = simd_length(simd_clamp(camera, box.lo, box.hi) - camera)
-            }
-            var k = particleDraws.count
-            if k >= ParticlesSpec3D.maxSystems {
-                guard let last = particleDraws.last, rank < last.rank else { continue }
-                particleDraws.removeLast()
-                k -= 1
-            }
-            particleDraws.append((n, rank))
-            while k > 0 && particleDraws[k - 1].rank > rank {
-                particleDraws.swapAt(k - 1, k)
-                k -= 1
-            }
-        }
     }
 
     func glyphTableBuffer(_ scene: Scene3DModel) -> MTLBuffer? {
@@ -2884,7 +2858,7 @@ final class SceneRenderer {
         let mainPipeline = pipes?.main ?? metal.main
         let vignette = asciiRenderer == nil && uniforms.clock.y > 0
         scene.dust.cards(at: scene.time, into: &dustCards)
-        rankParticles(scene, camera: F3(uniforms.camPos.x, uniforms.camPos.y, uniforms.camPos.z), planes: planes)
+        particleRanks.rank(scene, camera: F3(uniforms.camPos.x, uniforms.camPos.y, uniforms.camPos.z), planes: planes)
         let wantsGlyphs = !scene.glyphTable.isEmpty || !visibleGrass.isEmpty || vignette || !dustCards.isEmpty || !particleDraws.isEmpty
         let glyphResources = wantsGlyphs ? metal.glyphResources(wait: snapshot != nil) : nil
         let extra: (texture: MTLTexture?, pending: Bool) = glyphResources != nil ? extraGlyphTexture(scene, wait: snapshot != nil) : (nil, false)
@@ -3039,22 +3013,11 @@ final class SceneRenderer {
                 enc.setFragmentBuffer(buffer, offset: 0, index: 0)
                 enc.setFragmentTexture(shadowMap, index: 0)
                 enc.setFragmentSamplerState(metal.compareSampler, index: 0)
-                var budget = ParticlesSpec3D.budget(scene.trust)
-                var extent: Float?
-                for draw in particleDraws {
-                    guard let spec = draw.node.particles, spec.collide else { continue }
-                    extent = max(extent ?? 0, max(spec.area.x, spec.area.z) / 2)
-                }
                 let target = scene.particleCentre
-                let heights = extent.flatMap { particleHeights.update(scene: scene, center: SIMD2(target.x, target.z), extent: $0, device: metal.device) }
-                for draw in particleDraws {
-                    let n = draw.node
-                    guard let spec = n.particles else { continue }
-                    let count = min(spec.count, budget)
-                    guard count > 0 else { continue }
-                    budget -= count
-                    let centre = (spec.followCamera ? target : n.worldPosition) + spec.at
-                    var gpu = ParticlesGPU(spec, count: count, centre: centre, windVelocity: scene.sceneWindVelocity * scene.gust, heights: spec.collide && heights != nil ? particleHeights.field : nil)
+                let heights = particleRanks.collisionReach.flatMap { particleHeights.update(scene: scene, center: SIMD2(target.x, target.z), extent: $0, device: metal.device) }
+                particleRanks.forEachSystem(in: scene, heights: heights == nil ? nil : particleHeights.field) { spec, system in
+                    var gpu = system
+                    let count = Int(system.counts.y)
                     enc.setVertexBytes(&gpu, length: MemoryLayout<ParticlesGPU>.stride, index: 1)
                     if let tex = heights ?? metal.blankHeights { enc.setVertexTexture(tex, index: 0) }
                     enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: count + (spec.hasSplashes ? count * spec.splashCount : 0))

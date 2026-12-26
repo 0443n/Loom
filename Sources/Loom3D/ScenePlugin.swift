@@ -483,8 +483,6 @@ public final class LoomScenePlugin: LoomViewPlugin {
         uniforms.cloudDrift = F4(Float(phases.clouds.x), Float(phases.clouds.y), 0, 0)
         let gustWraps = (phases.gustTurns / Self.clockWrap).rounded(.down)
         uniforms.phases = F4(Float((scene.time / Self.clockWrap).rounded(.down)), Float(gustWraps), Float(phases.gustTurns - gustWraps * Self.clockWrap), Float(phases.sway))
-        scene.particleCentre = frame.target
-        scene.sceneWindVelocity = scene.wind
         uniforms.camRight = F4(frame.right, 0)
         uniforms.camUp = F4(frame.up, 0)
         let lights = frame.lighting ?? SceneLighting3D([])

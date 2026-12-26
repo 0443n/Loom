@@ -32,7 +32,7 @@ final class RasterGrass3DTests: XCTestCase {
         return pixels
     }
 
-    private func isDrawn(_ blade: GrassBlade3D, _ x: Int, _ y: Int) -> Bool {
+    private func isDrawn(_ blade: RasterCard3D, _ x: Int, _ y: Int) -> Bool {
         let at = blade.base + blade.dy * Float(y) + blade.dx * Float(x), center = at + (blade.dx + blade.dy) * 0.5
         guard blade.glyph.covers(SIMD2(center.x, center.y) / center.z, filter: blade.filter) else { return false }
         for i in 0..<4 {
@@ -42,12 +42,11 @@ final class RasterGrass3DTests: XCTestCase {
         return false
     }
 
-    private func rows(_ blade: GrassBlade3D, _ start: Int) -> GrassRows3D {
+    private func rows(_ blade: RasterCard3D, _ start: Int) -> GrassRows3D {
         GrassRows3D(blade.left..<blade.right, base: blade.base, dx: blade.dx, dy: blade.dy, spans: start, SIMD2(Float(width), Float(height)))
     }
 
     func testRowsHoldEveryPixelOfABlade() throws {
-        let stage = try SceneStage(nodes: "Mesh(.box)"), node = try XCTUnwrap(stage.scene.nodes.first)
         let half = SIMD2(Float(width), Float(height)) / 2
         let glyphs = try letters.map { letter in
             try XCTUnwrap(RasterGlyph3D(mask(String(UnicodeScalar(letter)), RasterGlyph3D.width, RasterGlyph3D.height, false)))
@@ -60,7 +59,7 @@ final class RasterGrass3DTests: XCTestCase {
             let size = [0.05, 0.6, 1.5, 4][i / 6 % 4] as Float
             let root = F3(number(-reach, reach), number(-0.2, 0.2), number(-reach, reach)), turn = number(-3.2, 3.2)
             let side = F3(cos(turn), 0, sin(turn)) * size * 0.625, down = F3(number(-0.6, 0.6), number(-1.1, 0.2), number(-0.6, 0.6)) * size
-            guard let blade = GrassBlade3D(origin: root - down, across: side, down: down, tint: F4(repeating: 1), node: node, asciiSet: 0,
+            guard let blade = RasterCard3D(origin: root - down, across: side, down: down, tint: F4(repeating: 1), surface: 0,
                                            glyph: glyphs[letter], projection: isAbove ? above : around, half: half) else { continue }
             let start = spans.start(letter, blade.glyph, level: blade.filter.level), rows = self.rows(blade, start)
             if blade.right - blade.left == width, blade.bottom - blade.top == height { across += 1 }
@@ -82,13 +81,12 @@ final class RasterGrass3DTests: XCTestCase {
     }
 
     func testRowsOfACardOnItsSideStayInsideItsBox() throws {
-        let stage = try SceneStage(nodes: "Mesh(.box)"), node = try XCTUnwrap(stage.scene.nodes.first)
         let half = SIMD2(Float(width), Float(height)) / 2
         let glyph = try XCTUnwrap(RasterGlyph3D(mask("|", RasterGlyph3D.width, RasterGlyph3D.height, false)))
         let projection = M4(diagonal: F4(1 / half.x, 1 / half.y, 0.001, 1))
         for tilt in [0, 1e-16, -1e-16, 1e-20, -1e-20, 1e-38, -1e-38, 1, 1e20, -1e20, .infinity, .nan] as [Float] {
-            guard let blade = GrassBlade3D(origin: F3(40, 30, 0), across: F3(0, -50, 0), down: F3(-80, 80 * tilt, 0), tint: F4(repeating: 1), node: node,
-                                           asciiSet: 0, glyph: glyph, projection: projection, half: half) else {
+            guard let blade = RasterCard3D(origin: F3(40, 30, 0), across: F3(0, -50, 0), down: F3(-80, 80 * tilt, 0), tint: F4(repeating: 1), surface: 0,
+                                           glyph: glyph, projection: projection, half: half) else {
                 XCTAssertFalse(tilt.isFinite)
                 continue
             }
@@ -135,10 +133,11 @@ final class RasterGrass3DTests: XCTestCase {
                 for narrow in [6, Int.max] {
                     var frame = RasterFrame3D()
                     frame.begin(view, width: width, height: height)
-                    let raster = RasterGrass3D()
+                    let raster = RasterCards3D()
                     raster.narrow = narrow
-                    raster.prepare([(node, grass)], stage.scene, view, &frame, mask: mask)
-                    cut.append(raster.cutBlades)
+                    raster.begin(frame)
+                    raster.addGrass([(node, grass)], stage.scene, view, &frame, mask: mask)
+                    cut.append(raster.cutCards)
                     var depth: [F4] = [], picture: [SIMD4<UInt8>] = []
                     for top in stride(from: 0, to: height, by: RasterLane3D.bandHeight) {
                         let bottom = min(height, top + RasterLane3D.bandHeight), count = (bottom - top) * width
