@@ -146,12 +146,16 @@ struct CollideResult {
     static let processed: UInt8 = 1
     static let disjoint: UInt8 = 2
     static let touching: UInt8 = 4
+    static let approaching: UInt8 = 8
+    static let covered: UInt8 = 16
+    static let onStatic: UInt8 = 32
 }
 
 struct ContactFlags {
     static let touching: UInt8 = 1
     static let sensor: UInt8 = 2
     static let events: UInt8 = 4
+    static let leftOut: UInt8 = 8
 }
 
 struct P2Contact {
@@ -232,6 +236,12 @@ public final class P2World {
     var bundlePoints = P2Buffer<P2PointW>(capacity: 64)
     var coloring = ContactColoring(mostPoints: 2)
     var collideResults = P2Buffer<UInt8>(capacity: 256)
+    struct StaticContact {
+        let contact: Int32
+        var previous: Int32 = -1
+    }
+    var staticContacts = P2Buffer<StaticContact>(capacity: 64)
+    var lastStaticContact = P2Buffer<Int32>(capacity: 64)
     var finalizeResults = P2Buffer<UInt8>(capacity: 64)
     var sweepResults = P2Buffer<Float>(capacity: 16)
     private final class BroadPhaseScratch {
@@ -243,9 +253,10 @@ public final class P2World {
         let sims: P2Buffer<P2BodySim>
         let shapes: P2Buffer<P2ShapeData>
         let polygons: [P2Poly]
+        let contacts: P2Buffer<P2Contact>
     }
 
-    var buffers: Buffers { Buffers(states: states, sims: sims, shapes: shapes, polygons: polygons) }
+    var buffers: Buffers { Buffers(states: states, sims: sims, shapes: shapes, polygons: polygons, contacts: contacts) }
 
     private let broadPhase = (0..<p2Workers.maxWorkers).map { _ in BroadPhaseScratch() }
     var joints = P2Buffer<P2Joint>(capacity: 16)
@@ -273,7 +284,7 @@ public final class P2World {
     deinit {
         states.free(); sims.free(); freeBodies.free(); shapes.free(); freeShapes.free()
         contacts.free(); moveBuffer.free(); queryResults.free()
-        awake.free(); fast.free(); bundles.free(); bundlePoints.free(); collideResults.free(); finalizeResults.free(); sweepResults.free(); joints.free(); freeJoints.free(); activeJoints.free()
+        awake.free(); fast.free(); bundles.free(); bundlePoints.free(); collideResults.free(); staticContacts.free(); lastStaticContact.free(); finalizeResults.free(); sweepResults.free(); joints.free(); freeJoints.free(); activeJoints.free()
         islandMin.free(); solvedContacts.free()
     }
 
@@ -299,6 +310,7 @@ public final class P2World {
             ("bundlePoints", bundlePoints.bytes),
             ("coloring", coloring.bytes),
             ("collideResults", collideResults.bytes),
+            ("staticContacts", staticContacts.bytes + lastStaticContact.bytes),
             ("finalizeResults", finalizeResults.bytes),
             ("sweepResults", sweepResults.bytes),
             ("joints", joints.bytes),
@@ -793,7 +805,7 @@ public final class P2World {
         let t0 = now()
         updatePairs()
         let t1 = now()
-        collide()
+        collide(dt)
         let t2 = now()
         awake.removeAll()
         let bodyTotal = sims.count
@@ -916,7 +928,8 @@ public final class P2World {
         contacts.swapRemove(i)
     }
 
-    func updateContact(_ i: Int, _ polygons: [P2Poly], _ st: P2Buffer<P2BodyState>, _ sm: P2Buffer<P2BodySim>, _ sh: P2Buffer<P2ShapeData>, _ contacts: P2Buffer<P2Contact>) -> UInt8 {
+    func updateContact(_ i: Int, _ world: Buffers) -> UInt8 {
+        let st = world.states, sm = world.sims, sh = world.shapes, contacts = world.contacts
         let c = contacts[i]
         if (st[Int(c.bodyA)].flags | st[Int(c.bodyB)].flags) & BodyFlags.awake == 0 { return 0 }
         if !sh[Int(c.shapeA)].fat.overlaps(sh[Int(c.shapeB)].fat) { return CollideResult.processed | CollideResult.disjoint }
@@ -938,7 +951,7 @@ public final class P2World {
                 return CollideResult.processed
             }
         }
-        let pa = polygons[Int(c.shapeA)], pb = polygons[Int(c.shapeB)]
+        let pa = world.polygons[Int(c.shapeA)], pb = world.polygons[Int(c.shapeB)]
         var m: P2Manifold
         if pa.count == 1 && pb.count == 1 {
             m = P2Collide.circles(pa, xfA, pb, xfB)
@@ -960,28 +973,71 @@ public final class P2World {
             }
         }
         contacts[i].manifold = m
-        return CollideResult.processed | (m.count > 0 ? CollideResult.touching : 0)
+        if m.count == 0 { return CollideResult.processed }
+        guard sm[Int(c.bodyA)].type == .static || sm[Int(c.bodyB)].type == .static else { return CollideResult.processed | CollideResult.touching }
+        contacts[i].flags = c.flags & ~ContactFlags.leftOut
+        let gap = m.count > 1 ? min(m.p0.separation, m.p1.separation) : m.p0.separation
+        let approaching = gap > 0 || c.flags & (ContactFlags.touching | ContactFlags.leftOut) != ContactFlags.touching
+        return CollideResult.processed | CollideResult.touching | CollideResult.onStatic | (approaching ? CollideResult.approaching : 0)
     }
 
-    func collide() {
+    func dropContactsBehindOthers(_ count: Int, _ world: Buffers, for dt: Float) {
+        let results = collideResults, found = staticContacts
+        guard (0..<count).contains(where: { results[found[$0].contact] & CollideResult.approaching != 0 }) else { return }
+        lastStaticContact.resize(shapes.count, -1)
+        let last = lastStaticContact
+        for k in 0..<count {
+            let shape = world.movingShape(found[k].contact)
+            found[k].previous = last[shape]
+            last[shape] = Int32(k)
+        }
+        for k in 0..<count {
+            let i = found[k].contact
+            if results[i] & CollideResult.approaching != 0 && world.isBehindAnotherContact(i, found, last, results, for: dt, ignoring: 0) { results[Int(i)] |= CollideResult.covered }
+        }
+        for k in 0..<count {
+            let i = found[k].contact
+            if results[i] & CollideResult.covered != 0 && world.isBehindAnotherContact(i, found, last, results, for: dt, ignoring: CollideResult.covered) {
+                contacts[Int(i)].flags |= ContactFlags.leftOut
+                contacts[Int(i)].manifold.count = 0
+            }
+        }
+        for k in 0..<count { last[world.movingShape(found[k].contact)] = -1 }
+    }
+
+    func collide(_ dt: Float) {
         let count = contacts.count
         collideResults.resize(count, 0)
         let results = collideResults
-        let polygons = self.polygons
-        let states = self.states, sims = self.sims, shapes = self.shapes, contactRows = self.contacts
+        let world = buffers, states = self.states
         let workers = count >= 2048 ? max(1, min(def.workers, p2Workers.maxWorkers)) : 1
+        staticContacts.resize(count, StaticContact(contact: -1))
+        let found = staticContacts
+        var foundCount = 0
         if workers > 1 {
             p2Workers.run(workers: workers) { worker, sync in
                 if worker == workers - 1 { self.dynamicTree.rebuild() }
                 let r = StageRunner(sync: sync, worker: worker, workers: workers)
                 r.distribute(count, block: 64) { lo, hi in
-                    for i in lo..<hi { results[i] = self.updateContact(i, polygons, states, sims, shapes, contactRows) }
+                    for i in lo..<hi { results[i] = self.updateContact(i, world) }
                 }
+            }
+            for i in 0..<count where results[i] & CollideResult.onStatic != 0 {
+                found[foundCount] = StaticContact(contact: Int32(i))
+                foundCount += 1
             }
         } else {
             dynamicTree.rebuild()
-            for i in 0..<count { results[i] = updateContact(i, polygons, states, sims, shapes, contactRows) }
+            for i in 0..<count {
+                let result = updateContact(i, world)
+                results[i] = result
+                if result & CollideResult.onStatic != 0 {
+                    found[foundCount] = StaticContact(contact: Int32(i))
+                    foundCount += 1
+                }
+            }
         }
+        dropContactsBehindOthers(foundCount, world, for: dt)
         var i = count - 1
         let awakeMask = BodyFlags.awake
         while i >= 0 {
@@ -999,7 +1055,7 @@ public final class P2World {
             if touching {
                 contacts[i].flags |= ContactFlags.touching
             } else {
-                contacts[i].flags &= ~ContactFlags.touching
+                contacts[i].flags &= ~(ContactFlags.touching | ContactFlags.leftOut)
             }
             if touching != wasTouching {
                 if touching {
@@ -1009,7 +1065,7 @@ public final class P2World {
                 if c.flags & ContactFlags.events != 0 {
                     let m = c.manifold
                     var speed: Float = 0
-                    if touching && c.flags & ContactFlags.sensor == 0 {
+                    if touching && c.flags & (ContactFlags.sensor | ContactFlags.leftOut) == 0 {
                         let rA = m.p0.anchorA, rB = m.p0.anchorB
                         let dv = states[c.bodyB].v + cross(states[c.bodyB].w, rB) - states[c.bodyA].v - cross(states[c.bodyA].w, rA)
                         speed = -dot(dv, m.normal)
@@ -1221,6 +1277,18 @@ public final class P2World {
         }
     }
 
+    func isBehindTouchedFace(_ obstacle: Int32, _ shape: Int32, _ world: Buffers, _ staticTree: P2Tree, since start: P2Transform) -> Bool {
+        let origin = world.sims[world.shapes[shape].body].c
+        var behind = false
+        staticTree.visit(world.shapes[shape].fat) { neighbour in
+            guard !behind, neighbour != obstacle, case let j = pairs.find(pairKey(shape, neighbour)), j != -1,
+                  world.contacts[j].flags & (ContactFlags.touching | ContactFlags.sensor | ContactFlags.leftOut) == ContactFlags.touching,
+                  let (up, level) = world.support(from: neighbour, contact: j, against: obstacle, from: origin) else { return }
+            behind = max(world.reach(shape, along: -up, from: origin), world.reach(shape, along: -up, from: origin, at: start)) <= p2SinkingInOneStep - level
+        }
+        return behind
+    }
+
     func sweep(_ body: Int32, _ world: Buffers, _ staticTree: P2Tree, _ dynamicTree: P2Tree) -> Float {
         let st = world.states, sm = world.sims, sh = world.shapes, polygons = world.polygons
         let isBullet = st[Int(body)].flags & BodyFlags.bullet != 0
@@ -1252,7 +1320,7 @@ public final class P2World {
                         continue
                     }
                     let t = Self.timeOfImpact(sh[s], polygons[Int(s)].v, s0, sh[other], polygons[Int(other)].v.transformed(oxf), tMax: tMin)
-                    if t < tMin { tMin = t }
+                    if t < tMin && !(sm[ob].type == .static && isBehindTouchedFace(other, s, world, staticTree, since: xf1)) { tMin = t }
                 }
                 s = sh[s].next
             }
@@ -1584,5 +1652,53 @@ public final class P2World {
             }
         }
         return best.map { (body: $0.0, fraction: $0.1) }
+    }
+}
+
+extension P2World.Buffers {
+    func reach(_ shape: Int32, along n: V2, from origin: V2, at pose: P2Transform? = nil, after dt: Float = 0) -> Float {
+        let s = shapes[shape], sim = sims[s.body], xf = pose ?? sim.transform, v = polygons[Int(shape)].v, direction = invRotate(xf.q, n), turn = states[s.body].w * dt
+        let x = v.x - turn * (v.y - sim.localCenter.y), y = v.y + turn * (v.x - sim.localCenter.x), along = x * direction.x + y * direction.y
+        var top = along[0]
+        for i in 1..<Int(s.count) { top = max(top, along[i]) }
+        return top + s.radius + dot(xf.p - origin + dt * states[s.body].v, n)
+    }
+
+    func face(_ shape: Int32, toward n: V2) -> V2 {
+        let s = shapes[shape], xf = sims[s.body].transform, normals = polygons[Int(shape)].n, direction = invRotate(xf.q, n)
+        guard s.count > 1 else { return n }
+        var best = normals[0]
+        for i in 1..<Int(s.count) where dot(normals[i], direction) > dot(best, direction) { best = normals[i] }
+        return rotate(xf.q, best)
+    }
+
+    func support(from neighbour: Int32, contact j: Int32, against obstacle: Int32, from origin: V2) -> (up: V2, level: Float)? {
+        let c = contacts[j]
+        let up = face(neighbour, toward: c.shapeA == neighbour ? c.manifold.normal : -c.manifold.normal)
+        let top = reach(neighbour, along: up, from: origin)
+        guard reach(obstacle, along: up, from: origin) <= top + p2FlushTolerance else { return nil }
+        return (up, top + min(0, c.manifold.p0.separation, c.manifold.p1.separation))
+    }
+
+    func movingShape(_ i: Int32) -> Int32 {
+        sims[contacts[i].bodyA].type == .static ? contacts[i].shapeB : contacts[i].shapeA
+    }
+
+    func isBehindAnotherContact(_ i: Int32, _ found: P2Buffer<P2World.StaticContact>, _ last: P2Buffer<Int32>, _ results: P2Buffer<UInt8>, for dt: Float, ignoring ignored: UInt8) -> Bool {
+        let c = contacts[i], first = sims[c.bodyA].type == .static
+        let obstacle = first ? c.shapeA : c.shapeB, shape = first ? c.shapeB : c.shapeA
+        let normal = first ? c.manifold.normal : -c.manifold.normal, origin = sims[first ? c.bodyB : c.bodyA].c
+        var k = last[shape]
+        while k != -1 {
+            let j = found[k].contact
+            k = found[k].previous
+            guard j != i, results[j] & ignored == 0 else { continue }
+            let neighbour = contacts[j].shapeA == shape ? contacts[j].shapeB : contacts[j].shapeA
+            guard reach(neighbour, along: normal, from: origin) > reach(obstacle, along: normal, from: origin) + p2FlushTolerance,
+                  let (up, level) = support(from: neighbour, contact: j, against: obstacle, from: origin) else { continue }
+            if -reach(shape, along: -up, from: origin) >= level - p2FlushTolerance
+                && -reach(shape, along: -up, from: origin, after: dt) >= level - p2SinkingInOneStep { return true }
+        }
+        return false
     }
 }
